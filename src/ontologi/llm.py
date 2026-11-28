@@ -30,9 +30,11 @@ log = logging.getLogger(__name__)
 
 MAX_FORSOK = 4
 VANTAN_S = (2, 4, 8)
-# 4096 räckte inte: i piloten klipptes var fjärde sida (täta förhörssidor gav
-# ~2 400 token i snitt och mycket mer i toppen) och betalades om vid varje körning.
-MAX_TOKENS = 16000
+# Ett riktigt svar på en sida ligger kring 2 400 token. 4096 klipptes på täta
+# förhörssidor, men svar som når 8000 är upprepningar (modellen fastnar på
+# OCR-skräp) — ett högre tak gör dem bara dyrare. Sådana sidor slutar väljas
+# efter selection.MAX_FORSOK avklippta försök.
+MAX_TOKENS = 8000
 _FATALA = {401, 402, 403}
 # Slutorsaker som betyder att modellen skrev klart; None = leverantören angav ingen.
 _KOMPLETTA = {None, "stop", "end_turn"}
@@ -40,6 +42,14 @@ _KOMPLETTA = {None, "stop", "end_turn"}
 
 class LlmPageError(Exception):
     """Sidan gick inte att läsa med LLM:en; körningen kan fortsätta."""
+
+
+class LlmTruncated(LlmPageError):
+    """Svaret tog slut innan det var klart (slutorsak ``length``, ``max_tokens`` m.fl.).
+
+    Egen typ så att körningen kan räkna sådana försök — en sida som klipps om och om
+    igen har fastnat i en upprepning och ska inte betalas om (selection.MAX_FORSOK).
+    """
 
 
 class LlmFatal(Exception):
@@ -112,7 +122,7 @@ async def _openai_call(prompt: str, system: str, cfg: dict,
     finish = getattr(choice, "finish_reason", None)
     if finish not in _KOMPLETTA:
         log.debug("LLM-svaret avslutades med %s (modell %s)", finish, cfg["model"])
-        raise LlmPageError(f"LLM-svaret avklippt ({finish})")
+        raise LlmTruncated(f"LLM-svaret avklippt ({finish})")
     usage = getattr(response, "usage", None)
     return (choice.message.content or "",
             _usage(getattr(usage, "prompt_tokens", None),
@@ -146,7 +156,7 @@ async def _claude_call(prompt: str, system: str, cfg: dict) -> tuple[str, dict]:
             stop = getattr(message, "stop_reason", None)
             if stop not in _KOMPLETTA:
                 log.debug("Claude-svaret avslutades med %s (modell %s)", stop, cfg["model"])
-                raise LlmPageError(f"LLM-svaret avklippt ({stop})")
+                raise LlmTruncated(f"LLM-svaret avklippt ({stop})")
     return "".join(parts), usage
 
 

@@ -101,3 +101,24 @@ def test_explicit_stems_and_out_of_range():
     refs, stats = _select([], texts, urval, search_hits=[("a", 0)])
     assert refs == [PageRef("a", 1, "uttrycklig"), PageRef("a", 2, "uttrycklig")]
     assert stats["utanför"] == 3
+
+
+def _fail(text, attempts, schemaversion=1):
+    return {"text_hash": text_hash(text), "schemaversion": schemaversion, "attempts": attempts}
+
+
+def test_page_truncated_twice_is_skipped_unless_force():
+    metas = [_meta("a", "EAE621-00")]
+    texts = {"a": [LONG]}
+    refs, stats = _select(metas, texts, failures={("a", 1): _fail(LONG, 2)})
+    assert refs == [] and stats["upprepade_fel"] == 1
+    refs, _ = _select(metas, texts, failures={("a", 1): _fail(LONG, 2)}, force=True)
+    assert refs == [PageRef("a", 1, "serie")]
+
+
+def test_one_failure_or_changed_text_or_version_is_retried():
+    metas = [_meta("a", "EAE621-00")]
+    texts = {"a": [LONG]}
+    for fel in (_fail(LONG, 1), _fail("annan text " * 20, 5), _fail(LONG, 5, schemaversion=0)):
+        refs, stats = _select(metas, texts, failures={("a", 1): fel})
+        assert refs == [PageRef("a", 1, "serie")] and stats["upprepade_fel"] == 0

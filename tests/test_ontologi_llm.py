@@ -99,7 +99,7 @@ def test_json_format_only_for_openai_backend() -> None:
     klient = _FalskKlient([_svar()])
     _kor(klient)
     assert klient.anrop[0]["response_format"] == {"type": "json_object"}
-    assert klient.anrop[0]["max_tokens"] == 16000
+    assert klient.anrop[0]["max_tokens"] == 8000
     assert klient.anrop[0]["messages"][0] == {"role": "system", "content": "system"}
 
     klient = _FalskKlient([_svar()])
@@ -119,9 +119,13 @@ def test_truncated_answer_is_a_page_error(orsak) -> None:
     svar = _svar('{"observationer": [')
     svar.choices[0].finish_reason = orsak
     klient = _FalskKlient([svar])
-    with pytest.raises(llm.LlmPageError, match=orsak):
+    with pytest.raises(llm.LlmTruncated, match=orsak):
         _kor(klient)
     assert len(klient.anrop) == 1
+
+
+def test_truncated_is_a_page_error_subclass() -> None:
+    assert issubclass(llm.LlmTruncated, llm.LlmPageError)
 
 
 @pytest.mark.parametrize("orsak", ["stop", None])
@@ -157,7 +161,7 @@ def test_claude_truncated_answer_is_a_page_error(monkeypatch, stop_reason, avkli
     monkeypatch.setattr(sdk, "query", falsk_query)
     cfg = {"kind": "claude", "model": "claude-test"}
     if avklippt:
-        with pytest.raises(llm.LlmPageError, match="max_tokens"):
+        with pytest.raises(llm.LlmTruncated, match="max_tokens"):
             _kor(None, cfg)
     else:
         (text, usage), _ = _kor(None, cfg)

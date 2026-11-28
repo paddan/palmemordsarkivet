@@ -17,6 +17,7 @@ Inspektera med t.ex. `sqlite3 generated/db/state.db`. Tabellerna:
 - `quality` / `quality_pages` — kvalitetspoäng per fil och sida
 - `ingest` — vad som indexerats i LanceDB och med vilken text_mtime
 - `document_meta` — dokumentmetadata tolkad ur filnamnen (en rad per stam): `arkiv` (`palme`/`wpu`), `nr`, `titel`, `bestallt`, `upplagt`, `anmarkning`, `antal_sidor`, `dokumentdatum`, `uppslag_json` och `hanvisningar_json` (JSON-listor), `avkortat` och `updated_at` ("senast uppdaterad av ingest" — skrivs om för alla rader vid varje ingest, inte "senast ändrad"). Fylls av ingest ur filnamnen och är ren tolkning — ingen källtext lagras. Överblivna rader rensas med `prune_document_meta`
+- `ontology_failures` — avklippta extraktionsförsök per stam och sida: `text_hash`, `schemaversion`, `model`, `reason`, `attempts` (räknas om från 1 när texten eller schemaversionen ändrats) och `last_at`. Används av urvalet för att sluta betala för sidor där modellen fastnar i en upprepning.
 - `ontology_extractions` — rå modellutdata för ontologi-extraktionen (en rad per stam och sida): `text_hash` (sha256 av den normaliserade sidtexten) och `schemaversion` avgör om sidan behöver extraheras om, `profile`/`model`, `raw` (modellens svar), `parsed_json` (tolkat svar), `n_observationer` och `extracted_at`. Sidurvalet görs av den rena `ontologi.selection.select_pages`
 - `llm_corrections` — vilka sidor som LLM-korrigerats
 - `wpu_decisions` — vilka wpu-stems `merge_wpu` redan fattat beslut för
@@ -1677,6 +1678,13 @@ skrivs i `errors.log`). Ett avklippt svar (slutorsak annan än `stop`/`end_turn`
 `length`), ett svar som inte går att tolka (`ogiltigt svar`) och ett oväntat fel på en
 sida sparas inte: sidan räknas som misslyckad, skrivs i `errors.log` och tas om nästa
 körning medan övriga sidor fortsätter. Ett giltigt svar utan observationer sparas.
+Utdata är begränsat till 8 000 token (`ontologi.llm.MAX_TOKENS`); ett riktigt svar
+ligger kring 2 400, så ett svar som når taket är nästan alltid en upprepning där
+modellen fastnat på OCR-skräp. Avklippta försök räknas i `ontology_failures`, och en
+sida som klippts av två gånger (`ontologi.selection.MAX_FORSOK`) med samma text och
+schemaversion väljs inte igen — den syns som `upprepade_fel` i torrkörningen. `--force`
+tar med den igen (t.ex. med en annan modell), ny text eller ny schemaversion nollställer
+räkningen, och ett lyckat försök tar bort den.
 Svarar inte Neo4j ligger råsvaren kvar och körningen avslutas med en varning om att
 köra `--load-only` senare. Slutraden: `Mordnatten: E sidor extraherade (T token in,
 U ut), O observationer, V varningar.`; tolkningsvarningarna grupperas per prefix på

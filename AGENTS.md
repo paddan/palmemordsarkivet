@@ -538,7 +538,11 @@ också in det sparade före omhöjningen. Ett avklippt svar (slutorsak annan än
 `stop`/`end_turn`/ingen, t.ex. `length`), ett svar `parse_response` bara kan ge
 `ogiltigt svar` för och ett oväntat fel på en sida **sparas inte** — sidan räknas som
 misslyckad, loggas (även i `errors.log`) och tas om nästa körning; spara dem aldrig,
-då väljs sidan aldrig om. Ett giltigt svar med noll observationer sparas. Urvalet hoppar alltid över sidor med
+då väljs sidan aldrig om. Ett giltigt svar med noll observationer sparas. Avklippta
+försök räknas däremot i `ontology_failures`: efter två (`selection.MAX_FORSOK`) med
+samma text och schemaversion väljs sidan inte längre (`upprepade_fel`), utom med
+`--force`. Taket på 8 000 utdata-token är medvetet — riktiga svar ligger kring 2 400,
+så ett svar som når taket är en upprepning, och ett högre tak gjorde den bara dyrare. Urvalet hoppar alltid över sidor med
 oförändrad text och schemaversion, även med `--force` (som bara gäller granskade sidor vid ny
 schemaversion) — höj därför `schemaversion` i `data/ontologi/schema.json` när prompten,
 schemat eller modellen byts. Kan grafen inte läsas (Neo4j nere, lösenord saknas) behandlas alla

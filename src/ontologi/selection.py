@@ -41,6 +41,11 @@ def _alfanum(text: str) -> int:
     return sum(1 for ch in text if ch.isalnum())
 
 
+# Så många avklippta svar i rad (samma text och schemaversion) innan en sida
+# hoppas över; varje nytt försök betalas fullt ut utan att ge något.
+MAX_FORSOK = 2
+
+
 def select_pages(
     metas: list[dict[str, Any]],
     page_texts: Mapping[str, list[str]],
@@ -52,6 +57,7 @@ def select_pages(
     search_hits: list[tuple[str, int]],
     max_pages: int,
     force: bool,
+    failures: Mapping[tuple[str, int], dict[str, Any]] | None = None,
 ) -> tuple[list[PageRef], dict[str, int]]:
     """Välj de sidor som ska extraheras, i prioritetsordning.
 
@@ -59,11 +65,14 @@ def select_pages(
     sökträffar, hela stammar och uttryckligt angivna sidor; en sida med flera
     skäl får det starkaste (uttrycklig före sök före serie). ``force`` väljer
     om även granskade sidor som bara ändrat schemaversion; en sida med
-    oförändrad text och schemaversion väljs aldrig om.
+    oförändrad text och schemaversion väljs aldrig om. En sida som klippts av
+    ``MAX_FORSOK`` gånger med samma text och schemaversion (``failures``) hoppas
+    över — modellen har fastnat i en upprepning — utom med ``force``.
     """
     stats: dict[str, int] = {
         "serie": 0, "sok": 0, "uttrycklig": 0,
-        "utanför": 0, "kort": 0, "oförändrad": 0, "granskad": 0, "avkortade": 0,
+        "utanför": 0, "kort": 0, "oförändrad": 0, "granskad": 0, "upprepade_fel": 0,
+        "avkortade": 0,
     }
     serier = set(urval.serier)
     kandidater: dict[tuple[str, int], str] = {}
@@ -116,6 +125,13 @@ def select_pages(
                     stem, sida, schemaversion, tidigare["schemaversion"],
                 )
                 continue
+        fel = (failures or {}).get((stem, sida))
+        if (fel is not None and not force and fel["attempts"] >= MAX_FORSOK
+                and fel["text_hash"] == text_hash(text)
+                and fel["schemaversion"] == schemaversion):
+            stats["upprepade_fel"] += 1
+            log.debug("hoppar %s sida %s: avklippt %s gånger", stem, sida, fel["attempts"])
+            continue
         valda.append(PageRef(stem, sida, skal))
 
     if len(valda) > max_pages:

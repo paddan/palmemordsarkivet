@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_DB: Path = Path(os.environ.get("STATE_DB", str(ROOT / "generated" / "db" / "state.db")))
 
-SCHEMA_VERSION: int = 15
+SCHEMA_VERSION: int = 16
 
 LLM_USAGE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS llm_usage (
@@ -131,10 +131,25 @@ CREATE TABLE IF NOT EXISTS ontology_extractions (
 )
 """
 
+ONTOLOGY_FAILURES_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS ontology_failures (
+    pdf_stem      TEXT NOT NULL,
+    sida          INTEGER NOT NULL,
+    text_hash     TEXT NOT NULL,
+    schemaversion INTEGER NOT NULL,
+    model         TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    attempts      INTEGER NOT NULL,
+    last_at       TEXT NOT NULL,
+    PRIMARY KEY (pdf_stem, sida)
+)
+"""
+
 SCHEMA_SQL = (
     GRAPH_REVIEW_SCHEMA_SQL + LLM_USAGE_SCHEMA_SQL + PAGE_READINGS_SCHEMA_SQL
     + ";\n" + DOCUMENT_META_SCHEMA_SQL + ";\n"
     + ONTOLOGY_EXTRACTIONS_SCHEMA_SQL + ";\n"
+    + ONTOLOGY_FAILURES_SCHEMA_SQL + ";\n"
 ) + """
 CREATE TABLE IF NOT EXISTS schema_version (
     version    INTEGER PRIMARY KEY,
@@ -629,6 +644,13 @@ def _migration_015_ontology_extractions(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _migration_016_ontology_failures(conn: sqlite3.Connection) -> None:
+    """Skapa tabellen med misslyckade extraktionsförsök per sida."""
+    for statement in ONTOLOGY_FAILURES_SCHEMA_SQL.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
 MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(6, "pdf_files OCR-felstatus", _migration_006_pdf_file_ocr_status),
     _Migration(7, "admin_jobs jobbmodell", _migration_007_admin_jobs),
@@ -640,6 +662,7 @@ MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(13, "historikskälet rejected", _migration_013_rejected_reason),
     _Migration(14, "dokumentmetadata ur filnamn", _migration_014_document_meta),
     _Migration(15, "rå ontologi-extraktion per sida", _migration_015_ontology_extractions),
+    _Migration(16, "misslyckade ontologi-försök per sida", _migration_016_ontology_failures),
 )
 
 

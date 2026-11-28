@@ -425,3 +425,52 @@ def test_rag_dir_goes_first_so_ingest_resolves_to_rag_ingest(monkeypatch):
     assert spec is not None and spec.origin == str(run_mod.RAG_DIR / "ingest.py")
     run_mod._ensure_rag_path()  # idempotent
     assert sys.path.count(str(run_mod.RAG_DIR)) >= 1 and sys.path[1] != str(run_mod.RAG_DIR)
+
+
+class _KlipperSida:
+    """Klipper alltid svaret för en viss sidtext, svarar tomt för övriga."""
+
+    def __init__(self, sidtext: str) -> None:
+        self.sidtext = sidtext
+        self.anrop: list[str] = []
+
+    async def __call__(self, prompt, system, cfg):
+        from ontologi.llm import LlmTruncated
+
+        self.anrop.append(prompt)
+        if self.sidtext in prompt:
+            raise LlmTruncated("svaret tog slut (length)")
+        return '{"observationer": []}', {"input_tokens": 1, "output_tokens": 1}
+
+
+def _fel() -> dict:
+    with closing(db.connect()) as conn:
+        db.init_schema(conn)
+        return db.list_ontology_failures(conn)
+
+
+def test_page_truncated_twice_is_not_paid_for_again(miljo, fellogg) -> None:
+    klipper = _KlipperSida(_SIDOR[0])
+    miljo["deps"].llm = klipper
+    _kor(miljo, jobs=1)
+    assert _fel()[(STAM, 1)]["attempts"] == 1
+    _kor(miljo, jobs=1)
+    assert _fel()[(STAM, 1)]["attempts"] == 2
+    klipper.anrop.clear()
+    rc, sink = _kor(miljo, jobs=1)
+    assert rc == 0 and klipper.anrop == []
+    _, sink = _kor(miljo, dry_run=True)
+    assert "upprepade_fel 1" in sink.text()
+    klipper.anrop.clear()
+    _kor(miljo, jobs=1, force=True)
+    assert len(klipper.anrop) == 1
+
+
+def test_success_clears_earlier_failure(miljo, fellogg) -> None:
+    klipper = _KlipperSida(_SIDOR[0])
+    miljo["deps"].llm = klipper
+    _kor(miljo, jobs=1)
+    assert (STAM, 1) in _fel()
+    klipper.sidtext = "finns inte på någon sida"
+    _kor(miljo, jobs=1)
+    assert _fel() == {}

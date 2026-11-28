@@ -1144,3 +1144,54 @@ def list_ontology_extractions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             "SELECT * FROM ontology_extractions ORDER BY pdf_stem, sida"
         )
     ]
+
+
+# --- ontology_failures -------------------------------------------------
+
+def record_ontology_failure(
+    conn: sqlite3.Connection, pdf_stem: str, sida: int, text_hash: str,
+    schemaversion: int, model: str, reason: str,
+) -> int:
+    """Räkna upp ett misslyckat försök och returnera antalet försök.
+
+    Räkningen börjar om på 1 när sidans text eller schemaversionen har ändrats,
+    eftersom ett nytt underlag kan lyckas där det gamla misslyckades.
+    """
+    row = conn.execute(
+        "SELECT text_hash, schemaversion, attempts FROM ontology_failures "
+        "WHERE pdf_stem=? AND sida=?",
+        (pdf_stem, sida),
+    ).fetchone()
+    same = row is not None and row["text_hash"] == text_hash and row["schemaversion"] == schemaversion
+    attempts = row["attempts"] + 1 if same else 1
+    conn.execute(
+        """
+        INSERT INTO ontology_failures(pdf_stem, sida, text_hash, schemaversion,
+                                      model, reason, attempts, last_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(pdf_stem, sida) DO UPDATE SET
+            text_hash     = excluded.text_hash,
+            schemaversion = excluded.schemaversion,
+            model         = excluded.model,
+            reason        = excluded.reason,
+            attempts      = excluded.attempts,
+            last_at       = excluded.last_at
+        """,
+        (pdf_stem, sida, text_hash, schemaversion, model, reason, attempts, now()),
+    )
+    conn.commit()
+    return attempts
+
+
+def clear_ontology_failure(conn: sqlite3.Connection, pdf_stem: str, sida: int) -> None:
+    """Ta bort felräkningen för en sida (efter ett lyckat försök)."""
+    conn.execute("DELETE FROM ontology_failures WHERE pdf_stem=? AND sida=?", (pdf_stem, sida))
+    conn.commit()
+
+
+def list_ontology_failures(conn: sqlite3.Connection) -> dict[tuple[str, int], dict[str, Any]]:
+    """Alla felräkningar, nycklade på (stam, sida)."""
+    return {
+        (row["pdf_stem"], row["sida"]): dict(row)
+        for row in conn.execute("SELECT * FROM ontology_failures")
+    }

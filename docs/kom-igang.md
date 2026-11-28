@@ -364,7 +364,10 @@ kostnad utan LLM-anrop — och därefter utan `--dry-run` (kräver inläst dokum
 utkast: så länge filen har `"utkast": true` varnar varje körning. Rätta tiderna och ta
 bort `"utkast"` innan piloten. Byter du modell eller prompt och vill köra om redan
 lästa sidor höjer du `schemaversion` i `data/ontologi/schema.json` — `--force` väljer
-aldrig om sidor med oförändrad text och schemaversion.
+aldrig om sidor med oförändrad text och schemaversion. En sida där modellen fastnar
+(svaret klipps av) försöks två gånger och hoppas sedan över; den syns som
+`upprepade_fel` i torrkörningen och kan tas med igen med `--force`, gärna med en annan
+modell.
 
 Full beskrivning (schema, kostnad, namnnormalisering) finns under
 [Kunskapsgraf](teknisk-referens.md#kunskapsgraf-neo4j).

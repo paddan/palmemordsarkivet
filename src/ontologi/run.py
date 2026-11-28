@@ -211,6 +211,7 @@ def _select(cfg: OntologiConfig, deps: Deps, *, max_pages: int, force: bool, uri
         metas = state_db.list_document_meta(conn)
         extraktioner = {(r["pdf_stem"], r["sida"]): r
                         for r in state_db.list_ontology_extractions(conn)}
+        fel = state_db.list_ontology_failures(conn)
     urval = cfg.urval
     sokträffar: list[tuple[str, int]] = []
     if urval.sokfragor:
@@ -236,6 +237,7 @@ def _select(cfg: OntologiConfig, deps: Deps, *, max_pages: int, force: bool, uri
     valda, stats = select_pages(
         metas, texter, urval, extraktioner, schemaversion=cfg.schemaversion,
         reviewed=granskade, search_hits=sokträffar, max_pages=tak, force=force,
+        failures=fel,
     )
     ctx.log("Urval: " + ", ".join(f"{k} {v}" for k, v in stats.items()), level="debug")
     return valda, stats, texter
@@ -260,7 +262,7 @@ def _dry_run(profile: str, valda: list[PageRef], stats: dict[str, int],
         ctx.log(f"Torrkörning: {exc}", level="warning")
     skal = ", ".join(f"{k} {stats[k]}" for k in ("serie", "sok", "uttrycklig"))
     bortvalda = ", ".join(f"{k} {stats[k]}" for k in
-                          ("kort", "oförändrad", "granskad", "avkortade", "utanför"))
+                          ("kort", "oförändrad", "granskad", "upprepade_fel", "avkortade", "utanför"))
     ctx.log(f"Torrkörning: {len(valda)} sidor valda ({skal}); bortvalda: {bortvalda}.")
     for ref in valda[:10]:
         ctx.log(f"  {ref.pdf_stem} sida {ref.sida} ({ref.skal})")
@@ -303,6 +305,7 @@ async def _extract(valda: list[PageRef], texter: dict[str, list[str]],
                                "varningar": parsed.varningar},
                     "n_observationer": len(parsed.observationer),
                 })
+                state_db.clear_ontology_failure(conn, ref.pdf_stem, ref.sida)
             except _llm.LlmFatal as exc:
                 if res.fatal is None:
                     res.fatal = str(exc)
@@ -313,6 +316,14 @@ async def _extract(valda: list[PageRef], texter: dict[str, list[str]],
             except _llm.LlmPageError as exc:
                 res.misslyckade += 1
                 ctx.log(f"{ref.pdf_stem} sida {ref.sida}: {exc}", level="warning")
+                if isinstance(exc, _llm.LlmTruncated):
+                    # Räknas så att en sida som fastnar i en upprepning slutar väljas
+                    # (selection.MAX_FORSOK) i stället för att betalas om varje körning.
+                    forsok = state_db.record_ontology_failure(
+                        conn, ref.pdf_stem, ref.sida, text_hash(text), cfg.schemaversion,
+                        llm_cfg.get("model") or "", str(exc))
+                    ctx.log(f"{ref.pdf_stem} sida {ref.sida}: avklippt försök {forsok}",
+                            level="debug")
                 errors_log.log_error("extract-mordnatten", item, str(exc))
                 return
             except Exception as exc:  # noqa: BLE001 — ett sidfel ska inte fälla körningen

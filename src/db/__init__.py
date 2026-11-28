@@ -345,6 +345,9 @@ from .pipeline import (
     clear_ocr_failures as clear_ocr_failures,
 )
 from .pipeline import (
+    clear_ontology_failure as clear_ontology_failure,
+)
+from .pipeline import (
     clear_tesseract_blacklisted as clear_tesseract_blacklisted,
 )
 from .pipeline import (
@@ -450,6 +453,9 @@ from .pipeline import (
     list_ontology_extractions as list_ontology_extractions,
 )
 from .pipeline import (
+    list_ontology_failures as list_ontology_failures,
+)
+from .pipeline import (
     list_page_readings as list_page_readings,
 )
 from .pipeline import (
@@ -541,6 +547,9 @@ from .pipeline import (
 )
 from .pipeline import (
     record_ingest as record_ingest,
+)
+from .pipeline import (
+    record_ontology_failure as record_ontology_failure,
 )
 from .pipeline import (
     record_page as record_page,
@@ -707,6 +716,9 @@ __all__ = [
     "upsert_ontology_extraction",
     "get_ontology_extraction",
     "list_ontology_extractions",
+    "list_ontology_failures",
+    "record_ontology_failure",
+    "clear_ontology_failure",
     "record_map_observation",
     "record_map_observation_candidate",
     "record_map_place",

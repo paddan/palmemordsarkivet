@@ -24,13 +24,13 @@ def _row(**over):
     return row
 
 
-def test_fresh_db_is_version_15(tmp_path):
+def test_fresh_db_has_ontology_extractions(tmp_path):
     c = connect(tmp_path / "fresh.db")
     try:
         init_schema(c)
-        assert SCHEMA_VERSION == 15
-        assert schema_version(c) == 15
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 15
+        assert SCHEMA_VERSION >= 15
+        assert schema_version(c) == SCHEMA_VERSION
+        assert db.list_ontology_extractions(c) == []
     finally:
         c.close()
 
@@ -40,7 +40,7 @@ def test_migration_from_14_adds_table(tmp_path):
     c = connect(path)
     init_schema(c)
     c.execute("DROP TABLE ontology_extractions")
-    c.execute("DELETE FROM schema_version WHERE version = 15")
+    c.execute("DELETE FROM schema_version WHERE version >= 15")
     c.execute("PRAGMA user_version = 14")
     c.commit()
     c.close()
@@ -48,7 +48,7 @@ def test_migration_from_14_adds_table(tmp_path):
     try:
         init_schema(c)
         assert db.list_ontology_extractions(c) == []
-        assert schema_version(c) == 15
+        assert schema_version(c) == SCHEMA_VERSION
     finally:
         c.close()
 
