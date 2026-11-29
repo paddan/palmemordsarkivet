@@ -859,3 +859,31 @@ kryssruta när etiketten ändras).
    pågående server kör alltså gamla promptar och gamla verktyg tills processen
    startas om. Starta om `./web.sh` innan du felsöker uteblivet webbsök.
 9. **Neo4j-tester**: märkta `@pytest.mark.neo4j`, kör bara mot en tom testdatabas via `NEO4J_TEST_URI` (fixturen `neo4j_session` vägrar en databas med noder och rensar efteråt). Använd aldrig `bolt://localhost:7687` lokalt — det är din riktiga graf; lokalt används en testcontainer på port 17687 (se `docs/teknisk-referens.md`). CI:s port 7687 är en tillfällig tjänstecontainer och inte din graf. CI sätter `PALME_REQUIRE_NEO4J_TESTS=1` så de aldrig hoppas över tyst.
+
+<!-- gortex:communities:start -->
+## Community Skills
+
+| Area | Description | Explore |
+|------|-------------|---------|
+| Tests 9 Dirs Append | 660 symbols | `analyze(operation:"communities", id:"community-176")` |
+| 7 Dirs | 404 symbols | `analyze(operation:"communities", id:"community-232")` |
+| Tests 4 Dirs Log | 381 symbols | `analyze(operation:"communities", id:"community-220")` |
+| Tests 6 Dirs | 367 symbols | `analyze(operation:"communities", id:"community-229")` |
+| Tests 9 Dirs Join | 278 symbols | `analyze(operation:"communities", id:"community-397")` |
+| Tests 3 Dirs Parse Page | 254 symbols | `analyze(operation:"communities", id:"community-398")` |
+| Tests 5 Dirs | 185 symbols | `analyze(operation:"communities", id:"community-190")` |
+| Graph 5 Dirs | 148 symbols | `analyze(operation:"communities", id:"community-221")` |
+| Tests 2 Dirs Pdf Doc | 139 symbols | `analyze(operation:"communities", id:"community-534")` |
+| Tests 7 Dirs | 126 symbols | `analyze(operation:"communities", id:"community-294")` |
+| Tests Run | 124 symbols | `analyze(operation:"communities", id:"community-568")` |
+| Ontologi 1 Dirs Obs | 116 symbols | `analyze(operation:"communities", id:"community-475")` |
+| Tests 4 Dirs Pytest | 107 symbols | `analyze(operation:"communities", id:"community-477")` |
+| Tests 1 Dirs Run | 103 symbols | `analyze(operation:"communities", id:"community-531")` |
+| Tests 4 Dirs Layoutblock | 97 symbols | `analyze(operation:"communities", id:"community-258")` |
+| Db 2 Dirs Kor | 95 symbols | `analyze(operation:"communities", id:"community-540")` |
+| Tests 4 Dirs Run | 92 symbols | `analyze(operation:"communities", id:"community-462")` |
+| 3 Dirs Process One | 91 symbols | `analyze(operation:"communities", id:"community-447")` |
+| 3 Dirs Patch | 90 symbols | `analyze(operation:"communities", id:"community-424")` |
+| Operations 4 Dirs Get | 83 symbols | `analyze(operation:"communities", id:"community-223")` |
+
+<!-- gortex:communities:end -->
