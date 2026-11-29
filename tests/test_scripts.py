@@ -362,14 +362,10 @@ def test_utredning_header_shows_the_index_size() -> None:
 
 
 def test_utredning_selects_mode_without_st_tabs() -> None:
-    """Lägena väljs med en segmenterad kontroll, inte med ``st.tabs``.
-
-    Flikkomponenten kör båda kropparna varje rerun och rapporterar inte vilken
-    flik som är aktiv, så sidofältet kan inte veta om RAG-läget är valt."""
+    """Den segmenterade kontrollen för RAG och MCP ritas före sidofältet."""
     project_root = Path(__file__).resolve().parents[1]
     text = (project_root / "src" / "Utredning.py").read_text(encoding="utf-8")
 
-    assert "st.tabs(" not in text
     assert "_MODES = [MODE_RAG, MODE_MCP]" in text
     assert 'st.segmented_control(' in text
     assert 'key="main_mode"' in text

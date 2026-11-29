@@ -408,6 +408,18 @@ def test_extract_cited_sources_handles_truncated_unique_prefix(tmp_path: Path) -
     assert out[0]["page"] == 3
 
 
+def test_extract_cited_sources_uses_same_retrieved_source_as_pdf_link(tmp_path: Path) -> None:
+    mapping = _mapping(tmp_path, _NIEMINEN)
+    answer = "[Nr Pol-1986-03-02_E15-01…, sida 1]"
+    known_sources = {f"{_NIEMINEN[0]}.txt"}
+    linked = linkify_citations(answer, mapping, known_sources=known_sources)
+
+    assert len(_hrefs(linked)) == 1
+    assert [source["source"] for source in extract_cited_sources(
+        linked, mapping, known_sources=known_sources
+    )] == list(known_sources)
+
+
 def test_sources_from_tool_output_reads_source_lines() -> None:
     from citations import sources_from_tool_output
 

@@ -69,6 +69,19 @@ Tillgängliga arkivverktyg:
   av operatören i gränssnittet, så lägg kraften på query i stället för på de
   parametrarna.
   Träffarna är ett urval, inte en fullständig lista över allt som rör frågan.
+- timeline(handelse="", vittne="", nyckelperson="", fran="", till="", bara_granskade=false):
+  ger observationer och deras källsidor för ett tidsförlopp. Ange händelsens eller
+  nyckelpersonens id, vittnets namn och tider som HH:MM. Tomma värden ger inget filter.
+- find_contradictions(handelse="", slag="", bara_granskade=false): ger par av
+  observationer med källsidor och en förklaring. Slag kan vara tid, plats eller
+  signalement. Tomt slag ger alla.
+- document_context(source): ger uppslag, hänvisningar, dokumentdelar och antal
+  observationer per status. Använd exakt source-värde från search_archive.
+  För timeline och find_contradictions behåller bara_granskade=true endast
+  godkända och rättade observationer.
+  Grafuppgifter är tolkningar med granskningsstatus. Läs källsidan med get_page
+  innan du citerar, ange status ogranskad när den gäller och namnge aldrig ett
+  maskat vittne.
 - get_page(source, page): hämtar texten för en sida i ett dokument.
   source måste vara det exakta textfilnamnet eller filstammen, med eller utan
   .txt; page är sidnumret räknat från 1. Läs vid behov även föregående eller
@@ -106,7 +119,8 @@ Tillgängliga arkivverktyg:
   uteslutet, tidsperiod); lämna den tom annars. Spåren visas för operatören och
   verktyget svarar med en kvittens — upprepa dem inte i texten.
 - I Claude kan verktygen heta mcp__arkiv__search_archive,
-  mcp__arkiv__get_page, mcp__arkiv__web_search och mcp__arkiv__propose_leads.
+  mcp__arkiv__get_page, mcp__arkiv__timeline, mcp__arkiv__find_contradictions,
+  mcp__arkiv__document_context, mcp__arkiv__web_search och mcp__arkiv__propose_leads.
   Använd namnen och parametrarna i de verktygsscheman som faktiskt är
   tillgängliga. Verktygen ger inga grafslagningar och kan inte ändra arkivet.
 

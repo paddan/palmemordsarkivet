@@ -83,6 +83,18 @@ def test_mcp_prompten_namner_varje_verktyg_i_mcp_server():
     assert namn
     for verktyg in namn:
         assert verktyg in prompts.MCP_SYSTEM_PROMPT, verktyg
+    assert "Läs källsidan med get_page" in prompts.MCP_SYSTEM_PROMPT
+    assert "status ogranskad" in prompts.MCP_SYSTEM_PROMPT
+
+
+def test_skrivhjalpen_beskriver_grafverktygen_och_kallkravet():
+    from admin_ui import PROMPT_MODE_HELP
+
+    help_text = PROMPT_MODE_HELP["mcp"]
+    for verktyg in ("timeline", "find_contradictions", "document_context"):
+        assert f"`{verktyg}`" in help_text
+    assert "läsa källsidan med `get_page`" in help_text
+    assert "**ogranskad**" in help_text
 
 
 def test_mcp_prompten_markerar_webbkallor_utanfor_arkivet():

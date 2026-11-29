@@ -310,6 +310,27 @@ def _interleave_hits(primary: list[dict], extra: list[dict]) -> list[dict]:
     return out
 
 
+def _render_ontologifilter(prefix: str) -> dict[str, str]:
+    from ontologi.config import load_config
+
+    events = {h.id: h.namn for h in load_config().handelser}
+    event_key = f"{prefix}_handelse"
+    uppslag_key = f"{prefix}_uppslag"
+    _aterstall_sokval(event_key, "")
+    handelse = st.selectbox(
+        "Ankarhändelse", ["", *events], format_func=lambda key: events.get(key, "Alla händelser"),
+        key=event_key, on_change=_spara_sokval, args=(event_key,),
+        help="Begränsa arkivsökningen till dokument med observationer av händelsen.",
+    )
+    _aterstall_sokval(uppslag_key, "")
+    uppslag = st.text_input(
+        "Uppslag", key=uppslag_key, placeholder="D-4991",
+        on_change=_spara_sokval, args=(uppslag_key,),
+        help="Begränsa arkivsökningen till dokument i uppslaget.",
+    )
+    return {"handelse": handelse, "uppslag": uppslag.strip()}
+
+
 def _render_rag_settings() -> dict[str, Any]:
     """RAG-lägets sökinställningar (reranker, top-K/N, sökfilter) i sidofältet.
 
@@ -366,6 +387,7 @@ def _render_rag_settings() -> dict[str, Any]:
 
         # Sökfilter (RAG-läget): facetter ur kunskapsgrafen + OCR-tolerant fuzzy.
         st.subheader("Sökfilter")
+        ontologifilter = _render_ontologifilter("rag")
         _facet_data = _load_facets()
         _facet_options: list[str] = []
         for _typ in _facets.FACET_TYPES:
@@ -414,6 +436,7 @@ def _render_rag_settings() -> dict[str, Any]:
         "facet_to_name": _facet_to_name,
         "fuzzy_on": fuzzy_on,
         "fuzzy_threshold": fuzzy_threshold,
+        **ontologifilter,
     }
 
 
@@ -602,6 +625,7 @@ def _render_mcp_settings(profiles: dict | None = None) -> dict[str, Any]:
     """
     with st.expander("Sökinställningar", expanded=False):
         reranker_mode, top_k, top_n = _render_mcp_rerank()
+        ontologifilter = _render_ontologifilter("mcp")
         web_search, vald_profil, web_search_budget = _render_mcp_webbsok(profiles)
         _aterstall_sokval("mcp_max_turns")
         max_turns = st.slider(
@@ -626,12 +650,15 @@ def _render_mcp_settings(profiles: dict | None = None) -> dict[str, Any]:
         "web_search_profile": vald_profil,
         "web_search_budget": web_search_budget,
         "max_turns": max_turns,
+        **ontologifilter,
     }
 
 
-def extract_cited_sources(answer: str) -> list[dict]:
-    """Bygg källlista ur ett MCP-svar genom att parsa unika Nr-citat."""
-    sources: list[dict] = _citations.extract_cited_sources(answer, build_nr_to_pdf())
+def extract_cited_sources(answer: str, known_sources: set[str] | None = None) -> list[dict]:
+    """Bygg källlistan ur svarets unika Nr-citat."""
+    sources: list[dict] = _citations.extract_cited_sources(
+        answer, build_nr_to_pdf(), known_sources=known_sources
+    )
     return sources
 
 
@@ -797,6 +824,55 @@ OPENAI_TOOLS: list[Any] = [
                     },
                 },
                 "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "timeline",
+            "description": "Hämta observationer om ett tidsförlopp. Läs källsidan med get_page före citat.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "handelse": {"type": "string", "default": "", "description": "Ankarhändelsens id."},
+                    "vittne": {"type": "string", "default": "", "description": "Vittnets namn."},
+                    "nyckelperson": {"type": "string", "default": "", "description": "Nyckelpersonens id."},
+                    "fran": {"type": "string", "default": "", "description": "Början som HH:MM."},
+                    "till": {"type": "string", "default": "", "description": "Slutet som HH:MM."},
+                    "bara_granskade": {"type": "boolean", "default": False,
+                                       "description": "Visa endast godkända och rättade observationer."},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_contradictions",
+            "description": "Hitta motstridiga uppgifter. Läs båda källsidorna med get_page före citat.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "handelse": {"type": "string", "default": "", "description": "Ankarhändelsens id."},
+                    "slag": {"type": "string", "default": "", "description": "tid, plats eller signalement."},
+                    "bara_granskade": {"type": "boolean", "default": False,
+                                       "description": "Jämför endast godkända och rättade observationer."},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "document_context",
+            "description": "Hämta uppslag, hänvisningar, delar och observationsöversikt. Läs källsidan med get_page före citat.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string", "description": "Exakt source-värde från search_archive (inklusive .txt)."},
+                },
+                "required": ["source"],
             },
         },
     },
@@ -1118,6 +1194,8 @@ async def stream_mcp(
         mcp_server.ENV_RERANKER: str(search["reranker_mode"]),
         mcp_server.ENV_TOP_K: str(search["top_k"]),
         mcp_server.ENV_TOP_N: str(search["top_n"]),
+        mcp_server.ENV_FILTER_HANDELSE: str(search.get("handelse") or ""),
+        mcp_server.ENV_FILTER_UPPSLAG: str(search.get("uppslag") or ""),
         **{
             k: v
             for k, v in os.environ.items()
@@ -1128,6 +1206,8 @@ async def stream_mcp(
                 "PATH",
                 "HOME",
                 "VIRTUAL_ENV",
+                "NEO4J_URI",
+                "NEO4J_USER",
                 "EMBED_MODEL",
             )
         },
@@ -1163,6 +1243,9 @@ async def stream_mcp(
         allowed_tools=[
             "mcp__arkiv__search_archive",
             "mcp__arkiv__get_page",
+            "mcp__arkiv__timeline",
+            "mcp__arkiv__find_contradictions",
+            "mcp__arkiv__document_context",
             LEADS_TOOL_FULL,
             *(["mcp__arkiv__web_search"] if web_search_on else []),
         ],
@@ -1388,17 +1471,27 @@ def _run_tool(name: str, arguments: dict, search: dict) -> tuple[str, float | No
     if name == "search_archive":
         args = dict(arguments)
         top_k, top_n = mcp_server.clamp_result_limits(search["top_k"], search["top_n"])
+        where, notice = mcp_server.archive_filter(
+            handelse=str(search.get("handelse") or ""), uppslag=str(search.get("uppslag") or ""),
+        )
         svar: str = mcp_server.search_with_settings(
             args.get("query", ""),
             hybrid=bool(args.get("hybrid", True)),
             reranker=str(search["reranker_mode"]),
             top_k=top_k,
             top_n=top_n,
+            **({"where": where} if where is not None else {}),
         )
-        return svar, None
+        return notice + svar, None
     if name == "get_page":
         page: str = mcp_server.get_page(**arguments)
         return page, None
+    if name == "timeline":
+        return mcp_server.timeline(**arguments), None
+    if name == "find_contradictions":
+        return mcp_server.find_contradictions(**arguments), None
+    if name == "document_context":
+        return mcp_server.document_context(**arguments), None
     if name == WEB_SEARCH_TOOL:
         if not search.get("web_search"):
             # Schemat filtreras bort när valet är av, så hit når bara en modell
@@ -1847,53 +1940,81 @@ def _render_cytoscape_graph(nodes: list[dict], edges: list[dict],
         st.rerun()
 
 
-def _render_answer_graph(answer: str, state_key: str) -> list[dict] | None:
-    """Rita ego-nätverk för svarets entiteter i en hopfällbar sektion i fullbredd
-    mellan svaret och källorna. Returnerar de beräknade center-noderna (eller
-    en tom lista) så utredningspärmen kan spara dem. None betyder att grafen
-    misslyckades (t.ex. Neo4j stängdes mitt i ritningen).
+def _render_cited_documents(answer: str, state_key: str, driver: Any,
+                            known_sources: set[str] | None) -> None:
+    """Visa uppslag, observationer och händelser för källorna som svaret citerar."""
+    sources = extract_cited_sources(answer, known_sources)
+    stems = [source["source"].removesuffix(".txt") for source in sources]
+    if not stems:
+        st.caption("Svaret innehåller inga identifierbara arkivcitat.")
+        return
+    try:
+        if driver is None:
+            st.caption("Kunskapsgrafen svarar inte. Dokumenten kan inte visas.")
+            return
+        with driver.session() as session:
+            nodes, edges = _viz.cited_documents_graph(session, stems)
+    except Exception as exc:  # noqa: BLE001 — grafen får inte avbryta svaret
+        _log.warning("Dokumentgrafen kunde inte läsas för %d källor: %s", len(stems), type(exc).__name__)
+        st.caption("Kunskapsgrafen svarar inte. Dokumenten kan inte visas.")
+        return
+    _log.debug("Dokumentgraf: %d citerade dokument, %d noder och %d kanter",
+               len(stems), len(nodes), len(edges))
+    if not nodes:
+        st.caption("Inget citerat dokument återfanns i kunskapsgrafen.")
+        return
+    st_link_analysis(
+        _viz.to_cytoscape_elements(nodes, edges), layout="cose", height=460,
+        node_styles=[
+            NodeStyle(typ, _viz.NODE_COLORS[typ], "name", _viz.NODE_ICONS[typ])
+            for typ in ("Dokument", "Uppslag", "Observation", "Händelse")
+        ],
+        edge_styles=[EdgeStyle("REL", caption="name", labeled=None, directed=True)],
+        key=f"{state_key}_cited_documents",
+    )
 
-    **Grafen byggs först när användaren öppnar toggeln** — då, och bara då, körs
-    den dyra entitetsextraktionen (LLM) och Neo4j-frågorna. Resultatet cachas
-    per svar i session state, så att öppna/stänga eller andra reruns inte
-    räknar om det. Sektionen styrs av en keyad toggle i stället för st.expander:
-    Cytoscape-komponenten saknar resize-hantering och blir tom om den monteras i
-    en hopfälld (dold) container.
 
-    Grundgrafen visar ENDAST svarets entiteter och relationerna mellan dem —
-    inte deras hela grannskap (det blev oöverskådligt). Dubbelklick på en nod
-    fäller ut dess grannskap (relationer + dokument); de utfällda noderna
-    sparas i session state per ``state_key`` och nollställs när svaret byts.
-    Sidopanelen ger legend, höjdreglage, återställning och PDF-länkar för
-    synliga dokumentnoder."""
+def _render_answer_graph(answer: str, state_key: str, *,
+                         known_sources: set[str] | None = None) -> list[dict] | None:
+    """Visa svarets entiteter och citerade dokument. Returnera center-noder för pärmen."""
     if not _HAS_LINK_ANALYSIS:
         st.caption("Kunskapsgraf otillgänglig — installera grafextran: "
                    "`pip install -e .[graph]`.")
         return []
-    driver = _graph_driver()
-    if driver is None:
-        st.caption("Kunskapsgraf otillgänglig — starta Neo4j med "
-                   "`.venv/bin/python scripts/neo4j.py`.")
-        return []
     if not answer.strip():
         return []
 
+    cache_identity = (answer, _profile_runtime_key)
+    saved: list[dict] = []
+    if ss.get(f"{state_key}_answer") == cache_identity:
+        saved = ss.get(f"{state_key}_centers", [])
+    if not st.toggle("🕸 Visa kunskapsgraf", key=f"{state_key}_open",
+                     help="Visar svarets entiteter och citerade dokument ur kunskapsgrafen. "
+                     "Byggs först när du öppnar den."):
+        return saved
+
+    # Cytoscape måste monteras i en synlig flik för att få rätt storlek.
+    entities, documents = st.tabs(["Entiteter", "Dokument i svaret"],
+                                  key=f"{state_key}_graph_tab", on_change="rerun")
+    driver = _graph_driver()
+    if documents.open:
+        with documents:
+            _render_cited_documents(answer, state_key, driver, known_sources)
+        return saved
+    with entities:
+        if driver is None:
+            st.caption("Kunskapsgraf otillgänglig — starta Neo4j med "
+                       "`.venv/bin/python scripts/neo4j.py`.")
+            return []
+        return _render_answer_entities(answer, state_key, driver, cache_identity)
+
+
+def _render_answer_entities(answer: str, state_key: str, driver: Any,
+                            cache_identity: tuple) -> list[dict] | None:
+    """Rita entitetsgrafen, med grannskap för de noder användaren fällt ut."""
     centers_key = f"{state_key}_centers"
     answer_key = f"{state_key}_answer"
     extra_key = f"{state_key}_extra"
-
-    # Cache-identiteten måste beräknas innan toggeln läses: annars återanvänds
-    # föregående svars entiteter och sparas i utredningspärmen för fel fråga.
-    cache_identity = (answer, _profile_runtime_key)
-
-    # Bygg inte grafen förrän användaren öppnar den.
-    if not st.toggle("🕸 Visa kunskapsgraf", key=f"{state_key}_open",
-                     help="Extraherar svarets entiteter och ritar deras nätverk "
-                     "ur kunskapsgrafen. Byggs först när du öppnar den."):
-        if ss.get(answer_key) != cache_identity:
-            return []
-        saved: list[dict] = ss.get(centers_key, [])
-        return saved
 
     # Lat beräkning: kör entitetsextraktionen en gång per svar och cacha den.
     # Nytt svar nollställer även utfällda noder.
@@ -2077,7 +2198,10 @@ def _render_chat_turn(turn: dict, turn_idx: int) -> None:
         centers = turn.get("centers") or []
         if turn["role"] == "assistant" and show_graph:
             # Lat: grafen (och entitetsextraktionen) byggs först vid öppning.
-            centers = _render_answer_graph(turn["text"], f"turn_{turn_idx}")
+            known_sources = {source["source"] for source in turn.get("sources") or []}
+            centers = _render_answer_graph(
+                turn["text"], f"turn_{turn_idx}", known_sources=known_sources
+            )
         if turn["role"] == "assistant":
             # Spåren hör till svaret och ritas före pärm/källor. Statusen läses
             # ur session_state, så ett Gräv-klick syns i alla turer där spåret
@@ -2248,7 +2372,9 @@ def _render_mcp_tab(settings: dict[str, Any]) -> None:
         if show_graph:
             # Lat: grafen byggs först när toggeln öppnas. Samma state_key som
             # turen får i historiken efter append.
-            centers = _render_answer_graph(answer, f"turn_{len(ss.chat_history)}")
+            centers = _render_answer_graph(
+                answer, f"turn_{len(ss.chat_history)}", known_sources=tool_sources
+            )
 
     # Beläggen kontrolleras mot alla källor som setts i verktygssvar under
     # konversationen. Ett återanvänt spår behåller sina första belägg — de slås
@@ -2274,7 +2400,7 @@ def _render_mcp_tab(settings: dict[str, Any]) -> None:
         {
             "role": "assistant",
             "text": answer,
-            "sources": extract_cited_sources(answer),
+            "sources": extract_cited_sources(answer, tool_sources),
             "centers": centers,
             "backend_name": backend_name,
             "model": backend["model"],
@@ -2317,6 +2443,30 @@ def _render_rag_tab(settings: dict[str, Any]) -> None:
                         facet_to_name[_label].casefold(), set()
                     )
                 status.update(label="Söker bland valda entiteters dokument…")
+            handelse = settings.get("handelse", "")
+            uppslag = settings.get("uppslag", "")
+            if handelse or uppslag:
+                from ontologi.graph_tools import GraphUnavailable, stems_for_filter
+
+                try:
+                    ontologi_stems = stems_for_filter(handelse=handelse, uppslag=uppslag)
+                except GraphUnavailable:
+                    _log.warning("RAG: grafen svarade inte för händelse=%r uppslag=%r", handelse, uppslag)
+                    st.warning("Filtret kunde inte användas (kunskapsgrafen svarar inte).")
+                else:
+                    if ontologi_stems is not None:
+                        facet_stems = (facet_stems & ontologi_stems
+                                       if selected_facets else ontologi_stems)
+                        _log.debug("RAG: händelse=%r uppslag=%r ger %d dokument efter facetter",
+                                   handelse, uppslag, len(facet_stems))
+                        if not facet_stems:
+                            status.update(
+                                label="Inga dokument matchar filtret — ta bort händelse- eller uppslagsfiltret.",
+                                state="error",
+                            )
+                            ss.hits, ss.answer, ss.rerank_metrics = None, "", None
+                            return
+                        status.update(label="Söker bland dokument som matchar filtret…")
             where = _facets.sources_where_clause(facet_stems)
             hits = search(table, embed_model, q, top_k, where=where)
             if fuzzy_on:
@@ -2386,7 +2536,9 @@ def _render_rag_tab(settings: dict[str, Any]) -> None:
         if show_graph:
             with _graph_slot.container():
                 # Lat: entitetsextraktionen körs först när användaren öppnar grafen.
-                ss.answer_centers = _render_answer_graph(ss.answer, "rag")
+                ss.answer_centers = _render_answer_graph(
+                    ss.answer, "rag", known_sources={hit["source"] for hit in hits}
+                )
         _casebook_ui.render_casebook_save(
             casebook_conn,
             question=q,
@@ -2407,7 +2559,9 @@ def _render_rag_tab(settings: dict[str, Any]) -> None:
         st.subheader("Svar")
         st.markdown(ss.answer, unsafe_allow_html=True)
         if show_graph:
-            ss.answer_centers = _render_answer_graph(ss.answer, "rag")
+            ss.answer_centers = _render_answer_graph(
+                ss.answer, "rag", known_sources={hit["source"] for hit in ss.hits}
+            )
         _casebook_ui.render_casebook_save(
             casebook_conn,
             question=ss.question,

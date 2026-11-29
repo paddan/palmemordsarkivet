@@ -172,6 +172,55 @@ def _hits(n: int = 8) -> list[dict]:
             for i in range(n)]
 
 
+def test_search_archive_prefiltrerar_med_sidofaltets_ontologival(monkeypatch):
+    from ontologi import graph_tools
+
+    def valda_stammar(*, handelse, uppslag):
+        assert (handelse, uppslag) == ("skotten", "D-4991")
+        return {"A — O'Brian"}
+
+    def sok(query, **kwargs):
+        assert query == "skotten"
+        assert kwargs["where"] == "source IN ('A — O''Brian.txt')"
+        return "träff"
+
+    monkeypatch.setenv("MCP_FILTER_HANDELSE", "skotten")
+    monkeypatch.setenv("MCP_FILTER_UPPSLAG", "D-4991")
+    monkeypatch.setattr(graph_tools, "stems_for_filter", valda_stammar)
+    monkeypatch.setattr(mcp_server, "search_with_settings", sok)
+    assert mcp_server.search_archive("skotten") == "träff"
+
+
+def test_search_archive_varnar_nar_grafen_inte_svarar(monkeypatch):
+    from ontologi import graph_tools
+
+    def ingen_graf(**kwargs):
+        raise graph_tools.GraphUnavailable
+
+    def sok(query, **kwargs):
+        assert kwargs.get("where") is None
+        return "träff"
+
+    monkeypatch.setenv("MCP_FILTER_UPPSLAG", "D-4991")
+    monkeypatch.setattr(graph_tools, "stems_for_filter", ingen_graf)
+    monkeypatch.setattr(mcp_server, "search_with_settings", sok)
+    svar = mcp_server.search_archive("skotten")
+    assert svar.startswith("Filtret kunde inte användas (kunskapsgrafen svarar inte)")
+    assert svar.endswith("träff")
+
+
+def test_search_archive_med_tomt_urval_startar_inte_indexet(monkeypatch):
+    from ontologi import graph_tools
+
+    def ovantad_init():
+        pytest.fail("Tomt filterurval får inte starta indexet")
+
+    monkeypatch.setenv("MCP_FILTER_UPPSLAG", "D-4991")
+    monkeypatch.setattr(graph_tools, "stems_for_filter", lambda **kwargs: set())
+    monkeypatch.setattr(mcp_server, "_init", ovantad_init)
+    assert mcp_server.search_archive("skotten").startswith("Inga dokument matchar filtret")
+
+
 def test_operatorens_val_i_miljon_vinner_over_modellens_argument(monkeypatch) -> None:
     """Utredning-sidan sätter MCP_* i subprocessens miljö. Modellen kan be om
     20/6, men operatörens 50/4 ska gälla — reranker-valet är en driftfråga."""
@@ -455,9 +504,35 @@ def test_openai_verktygsscheman_matchar_mcp_verktygen() -> None:
     verktyg = ast.literal_eval(scheman)
     namn = {post["function"]["name"] for post in verktyg}
 
-    assert namn == {t.name for t in asyncio.run(mcp_server.mcp.list_tools())}
+    mcp_tools = {t.name: t.inputSchema for t in asyncio.run(mcp_server.mcp.list_tools())}
+    assert namn == mcp_tools.keys()
 
     by_name = {post["function"]["name"]: post["function"] for post in verktyg}
+    for name in ("timeline", "find_contradictions", "document_context"):
+        openai = by_name[name]["parameters"]
+        mcp = mcp_tools[name]
+        assert openai.get("required", []) == mcp.get("required", [])
+        assert openai["properties"].keys() == mcp["properties"].keys()
+        for key, schema in openai["properties"].items():
+            assert schema["type"] == mcp["properties"][key]["type"]
+            assert schema.get("default") == mcp["properties"][key].get("default")
+    for name in ("timeline", "find_contradictions"):
+        assert mcp_tools[name]["properties"]["bara_granskade"]["default"] is False
+
+    root = kalla.parent
+    for path, function in ((kalla, "stream_mcp"), (root / "rag" / "ask.py", "run_mcp")):
+        body = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body
+                    if isinstance(node, ast.AsyncFunctionDef) and node.name == function)
+        allowed = next(node.value for node in ast.walk(body)
+                       if isinstance(node, ast.keyword) and node.arg == "allowed_tools")
+        prefixed = {node.value for node in ast.walk(allowed) if isinstance(node, ast.Constant)
+                    and isinstance(node.value, str) and node.value.startswith("mcp__arkiv__")}
+        assert any(isinstance(node, ast.Name) and node.id == "LEADS_TOOL_FULL"
+                   for node in ast.walk(allowed))
+        expected = namn - {"propose_leads"}
+        if function == "run_mcp":
+            expected -= {"web_search"}  # CLI har ingen inställning för webbsök.
+        assert prefixed == {f"mcp__arkiv__{name}" for name in expected}
 
     sok = by_name["search_archive"]["parameters"]["properties"]
     assert sok["top_k"]["default"] == mcp_server.TOP_K_DEFAULT

@@ -17,7 +17,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import concurrent.futures
-import json
 import math
 import os
 import sys
@@ -49,6 +48,7 @@ from claude_agent_sdk import (  # noqa: E402
 from ingest import _table_exists  # noqa: E402
 from sentence_transformers import SentenceTransformer
 
+from citations import format_source_line  # noqa: E402
 from prompts import mcp_prompt, rag_prompt  # noqa: E402
 
 MCP_SERVER = Path(__file__).resolve().parent / "mcp_server.py"
@@ -149,14 +149,16 @@ def _hit_key(h: dict) -> tuple:
     return (h.get("source", ""), int(h.get("page") or 0), int(h.get("chunk_idx") or -1))
 
 
-def search_hybrid(table, model, q: str, top_k: int) -> list[dict]:
-    """Hybridsök: vector + BM25 (FTS), slås ihop med Reciprocal Rank Fusion (k=60)."""
-    vec_hits = search(table, model, q, top_k)
+def search_hybrid(table, model, q: str, top_k: int, *, where: str | None = None) -> list[dict]:
+    """Hybridsök med samma förfilter för vektor- och BM25-sökning, förenade via RRF."""
+    vec_hits = search(table, model, q, top_k, **({"where": where} if where is not None else {}))
     fts_hits: list[dict] = []
     try:
+        fts_query = table.search(q, query_type="fts")
+        if where is not None:
+            fts_query = fts_query.where(where, prefilter=True)
         fts_hits = (
-            table.search(q, query_type="fts")
-            .limit(top_k)
+            fts_query.limit(top_k)
             .select([*SELECT_COLS, "_score"])
             .to_list()
         )
@@ -325,7 +327,7 @@ def format_context(hits: list[dict], *, include_source: bool = False) -> str:
     for h in hits:
         header = f"[Nr {h['nr']}, sida {h['page']}, \"{h['titel'][:60]}\"]"
         if include_source and h.get("source"):
-            header += "\nsource: " + json.dumps(h["source"], ensure_ascii=False)
+            header += "\n" + format_source_line(h["source"])
         blocks.append(f"{header}\n{h['text']}")
     return "\n\n---\n\n".join(blocks)
 
@@ -418,7 +420,7 @@ async def run_mcp(q: str, db_dir: Path, model_name: str) -> None:
         "EMBED_MODEL": model_name,
         **{k: v for k, v in os.environ.items()
            if k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY",
-                    "PATH", "HOME", "VIRTUAL_ENV")},
+                    "PATH", "HOME", "VIRTUAL_ENV", "NEO4J_URI", "NEO4J_USER")},
     }
     options = ClaudeAgentOptions(
         system_prompt=mcp_prompt(),
@@ -427,6 +429,9 @@ async def run_mcp(q: str, db_dir: Path, model_name: str) -> None:
         allowed_tools=[
             "mcp__arkiv__search_archive",
             "mcp__arkiv__get_page",
+            "mcp__arkiv__timeline",
+            "mcp__arkiv__find_contradictions",
+            "mcp__arkiv__document_context",
             LEADS_TOOL_FULL,
         ],
         thinking=ThinkingConfigAdaptive(type="adaptive"),

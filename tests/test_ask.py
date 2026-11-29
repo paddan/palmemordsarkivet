@@ -25,6 +25,11 @@ class _FakeQuery:
     def __init__(self, rows: list[dict]):
         self._rows = rows
         self.selected: list[str] | None = None
+        self.prefilter: tuple[str, bool] | None = None
+
+    def where(self, clause: str, prefilter: bool = False) -> _FakeQuery:
+        self.prefilter = clause, prefilter
+        return self
 
     def limit(self, n: int) -> _FakeQuery:
         self._rows = self._rows[:n]
@@ -135,6 +140,18 @@ def test_fts_search_selects_score_to_avoid_lancedb_warning() -> None:
     assert table.fts_query is not None
     assert table.fts_query.selected is not None
     assert "_score" in table.fts_query.selected
+
+
+def test_hybridsok_anvander_samma_prefilter_for_vektor_och_fts() -> None:
+    table = _FakeTable(vec_rows=[_hit("v.txt", 1, 0)], fts_rows=[_hit("v.txt", 1, 0)])
+    where = "source IN ('v.txt')"
+
+    search_hybrid(table, _FakeModel(), "fråga", top_k=2, where=where)
+
+    assert table.vec_query is not None
+    assert table.vec_query.prefilter == (where, True)
+    assert table.fts_query is not None
+    assert table.fts_query.prefilter == (where, True)
 
 
 def test_fts_failure_falls_back_to_vector_hits() -> None:

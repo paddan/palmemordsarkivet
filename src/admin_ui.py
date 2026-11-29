@@ -744,6 +744,9 @@ en sak i taget: exempelvis svarslängd, disposition eller hur jämförelser gör
   att det ska fungera, men spåren blir bättre om prompten säger vad ett bra spår
   är: en lucka eller motsägelse i hämtat material, med belägg som exakt `source`
   och sida, och aldrig en gissning om maskerat innehåll.
+- Om MCP-prompten använder `timeline`, `find_contradictions` eller
+  `document_context`, be modellen läsa källsidan med `get_page` före citat,
+  ange granskningsstatus och lämna maskade vittnen anonyma.
 - En egen sparad prompt **ersätter hela standardprompten**; den läggs inte till
   efteråt. Behåll därför de grundregler du vill använda. Prompttext kan inte
   lägga till verktyg eller ge åtkomst till nya datakällor.
@@ -773,7 +776,7 @@ sidofältet.
 """,
     "mcp": """**MCP: sök och läs med verktyg**
 
-Du kan hänvisa till följande fyra verktyg i instruktionerna. Du behöver inte
+Du kan hänvisa till följande verktyg i instruktionerna. Du behöver inte
 skriva programkod eller ange alla parametrar; modellen får verktygens schema.
 
 - `search_archive`: söker textutdrag i arkivet. `query` är sökfrågan på svenska.
@@ -782,6 +785,14 @@ skriva programkod eller ange alla parametrar; modellen får verktygens schema.
   `rerank=true` omrankar träffarna för relevans. Sökdjupet, rerankern, antalet
   träffar, antalet verktygsomgångar och taket för webbsökningar per fråga styrs
   av operatören i gränssnittet, så modellen behöver inte ange dem.
+- `timeline`: visar tidsföljd med händelse, vittne, plats, granskningsstatus och källsida.
+- `find_contradictions`: visar par av motstridiga uppgifter och deras källsidor.
+- `document_context`: visar ett dokuments uppslag, hänvisningar, delar och antal
+  observationer per status. Använd exakt `source` från `search_archive`.
+
+Be modellen läsa källsidan med `get_page` innan den citerar en uppgift ur grafen,
+ange status **ogranskad** när den gäller och aldrig namnge ett maskat vittne.
+
 - `get_page`: läser texten på en sida. `source` ska vara det exakta filnamnet
   från sökträffens `source`-rad, och `page` sidnumret räknat från 1. Raden visar
   filnamnet som en JSON-sträng; verktyget ska få strängens värde. Be modellen
@@ -805,11 +816,12 @@ skriva programkod eller ange alla parametrar; modellen får verktygens schema.
   inte läst. Motfrågan ställs bara när svaret beror på operatörens avsikt.
   Verktyget finns alltid i utredningsläget och kräver inget reglage.
 
-Claude kan visa namnen `mcp__arkiv__search_archive`, `mcp__arkiv__get_page`,
-`mcp__arkiv__web_search` och `mcp__arkiv__propose_leads`. Det är samma fyra
-verktyg. De läser arkivtext, inte PDF-bilder, och ger inte grafslagningar eller
-möjlighet att ändra arkivet. Att nämna ett annat verktyg i prompten gör det inte
-tillgängligt.
+Claude kan visa namnen med prefixet `mcp__arkiv__`, till exempel
+`mcp__arkiv__timeline`, `mcp__arkiv__find_contradictions`,
+`mcp__arkiv__document_context`, `mcp__arkiv__search_archive`, `mcp__arkiv__get_page`,
+`mcp__arkiv__web_search` och `mcp__arkiv__propose_leads`. Sidläsningen ger
+arkivtext. Grafverktygen ger observationer och dokumentrelationer med källor.
+Verktygen har läsåtkomst till arkivet.
 
 **Exempel på en regel att lägga till i standardtexten:**
 

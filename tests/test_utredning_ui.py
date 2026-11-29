@@ -103,6 +103,78 @@ def sida(monkeypatch, tmp_path) -> AppTest:
     return _run(AppTest.from_file(str(UTREDNING), default_timeout=120), RAG)
 
 
+def test_ontologifiltren_overlever_lagesbyte(sida):
+    sida.selectbox(key="rag_handelse").select_index(1)
+    sida.text_input(key="rag_uppslag").set_value("D-4991")
+    sida.run()
+    handelse = sida.selectbox(key="rag_handelse").value
+    _run(sida, MCP)
+    assert sida.selectbox(key="mcp_handelse").value == ""
+    sida.selectbox(key="mcp_handelse").select_index(2)
+    sida.text_input(key="mcp_uppslag").set_value("E-123")
+    sida.run()
+    mcp_handelse = sida.selectbox(key="mcp_handelse").value
+    _run(sida, RAG)
+    assert sida.selectbox(key="rag_handelse").value == handelse
+    assert sida.text_input(key="rag_uppslag").value == "D-4991"
+    _run(sida, MCP)
+    assert sida.selectbox(key="mcp_handelse").value == mcp_handelse
+    assert sida.text_input(key="mcp_uppslag").value == "E-123"
+
+
+def test_rag_ontologifilter_utan_dokument_startar_ingen_sokning(sida, monkeypatch):
+    def inga_dokument(*, handelse, uppslag):
+        assert not handelse
+        assert uppslag == "D-4991"
+        return set()
+
+    def ovantad_sokning(*args, **kwargs):
+        pytest.fail("Ingen sökning får köras efter ett tomt urval")
+
+    monkeypatch.setattr("ontologi.graph_tools.stems_for_filter", inga_dokument)
+    monkeypatch.setattr("ask.search", ovantad_sokning)
+    sida.text_input(key="rag_uppslag").set_value("D-4991")
+    next(w for w in sida.text_input if w.label == "Din fråga").set_value("Vad såg vittnena?")
+    next(w for w in sida.button if w.label == "Fråga").click().run()
+    assert not sida.exception
+    assert any("Inga dokument matchar filtret" in s.label for s in sida.status)
+
+
+@pytest.mark.parametrize("graf_tillganglig", [True, False])
+def test_dokumentfliken_i_svarsgrafen(sida, monkeypatch, tmp_path, graf_tillganglig):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    stem = "Pol-1986-02-28 E-1 — Titel"
+    pdf = tmp_path / f"{stem}.pdf"
+    monkeypatch.setattr("citations.resolve_nr_all", lambda nr, mapping: [pdf])
+    monkeypatch.setattr("graph.viz.resolve_password", lambda: "testgraf" if graf_tillganglig else None)
+    monkeypatch.setattr("graph.viz.connect", lambda pw: SimpleNamespace(session=lambda: nullcontext(object())))
+    monkeypatch.setattr("graph.answer_entities.resolve_entity_cfg", lambda profile: None)
+    queried = []
+
+    def fetch(session, document_stem, limit):
+        queried.append(document_stem)
+        return {"stem": document_stem}, [{"kind": "uppslag", "kod": "E-1"}]
+
+    monkeypatch.setattr("graph.viz.fetch_document_ego", fetch)
+    monkeypatch.setattr("st_link_analysis.st_link_analysis", lambda *args, **kwargs: None)
+    sida.session_state["chat_history"] = [
+        {"role": "assistant", "text": "Svar [Nr Pol-1986-02-28 E-1, sida 3]", "sources": []},
+    ]
+    sida.session_state["show_graph"] = True
+    sida.session_state["turn_0_open"] = True
+    sida.session_state["turn_0_graph_tab"] = "Dokument i svaret"
+    _run(sida, MCP)
+
+    assert "Dokument i svaret" in [flik.label for flik in sida.tabs]
+    if graf_tillganglig:
+        assert queried == [stem]
+    else:
+        assert not queried
+        assert any("Kunskapsgrafen svarar inte" in text.value for text in sida.caption)
+
+
 def _slider(at: AppTest, label: str):
     return next(s for s in at.sidebar.slider if s.label == label)
 
@@ -122,7 +194,7 @@ def _sidebar_labels(at: AppTest) -> list[str]:
 def test_rag_laget_visar_sokinställningarna_i_sidofältet(sida: AppTest) -> None:
     # Kropparna måste faktiskt ritas: sidofältet ritas före ett ev. st.stop(), så
     # utan de här raderna kunde testet bli grönt av att RAG-kroppen aldrig kördes.
-    assert [f.label for f in sida.text_input] == ["Din fråga"]
+    assert [f.label for f in sida.text_input] == ["Din fråga", "Uppslag"]
     labels = _sidebar_labels(sida)
     assert RERANKER in labels
     assert TOP_K in labels
@@ -463,6 +535,28 @@ def _spar(titel: str) -> dict:
         "question": "Vad hände med bilen?",
         "sources": [{"source": "a.txt", "page": 2}],
     }
+
+
+def test_openai_sokverktyget_prefiltrerar_med_sidofaltets_val(sida, monkeypatch):
+    import mcp_server
+
+    def grafurval(*, handelse, uppslag):
+        assert (handelse, uppslag) == ("skotten", "D-4991")
+        return {"A"}
+
+    def sok(query, **kwargs):
+        assert query == "Vad såg vittnet?"
+        assert kwargs["where"] == "source IN ('A.txt')"
+        return "träff"
+
+    monkeypatch.setattr("ontologi.graph_tools.stems_for_filter", grafurval)
+    monkeypatch.setattr(mcp_server, "search_with_settings", sok)
+    Utredning = _importera_sidan()
+    svar, kostnad = Utredning._run_tool(
+        "search_archive", {"query": "Vad såg vittnet?"},
+        {**SOKVAL, "handelse": "skotten", "uppslag": "D-4991"},
+    )
+    assert (svar, kostnad) == ("träff", None)
 
 
 def _kor_openai(monkeypatch, fejk) -> tuple[dict, list[str], _Box, _Box]:

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """MCP-server för Palmemordsarkivet.
 
-Exponerar fyra verktyg som Claude kan anropa autonomt:
+Exponerar verktyg för arkivsökning, sidläsning, grafuppgifter, webbsök och spår.
+Grafverktygen är timeline, find_contradictions och document_context.
   - search_archive  — vektor- eller hybridsökning, valfri reranking
   - get_page        — hämta råtext från en specifik sida
   - web_search      — söka utanför arkivet (OpenRouters web-plugin)
@@ -518,8 +519,33 @@ def leads_receipt(proposal: dict) -> str:
     return f"{' och '.join(delar)} visas för operatören. Svaret är klart — skriv inget mer."
 
 
+ENV_FILTER_HANDELSE = "MCP_FILTER_HANDELSE"
+ENV_FILTER_UPPSLAG = "MCP_FILTER_UPPSLAG"
+_INGA_DOKUMENT = "false"
+
+
+def archive_filter(*, handelse: str, uppslag: str) -> tuple[str | None, str]:
+    """Översätt operatörens grafurval till ett LanceDB-filter och eventuell varning."""
+    if not (handelse or uppslag):
+        return None, ""
+    from facets import sources_where_clause
+    from ontologi.graph_tools import GraphUnavailable, stems_for_filter
+
+    try:
+        stems = stems_for_filter(handelse=handelse, uppslag=uppslag)
+    except GraphUnavailable:
+        return None, (
+            "Filtret kunde inte användas (kunskapsgrafen svarar inte) — "
+            "sökningen gäller hela arkivet.\n\n"
+        )
+    if stems is None:
+        return None, ""
+    return sources_where_clause(stems) if stems else _INGA_DOKUMENT, ""
+
+
 def search_with_settings(
-    query: str, *, hybrid: bool, reranker: str, top_k: int, top_n: int
+    query: str, *, hybrid: bool, reranker: str, top_k: int, top_n: int,
+    where: str | None = None,
 ) -> str:
     """Kärnan i :func:`search_archive` med givna sökval.
 
@@ -527,12 +553,13 @@ def search_with_settings(
     in-process av Utredning-sidans OpenAI-väg, som skickar in sidofältets val
     direkt i stället för via miljön.
     """
+    if where == _INGA_DOKUMENT:
+        return "Inga dokument matchar filtret — ta bort händelse- eller uppslagsfiltret."
     _init()
     from ask import format_context, search, search_hybrid
 
-    hits = search_hybrid(_table, _model, query, top_k) if hybrid else search(
-        _table, _model, query, top_k
-    )
+    sok = search_hybrid if hybrid else search
+    hits = sok(_table, _model, query, top_k, **({"where": where} if where is not None else {}))
     if not hits:
         return "Inga träffar."
 
@@ -951,7 +978,14 @@ def search_archive(
     Anropa flera gånger med olika söktermer för att täcka ett ämne från flera vinklar.
     """
     reranker, k, n = resolve_search_policy(top_k, top_n, rerank)
-    return search_with_settings(query, hybrid=hybrid, reranker=reranker, top_k=k, top_n=n)
+    where, notice = archive_filter(
+        handelse=os.environ.get(ENV_FILTER_HANDELSE, "").strip(),
+        uppslag=os.environ.get(ENV_FILTER_UPPSLAG, "").strip(),
+    )
+    return notice + search_with_settings(
+        query, hybrid=hybrid, reranker=reranker, top_k=k, top_n=n,
+        **({"where": where} if where is not None else {}),
+    )
 
 
 @mcp.tool()
@@ -1010,6 +1044,47 @@ def web_search(
     """
     text, _kostnad = search_web(query, max_results)
     return text
+
+
+@mcp.tool()
+def timeline(
+    handelse: Annotated[str, "Ankarhändelsens id. Tomt för alla."] = "",
+    vittne: Annotated[str, "Vittnets namn. Tomt för alla."] = "",
+    nyckelperson: Annotated[str, "Nyckelpersonens id. Tomt för alla."] = "",
+    fran: Annotated[str, "Tidsfönstrets början som HH:MM."] = "",
+    till: Annotated[str, "Tidsfönstrets slut som HH:MM."] = "",
+    bara_granskade: Annotated[bool, "Visa endast godkända och rättade observationer."] = False,
+) -> str:
+    """Hämta observationer om ett tidsförlopp. Läs källsidan med get_page före citat."""
+    from ontologi.graph_tools import tool_timeline
+
+    result: str = tool_timeline(handelse=handelse, vittne=vittne, nyckelperson=nyckelperson,
+                                fran=fran, till=till, bara_granskade=bara_granskade)
+    return result
+
+
+@mcp.tool()
+def find_contradictions(
+    handelse: Annotated[str, "Ankarhändelsens id. Tomt för alla."] = "",
+    slag: Annotated[str, "tid, plats eller signalement. Tomt för alla."] = "",
+    bara_granskade: Annotated[bool, "Jämför endast godkända och rättade observationer."] = False,
+) -> str:
+    """Hitta motstridiga uppgifter. Läs båda källsidorna med get_page före citat."""
+    from ontologi.graph_tools import tool_contradictions
+
+    result: str = tool_contradictions(handelse=handelse, slag=slag, bara_granskade=bara_granskade)
+    return result
+
+
+@mcp.tool()
+def document_context(
+    source: Annotated[str, "Exakt source-värde från search_archive (inklusive .txt)."],
+) -> str:
+    """Hämta ett dokuments uppslag, hänvisningar, delar och observationsöversikt. Läs källsidan med get_page före citat."""
+    from ontologi.graph_tools import tool_document_context
+
+    result: str = tool_document_context(source=source)
+    return result
 
 
 @mcp.tool()

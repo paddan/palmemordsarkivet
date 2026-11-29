@@ -387,6 +387,27 @@ def assemble_document_graph(
     return list(nodes.values()), list(edges.values())
 
 
+def cited_documents_graph(
+    session, stems: list[str], *, limit_per_doc: int = 10
+) -> tuple[list[dict], list[dict]]:
+    """Samla citerade dokument, uppslag, observationer och händelser i en graf."""
+    nodes: dict[str, dict] = {}
+    edges: dict[tuple[str, str, str], dict] = {}
+    for stem in dict.fromkeys(stems):
+        center, rows = fetch_document_ego(session, stem, limit_per_doc)
+        if center is None:
+            continue
+        document_nodes, document_edges = assemble_document_graph(
+            center, [row for row in rows if row["kind"] in ("uppslag", "observation")]
+        )
+        for node in document_nodes:
+            nodes.setdefault(node["id"], node)
+        for edge in document_edges:
+            key = (edge["source"], edge["target"], edge["label"])
+            edges.setdefault(key, {**edge, "count": 1})
+    return list(nodes.values()), list(edges.values())
+
+
 def dedup_rels(rows: list[dict]) -> list[dict]:
     """Ta bort dubblerade relationsrader (samma relationsinstans hämtas en gång
     per utfällt center när båda ändpunkterna är center). Dedupas på ``rid``

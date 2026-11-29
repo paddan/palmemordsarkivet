@@ -813,7 +813,7 @@ flowchart TD
     end
     subgraph MCP["MCP: LLM:en söker i flera steg"]
         M1["LLM:en planerar nästa steg"] --> M2{"Behövs mer underlag?"}
-        M2 -->|Ja| M3["search_archive: sök i arkivet<br/>get_page: läs en hel sida<br/>web_search: sök utanför arkivet<br/>propose_leads: föreslå spår att gräva vidare i"]
+        M2 -->|Ja| M3["Sök i arkivet, läs källsidor,<br/>fråga grafen, sök på webben eller föreslå spår"]
         M3 --> M4["Källtext tillbaka till LLM:en"]
         M4 --> M1
     end
@@ -869,7 +869,18 @@ och låter Claude anropa dessa verktyg hur många gånger det vill:
 | `search_archive` | Vektor- eller hybridsökning med valfri reranking; returnerar utdrag med källinfo |
 | `get_page` | Läser råtexten från en specifik sida för att få mer kontext kring en träff |
 | `web_search` | Söker utanför arkivet hos OpenRouter och returnerar webbsidor med titel, adress och utdrag — bara när operatören slagit på **Tillåt webbsök** |
+| `timeline` | Visar observationer om ett tidsförlopp, med granskningsstatus och källsida. |
+| `find_contradictions` | Visar par av motstridiga tider, platser eller signalement med båda källsidorna. |
+| `document_context` | Visar dokumentets uppslag, hänvisningar, delar och antal observationer per status. |
 | `propose_leads` | Föreslår belagda spår att gräva vidare i och en eventuell motfråga, som visas under svaret (se [Spår att gräva vidare i](#spår-att-gräva-vidare-i)) |
+
+Grafverktygen visar granskningsstatus och pekar ut källsidor. Modellen ska läsa
+sidorna med `get_page` innan den citerar. **Ankarhändelse** och **Uppslag**
+avgränsar arkivsökningen i båda lägena. När båda är valda måste dokumentet
+matcha båda. RAG tar även hänsyn till sina övriga sökfilter. Vid grafavbrott
+visas en varning och arkivsökningen fortsätter utan ontologifiltret.
+Fliken **Dokument i svaret** visar uppslag, observationer och händelser för
+citerade dokument när svarsgrafen är aktiverad.
 
 Claude väljer själv söktermer, kan söka flera gånger med olika fraser, och kan
 följa upp intressanta träffar med `get_page`. Det ger markant bättre täckning på
@@ -1002,10 +1013,14 @@ fokuserat sökflöde och dessa verktyg:
 | `search_archive` | `query` på svenska; `top_k=50` (5–50), `top_n=6` (1–15), `hybrid=true`, `rerank=true`. Returnerar ett urval av textutdrag med dokument-ID, sida, titel och exakt `source`-filnamn. När verktyget körs från Utredning-sidan går operatörens sökinställningar före parametrarna (se [Sökinställningar i utredningsläget](#sökinställningar-i-utredningsläget)). |
 | `get_page` | `source`: exakt textfilnamn eller filstam, med valfri `.txt`; `page`: sidnummer från 1. Läser sidtext, inte PDF-bilden. |
 | `web_search` | `query` på svenska; `max_results=5` (3–10). Söker på nätet och returnerar webbsidor med titel, adress och ett utdrag på högst 700 tecken. Finns bara när **Tillåt webbsök** är påslagen i sökinställningarna; annars är verktyget inte med i listan modellen ser. |
+| `timeline` | `handelse`, `vittne`, `nyckelperson`, `fran`, `till` och `bara_granskade`. Tomma strängar lämnar filtren öppna. Tider anges som `HH:MM`. |
+| `find_contradictions` | `handelse`, `slag` (`tid`, `plats`, `signalement` eller tomt) och `bara_granskade`. |
+| `document_context` | `source` är dokumentets exakta filnamn från `search_archive`, inklusive `.txt`. Verktyget visar observationsantal per status. |
 | `propose_leads` | `leads`: högst 4 spår med `title`, `why`, `question` och `sources`; `counter_question`: en motfråga eller tom. Anropas högst en gång per svar, sist efter att svaret skrivits. `sources` ska vara `source` exakt ur en sökträffs `source`-rad plus sida. Finns alltid i utredningsläget, oberoende av webbsök. |
 
 Claude använder namnen `mcp__arkiv__search_archive`,
-`mcp__arkiv__get_page`, `mcp__arkiv__web_search` och
+`mcp__arkiv__get_page`, `mcp__arkiv__timeline`, `mcp__arkiv__find_contradictions`,
+`mcp__arkiv__document_context`, `mcp__arkiv__web_search` och
 `mcp__arkiv__propose_leads`; OpenAI-kompatibla modeller
 använder kortnamnen.
 Varje MCP-sökträff innehåller en `source:`-rad med det exakta filnamnet som
@@ -1180,7 +1195,7 @@ råmaterialet och måste citera det.
 
 #### Spår att gräva vidare i
 
-Modellen får ett fjärde verktyg, `propose_leads`, som låter den avsluta svaret med
+Verktyget `propose_leads` låter modellen avsluta svaret med upp till fyra
 belagda förslag på vad som bör undersökas härnäst. Verktyget finns **alltid** i
 utredningsläget, oberoende av webbsök, och har inget eget reglage. Modellen
 anropar det högst en gång per svar och som sista åtgärd, efter att svaret är
@@ -2024,7 +2039,7 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
 | `scripts/ingest.py` → `src/rag/ingest.py` | Bygg vektorindex (LanceDB + BM25 FTS) och fyll `document_meta` |
 | `src/dokumentmeta.py` | Tolkar filnamnsstammar efter form (`parse_stem`) till metadata för `document_meta` och ger LanceDB:s `nr`/`titel` (`lance_name_fields`) |
 | `src/rag/ask.py` | Frågefunktioner — RAG-läge och MCP-läge (importeras av Utredning-sidan och mcp_server), `format_leads` för CLI:ts spårutskrift samt `stop_notice` som flaggar avklippta modellsvar |
-| `src/rag/mcp_server.py` | MCP-server med `search_archive`, `get_page`, `web_search` och `propose_leads` (startas av ask.py/Utredning.py) |
+| `src/rag/mcp_server.py` | MCP-server för arkivsökning, sidläsning, ontologiverktyg, webbsök och spår (startas av ask.py/Utredning.py) |
 | `src/utredningsspar.py` | Konversationens spårlista för utredningsläget (Streamlit-fri): registrera spår, status, beläggsfilter mot sedda källor och sammanfattningen som skickas till modellen |
 | `src/prompts.py` | Redigerbara systempromptar (RAG/MCP): default-texter samt läsning/skrivning av overrides |
 | `generated/llm_config.json` | Sparad LLM-konfiguration (backend, modell, URL) — se ovan |

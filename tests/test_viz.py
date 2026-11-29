@@ -315,6 +315,33 @@ def test_assemble_document_graph_includes_observations_and_events() -> None:
     }
 
 
+def test_cited_documents_graph_deduplicates_and_limits_ontology_rows(monkeypatch):
+    from graph import viz
+
+    calls = []
+
+    def fetch(session, stem, limit):
+        calls.append((stem, limit))
+        if stem == "saknas":
+            return None, []
+        observation = {"kind": "observation", "id": stem, "namn": "23:21",
+                       "event_id": "skotten", "event_name": "Skotten"}
+        return {"stem": stem}, [
+            {"kind": "uppslag", "kod": "E-1"}, observation, observation,
+            {"kind": "hanvisar_ut", "stem": "orelaterat"},
+            {"kind": "nämner", "norm": "namn", "namn": "Namn", "label": "Person"},
+        ]
+
+    monkeypatch.setattr(viz, "fetch_document_ego", fetch)
+    nodes, edges = viz.cited_documents_graph(object(), ["A", "B", "A", "saknas"], limit_per_doc=2)
+    assert calls == [("A", 2), ("B", 2), ("saknas", 2)]
+    assert sorted(n["id"] for n in nodes) == [
+        "doc:A", "doc:B", "event:skotten", "obs:A", "obs:B", "upp:E-1",
+    ]
+    assert len(edges) == 6
+    assert all(e["count"] == 1 for e in edges)
+
+
 def test_document_observation_keeps_source_edge_without_event() -> None:
     _, edges = assemble_document_graph({"stem": "A"}, [
         {"kind": "observation", "id": "obs-1", "namn": "Händelse saknas", "page": 2},

@@ -325,7 +325,11 @@ hantering av motsägelser och OCR-osäkerhet. MCP-promptens verktygsreferens ska
 stämma med `rag/mcp_server.py` och `Utredning.OPENAI_TOOLS` (namn, parametrar,
 gränser och returdata). `search_archive` inkluderar
 exakt `source` som JSON-sträng per träff via `format_context(include_source=True)`.
-`get_page` ska använda detta värde, aldrig ett filnamn gissat från titeln.
+`get_page` och `document_context` använder detta värde direkt.
+`timeline` och `find_contradictions` visar granskningsstatus.
+Grafverktygen pekar ut källsidor som modellen läser med `get_page` före citat.
+Filter på ankarhändelse och uppslag ligger kvar vid lägesbyte. Ett tomt
+filterresultat avbryter sökningen. **Dokument i svaret** utgår från upplösta citat.
 RAG använder samma formatterare utan `source`-raden.
 Promptkorten har hopfällbar skrivhjälp i `admin_ui.PROMPT_WRITING_HELP`,
 `PROMPT_MODE_HELP` och etiketterna i `PROMPT_MODE_LABELS`; håll även den synkad
@@ -370,7 +374,7 @@ ingenting själv. Samma konfiguration används av `src/rag/ask.py`, och därför
 servern körbar fristående från Claude Desktop och Claude Code. OpenAI-kompatibla
 API:er har ingen MCP-klient (Chat Completions bär bara funktionsscheman, och den
 som ringer måste köra funktionen), så `Utredning.OPENAI_TOOLS` + `_run_tool`
-definierar och kör samma två verktyg i sidans process. Priset för uppdelningen
+definierar och kör motsvarande verktyg i sidans process. Priset för uppdelningen
 ska inte "städas bort": sökvalen måste korsa processgränsen via `MCP_RERANKER`/
 `MCP_TOP_K`/`MCP_TOP_N` (+ `OPENROUTER_API_KEY` när Jev valts, annars faller Jev
 på saknad nyckel), subprocessen laddar sina egna modellkopior, och Jevs mätvärden

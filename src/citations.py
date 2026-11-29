@@ -61,6 +61,11 @@ def _cite_page(m: re.Match) -> int | None:
     return int(raw.split(",")[0]) if raw else None
 
 
+def format_source_line(source: str) -> str:
+    """Bygg den gemensamma källraden som get_page och citatlänkaren läser."""
+    return "source: " + json.dumps(source, ensure_ascii=False)
+
+
 def sources_from_tool_output(text: str) -> set[str]:
     """Källfilnamnen (``source``-raderna) i ett search_archive-svar.
 
@@ -165,20 +170,31 @@ def resolve_nr_all(nr: str, mapping: dict[str, Path]) -> list[Path]:
     return sorted(seen.values(), key=lambda p: p.stem)
 
 
-def extract_cited_sources(answer: str, mapping: dict[str, Path]) -> list[dict]:
-    """Bygg källlista ur ett MCP-svar genom att parsa unika Nr-citat."""
+def _citation_pdfs(match: re.Match, mapping: dict[str, Path],
+                   known_sources: set[str] | None) -> list[Path]:
+    """Lös källorna likadant för PDF-länken och grafens dokument."""
+    nr = _cite_nr(match)
+    if _cite_truncated(match):
+        pdf = resolve_truncated(nr, mapping, known_sources)
+        return [pdf] if pdf else []
+    candidates = resolve_nr_all(nr, mapping)
+    if known_sources and len(candidates) > 1:
+        narrowed = [pdf for pdf in candidates if f"{pdf.stem}.txt" in known_sources]
+        if narrowed:
+            return narrowed
+    return candidates
+
+
+def extract_cited_sources(answer: str, mapping: dict[str, Path],
+                          known_sources: set[str] | None = None) -> list[dict]:
+    """Bygg källlistan ur svarets unika Nr-citat."""
     seen: dict[str, dict] = {}
     for m in CITE_RE.finditer(answer):
         if m.group("back"):
             continue  # tillbakasyftning — dokumentet finns redan i listan
         nr = _cite_nr(m)
         page = _cite_page(m)
-        if _cite_truncated(m):
-            pdf = resolve_truncated(nr, mapping)
-            pdfs = [pdf] if pdf else []
-        else:
-            pdfs = resolve_nr_all(nr, mapping)
-        for pdf in pdfs:
+        for pdf in _citation_pdfs(m, mapping, known_sources):
             stem = pdf.stem
             if stem in seen:
                 continue
@@ -249,16 +265,7 @@ def linkify_citations(
             return _anchor(pdf, label, "Öppna PDF", page)
         nr = _cite_nr(m)
         page = _cite_page(m)
-        if _cite_truncated(m):
-            hit = resolve_truncated(nr, mapping, known_sources)
-            prev = (hit, page) if hit else None
-            return _anchor(hit, label, "Öppna PDF", page) if hit else label
-        cands = resolve_nr_all(nr, mapping)
-        # Smalna av tvetydiga träffar till de källor som faktiskt hämtades.
-        if known_sources and len(cands) > 1:
-            narrowed = [p for p in cands if f"{p.stem}.txt" in known_sources]
-            if narrowed:
-                cands = narrowed
+        cands = _citation_pdfs(m, mapping, known_sources)
         if not cands:
             prev = None
             return label

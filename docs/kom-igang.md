@@ -198,7 +198,13 @@ snabbt komma tillbaka till samma PDF eller sida senare, och skriva fria
 **anteckningar** på en källa via ✏️-rutan på källkorten (samlas på en egen flik
 i Utredningspärmen).
 
-I RAG-lägets **Sökinställningar** finns två extra sökfilter:
+I båda lägena kan du avgränsa arkivsökningen till en **Ankarhändelse**,
+ett **Uppslag** eller båda. I utredningsläget kan modellen även hämta
+observationer, jämföra motstridiga uppgifter och slå upp dokumentets
+sammanhang via grafen. Källsidan läses före citat. Med svarsgrafen på visar
+**Dokument i svaret** vilka uppslag och observationer som hör till citaten.
+
+I RAG-lägets **Sökinställningar** finns också två andra sökfilter:
 **facetter** (begränsa träffarna till dokument som nämner en viss person/plats/
 organisation ur kunskapsgrafen) och **OCR-tolerant fuzzy-sökning** (fångar
 söktermer som OCR:en felstavat, t.ex. *Engstrcm* för *Engström* — första
