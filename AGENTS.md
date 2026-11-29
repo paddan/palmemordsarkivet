@@ -31,7 +31,7 @@ När du gör förändringar i projektet ska du **alltid** uppdatera den använda
 
 ## Project Overview
 
-**palmemordsarkivet** laddar ner, OCR-processar och gör 3 762 palme-PDF:er + 7 155 wpu-PDF:er (~47 000 sidor, 8 665 sökbara dokument efter merge) från palmemordsarkivet.se och wpu.nu sökbara via RAG + Claude (eller annan vald LLM-backend), med Streamlit-flikarna Utredning, Utredningspärm, Graf, Maskeringar, Jämförelse, Karta, Sidgranskning och Admin. Alla kommentarer och docstrings är på svenska.
+**palmemordsarkivet** laddar ner, OCR-processar och gör 3 762 palme-PDF:er + 7 155 wpu-PDF:er (~47 000 sidor, 8 665 sökbara dokument efter merge) från palmemordsarkivet.se och wpu.nu sökbara via RAG + Claude (eller annan vald LLM-backend), med Streamlit-flikarna Utredning, Utredningspärm, Graf, Maskeringar, Jämförelse, Mordnatten, Sidgranskning och Admin. Alla kommentarer och docstrings är på svenska.
 
 Pipeline: download → OCR (Tesseract + optional Surya) → detect redactions → normalize → quality scoring → LanceDB ingest → RAG query → Streamlit UI.
 
@@ -47,7 +47,7 @@ Data-kataloger (gitignored):
 - `generated/errors.log` — fellog
 
 Repo-data:
-- `data/karta/platser.json`, `data/karta/rorelser.json` — seed-filer för kartans platser och observationer
+- `data/karta/platser.json` — platsregister för ontologin
 - `data/formular/*.json` — blankettmallar (t.ex. SPANINGSUPPSLAG varianter 1 och 2): etiketter per fältnummer, alias, fritextfält och fast tryck; valideras vid inläsning i `form_layout.py`
 
 ## Commands
@@ -103,9 +103,6 @@ samma kommando som `.venv/bin/python scripts/run_pipeline.py`. Kör med
 # wpu.nu (valfritt)
 .venv/bin/python scripts/download_wpu.py && .venv/bin/python scripts/merge_wpu.py
 
-# Kartobservations-kandidater (valfritt)
-.venv/bin/python scripts/extract_map_observations.py --dry-run --limit 5
-
 # Kunskapsgraf (Neo4j är obligatoriskt: install.py ger podman + .[graph], web.py startar den)
 .venv/bin/python scripts/extract_entities.py --limit 5 --dry-run
 .venv/bin/python scripts/neo4j.py status
@@ -114,6 +111,8 @@ samma kommando som `.venv/bin/python scripts/run_pipeline.py`. Kör med
 .venv/bin/python scripts/load_documents.py            # dokument, sidor, uppslag, hänvisningar och delar
 .venv/bin/python scripts/extract_mordnatten.py --dry-run --profile "<profil>"  # urval + kostnad, inga LLM-anrop
 .venv/bin/python scripts/extract_mordnatten.py --load-only  # läs in sparade råsvar i grafen igen
+.venv/bin/python scripts/neo4j_backup.py
+.venv/bin/python scripts/neo4j_restore.py --file "<kopia>"
 .venv/bin/python scripts/graph_review.py
 .venv/bin/python scripts/graph_review_llm.py --profile "Standard"
 .venv/bin/python scripts/graph_sync.py                 # förhandsvisa skillnader
@@ -592,9 +591,7 @@ synkens fingerprint.
 **SQLite-state (`generated/db/state.db`)**: all operativ pipeline-state lever här —
 downloads, per-PDF-status (redaktion/merge/normalize), per-sida OCR-resultat,
 kvalitetspoäng, LLM-korrigeringar och ingest-tracking. Utredningspärmen
-lever också här i `casebook_entries` och `source_bookmarks`. Karta-flikens
-granskningskö använder `map_observation_candidates` och
-`map_observation_extractions` (per-sida-markör även när inga kandidater hittas).
+lever också här i `casebook_entries` och `source_bookmarks`.
 Schemat är versionsstyrt i `src/db/_schema.py`: `init_schema` skapar färsk databas,
 kör pending migrations mot äldre databaser, uppdaterar `schema_version` och
 `PRAGMA user_version`, och vägrar databaser från nyare kodversioner.
@@ -614,21 +611,17 @@ grafentiteter som en länk till Graf-sidan. Länken kodar sparade center-entitet
 i query-parametern `centers`; `src/pages/3_Graf.py` läser den och återskapar
 startgrafen utan ny sökning.
 
-**Kartmodulen (`src/karta.py` + `src/pages/7_Karta.py`)**: Observationer lever i
-state.db (`map_places`, `map_observations`) och seedas från `data/karta/*.json`
-bara om karttabellerna är tomma. `src/karta.py` är Streamlit-fri och bygger
-validerad TimestampedGeoJson; `map_observations.time` lagras som `HH:MM` och
-expanderas mot basdatum `1986-02-28` innan tidslinjen ritas. UI:t visar inte
-observationer i tidslinjen utan tid, koordinat och källa.
+**Mordnatten**: `ontologi.queries` läser observationer ur Neo4j och
+beräknar tidslinje, motsägelser och kategorisk spridning. Granskningsbesluten
+skrivs via `ontologi.review`. Visa källsidan med den gemensamma PDF-öppnaren.
+Maskade vittnen saknar namn och får ingen identitetskant. Visa inaktuella
+observationer i en separat lista. `src/karta.py` bygger tidsanimerad GeoJSON.
+Migration 17 tar bara bort tomma tabeller från den gamla kartmodellen.
 
-**Kartobservations-extraktion (`src/extract_map_observations.py` + `src/map_extract.py`)**:
-LLM-extraktorn skriver bara till `map_observation_candidates`. Kandidater är
-granskningsmaterial, inte fakta på kartan. Först när användaren godkänner en
-kandidat i Karta-fliken (**Granska extraherade kartförslag**) skapas en rad i
-`map_observations`. Platsmatchning mot `data/karta/platser.json` är transparent
-(exact/fuzzy/none); okända platser måste få koordinater innan godkännande.
-Varje lyckad sida markeras dessutom i `map_observation_extractions`, även om
-LLM:en returnerar noll kandidater, så omkörningar inte debiterar tomma sidor igen.
+**Säkerhetskopiering av ontologigranskningen**: exportera aktuella och
+ursprungliga rättade värden, granskade kanter och manuellt skapade platser.
+Manuellt skapade KAN_VARA-kanter har `kalla: 'granskning'` och kan återskapas
+när deras ändpunkter finns. Läs in råsvar före återställning till en tom graf.
 
 **Filnamn tolkas efter form, inte position (`src/dokumentmeta.py`)**: kalkylarkets
 tomma kolumner hoppas över i `build_filename`, så fältens plats i namnet varierar

@@ -56,7 +56,10 @@ _GRAF_NERE = "Grafen svarar inte — kör igen med --load-only när Neo4j är ig
 
 _GRANSKADE_CYPHER = """
 MATCH (o:Observation)-[:KÄLLA]->(s:Sida)
-WHERE o.status <> 'ogranskad'
+WHERE o.status <> 'ogranskad' OR EXISTS {
+    MATCH (o)-[:OBSERVERADE]->(:ObserveradPerson)-[r:KAN_VARA]->(:Nyckelperson)
+    WHERE r.status IN ['godkänd', 'avvisad']
+}
 RETURN DISTINCT s.stem AS stem, s.sida AS sida
 """
 

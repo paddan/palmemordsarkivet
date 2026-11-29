@@ -58,7 +58,7 @@ Det första området är **mordnatten** (observationer kring skotten och flykten
 - `web.sh` startar Neo4j (`neo4j.sh start`) innan Streamlit, och Admin visar status som i dag.
 - Sidor och verktyg som läser ontologin ska klara att Neo4j inte svarar: de visar/returnerar ett tydligt meddelande ("kunskapsgrafen svarar inte — starta den i Admin"), och den vanliga sökningen fungerar som förut.
 - `docs/kom-igang.md` får podman/Neo4j som krav i stället för valfritt.
-- **Säkerhetskopiering:** eftersom granskningsstatus bara finns i Neo4j får delprojekt 1 operationerna `neo4j-backup` och `neo4j-restore`. Kopian är en **export via Cypher** av det som inte går att bygga om ur SQLite (status, rättade värden, `KAN_VARA`/`SAMMA_PERSON`, koordinater angivna i granskningen) till `generated/neo4j-backup/granskning-<tidsstämpel>.json` — inte `neo4j-admin dump`, som i gratisutgåvan kräver att databasen stoppas. Allt annat byggs om ur SQLite och filerna. Admin visar när senaste kopian togs. *Min avvägning.*
+- **Säkerhetskopiering:** eftersom granskningsstatus bara finns i Neo4j får delprojekt 3 operationerna `neo4j-backup` och `neo4j-restore`. Kopian är en **export via Cypher** av det som inte går att bygga om ur SQLite (status, rättade värden, `KAN_VARA`/`SAMMA_PERSON`, koordinater angivna i granskningen) till `generated/neo4j-backup/granskning-<tidsstämpel>.json` — inte `neo4j-admin dump`, som i gratisutgåvan kräver att databasen stoppas. Allt annat byggs om ur SQLite och filerna. Admin visar när senaste kopian togs. *Min avvägning.*
 - **Tester:** rena funktioner (tolkning, radomvandling, motsägelselogik på Python-nivå där den finns) testas utan Neo4j. Cypher-frågor testas mot en riktig Neo4j: i CI som en tjänstecontainer (`neo4j:5`) i `.github/workflows/ci.yml`, lokalt markerade `@pytest.mark.neo4j` och bortvalda när ingen databas nås. *Min avvägning.*
 
 ### Lagring
@@ -169,9 +169,9 @@ Kategoriska egenskaper (klädsel, färg, hår) visas som **spridning** sida vid 
 
 Varje delprojekt får en egen implementationsplan och ska fungera för sig.
 
-1. **Neo4j som fast del + dokumentlagret.** `web.sh`, statuskontroll, `neo4j-backup`/`neo4j-restore`, CI-tjänst och testmarkering, `load-documents`, Graf-sidan visar dokumentnoder med metadata. Kräver att filnamnsplanen (`docs/superpowers/plans/2026-11-27-dokumentmeta-ur-filnamn.md`) är klar.
+1. **Neo4j som fast del + dokumentlagret.** `web.sh`, statuskontroll, CI-tjänst och testmarkering, `load-documents`, Graf-sidan visar dokumentnoder med metadata. Kräver att filnamnsplanen (`docs/superpowers/plans/2026-11-27-dokumentmeta-ur-filnamn.md`) är klar.
 2. **Ontologischema och extraktion för mordnatten.** `data/ontologi/` (schema, ankarhändelser, urval), råtabellen i SQLite, `extract-mordnatten` med inläsning, maskningsregler, omextraktion.
-3. **Vyn Mordnatten.** Tidslinje, karta, motsägelser, granskning, borttagning av de tomma karttabellerna och kartextraktorn, nya nodtyper i Graf.
+3. **Vyn Mordnatten.** Tidslinje, karta, motsägelser, granskning, `neo4j-backup`/`neo4j-restore`, borttagning av de tomma karttabellerna och kartextraktorn, nya nodtyper i Graf.
 4. **Utredning.** De tre verktygen i båda vägarna, prompt och skrivhjälp, filter i sökinställningarna, svarsgrafen.
 
 Ett första synligt resultat efter delprojekt 2: en tidslinje i Graf-sidan eller en enkel tabell, innan vyn i 3 är klar.

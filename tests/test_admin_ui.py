@@ -1233,7 +1233,7 @@ def test_legacy_llm_fields_are_hidden_for_every_operation_with_a_profile() -> No
     from operations.registry import get_registry
 
     registry = get_registry()
-    for operation_id in ("llm-correct", "extract-entities", "extract-map-observations"):
+    for operation_id in ("llm-correct", "extract-entities"):
         definition = registry.get(operation_id)
         names = [
             parameter.name

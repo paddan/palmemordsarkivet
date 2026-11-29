@@ -72,12 +72,11 @@ def test_db_package_reexports_original_toplevel_names() -> None:
         "DEFAULT_DB",
         "ActiveAdminJobError",
         "_json_list",
-        "_row_dict",
     ):
         assert hasattr(db, name), name
 
 
-@pytest.mark.parametrize("module", ["_schema", "pipeline", "graph", "casebook", "karta", "jobs", "usage"])
+@pytest.mark.parametrize("module", ["_schema", "pipeline", "graph", "casebook", "jobs", "usage"])
 def test_domain_modules_exist_in_package(module: str) -> None:
     assert (ROOT / "src" / "db" / f"{module}.py").is_file()
 

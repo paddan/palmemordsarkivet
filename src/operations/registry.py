@@ -382,6 +382,30 @@ def _register_graph_operations() -> None:
     from . import adapters
 
     _registry.register(OperationDefinition(
+        id="neo4j-backup", label="Säkerhetskopiera granskning", group="Extraktion och graf",
+        description="Spara mordnattens granskningsbeslut och rättningar som JSON.",
+        parameters=(
+            _p("uri", "--uri", "str", "bolt://localhost:7687", "Neo4j-URI"),
+            _p("user", "--user", "str", "neo4j", "Användare"),
+            _p("out_dir", "--out-dir", "path", ROOT / "generated" / "neo4j-backup", "Katalog för kopior"),
+        ),
+        admin_visible=True, mutating=True, confirmation=None,
+        run=adapters.neo4j_backup_adapter,
+    ))
+    _registry.register(OperationDefinition(
+        id="neo4j-restore", label="Återställ granskning", group="Extraktion och graf",
+        description="Återställ mordnattens granskningsbeslut ur en JSON-kopia.",
+        parameters=(
+            _p("uri", "--uri", "str", "bolt://localhost:7687", "Neo4j-URI"),
+            _p("user", "--user", "str", "neo4j", "Användare"),
+            _p("file", "--file", "path", "", "Kopia att återställa", required=True),
+        ),
+        admin_visible=True, mutating=True,
+        confirmation="Granskningsbesluten i kopian ersätter motsvarande beslut i grafen.",
+        run=adapters.neo4j_restore_adapter,
+    ))
+
+    _registry.register(OperationDefinition(
         id="load-graph", label="Ladda grafdata", group="Extraktion och graf",
         description="Ladda doc_entities till Neo4j.",
         parameters=(
@@ -534,27 +558,8 @@ def _register_index_operations() -> None:
 
 
 def _register_extraction_operations() -> None:
-    """Registrera LLM-extraktionerna av kartobservationer och entiteter."""
+    """Registrera LLM-extraktionen av entiteter."""
     from . import adapters
-
-    _registry.register(OperationDefinition(
-        id="extract-map-observations", label="Kartobservationsförslag", group="Extraktion och graf",
-        description="LLM-extraktion av person-position-tid-kandidater.",
-        parameters=(
-            _p("profile", "--profile", "str", "", "LLM-konfiguration att använda"),
-            _p("text_dir", "--text-dir", "path", ROOT / "generated" / "text", "Text-katalog"),
-            _p("limit", "--limit", "int", None, "Max antal dokument"),
-            _p("provider", "--provider", "str", "", "LLM-provider"),
-            _p("model", "--model", "str", "", "Modellnamn"),
-            _p("base_url", "--base-url", "str", "", "API-URL"),
-            _p("api_key", "--api-key", "str", "", "API-nyckel", secret=True),
-            _p("dry_run", "--dry-run", "bool", False, "Räkna utan LLM-anrop"),
-            _p("jobs", "--jobs", "int", _LLM_JOBS, "Parallella sidor"),
-            _p("timeout", "--timeout", "float", 120.0, "Timeout per anrop"),
-        ),
-        admin_visible=True, mutating=True, confirmation=None,
-        run=adapters.extract_map_observations_adapter,
-    ))
 
     _registry.register(OperationDefinition(
         id="extract-entities", label="Entitetsextraktion", group="Extraktion och graf",

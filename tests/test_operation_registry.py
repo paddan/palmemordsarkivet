@@ -292,13 +292,6 @@ def test_graph_review_llm_uses_named_profile_and_bounded_page_count() -> None:
                 "--text-dir", "--limit", "--dry-run", "--jobs", "--timeout",
             },
         ),
-        (
-            "extract-map-observations",
-            {
-                "--provider", "--model", "--base-url", "--api-key",
-                "--text-dir", "--limit", "--dry-run", "--jobs", "--timeout",
-            },
-        ),
     ),
 )
 def test_llm_operations_expose_all_legacy_flags(
@@ -377,7 +370,7 @@ from operations.registry import get_registry
 def d(op): return {p.name: p.default for p in get_registry().get(op).parameters}
 print(d('run-pipeline')['jobs'], d('ocr')['jobs'], d('ocr')['per_file_jobs'],
       d('ocr-tesseract')['jobs'], d('detect-redactions')['jobs'], d('merge-wpu')['jobs'],
-      d('llm-correct')['jobs'], d('extract-entities')['jobs'], d('extract-map-observations')['jobs'])
+      d('llm-correct')['jobs'], d('extract-entities')['jobs'])
 """
     env = {k: v for k, v in os.environ.items() if k not in ("JOBS", "PER_FILE_JOBS")}
     env["PYTHONPATH"] = str(root / "src")
@@ -389,7 +382,7 @@ print(d('run-pipeline')['jobs'], d('ocr')['jobs'], d('ocr')['per_file_jobs'],
 
     ocr = str(cpu_jobs(2))
     cpu = str(cpu_jobs())
-    assert result.stdout.split() == [ocr, ocr, "2", ocr, cpu, cpu, "4", "4", "4"]
+    assert result.stdout.split() == [ocr, ocr, "2", ocr, cpu, cpu, "4", "4"]
 
 
 def test_merge_pages_requires_exactly_one_target() -> None:
@@ -407,7 +400,7 @@ def test_parallelism_defaults_preserve_legacy_environment_contract() -> None:
     code = """
 from operations.registry import get_registry
 for operation_id in ('run-pipeline', 'ocr', 'ocr-tesseract', 'detect-redactions',
-                     'llm-correct', 'extract-entities', 'extract-map-observations'):
+                     'llm-correct', 'extract-entities'):
     definition = get_registry().get(operation_id)
     defaults = {parameter.name: parameter.default for parameter in definition.parameters}
     print(operation_id, defaults['jobs'])
@@ -423,7 +416,7 @@ print('ocr-per-file', {p.name: p.default for p in get_registry().get('ocr').para
 
     assert result.stdout.splitlines() == [
         "run-pipeline 7", "ocr 7", "ocr-tesseract 7", "detect-redactions 7",
-        "llm-correct 7", "extract-entities 7", "extract-map-observations 7",
+        "llm-correct 7", "extract-entities 7",
         "ocr-per-file 3",
     ]
 

@@ -46,7 +46,7 @@ genväg till `.venv/bin/python scripts/web.py`) med
 flikar: **Utredning** för frågor (med facett- och OCR-tolerant fuzzy-filter),
 **Utredningspärm** för sparade spår, bokmärken och anteckningar, **Graf** för
 relationer, **Maskeringar** för att utforska svärtad text och **Jämförelse**
-för att ställa källor mot varandra, **Karta** för källhänvisade
+för att ställa källor mot varandra, **Mordnatten** för källhänvisade
 observationer på mordkvällen, **Sidgranskning** för att jämföra en PDF-sida med
 OCR-texten och skanna om den, samt **Admin** för att starta/övervaka/avbryta
 produktionsflöden och bakgrundsjobb.
@@ -164,14 +164,17 @@ Referenserna i svaret är klickbara och öppnar matchande PDF.
 PDF:en öppnas i en ny webbläsarflik; när sidnumret är känt skickas det med så
 webbläsarens PDF-visare kan hoppa till rätt sida.
 
-### Karta
+### Mordnatten
 
-**Karta** visar källhänvisade observationer på en tidsanimerad karta över
-mordkvällen. Platskatalogen seedas och används för snabbval i formuläret, medan
-observationerna kan redigeras i appen; rörelser visas bara när de har tid,
-koordinater och källa. Kartförslag kan dessutom extraheras som en separat
-granskningskö med `./extract_map_observations.sh` och godkänns manuellt innan
-de syns på kartan.
+**Mordnatten** visar observationer med källutdrag och PDF-länkar på en
+tidslinje och karta. Välj en händelse eller ett vittne för att avgränsa urvalet.
+Vyn visar möjliga motsägelser i tid, plats och signalement. Du kan godkänna,
+avvisa och rätta observationer direkt i vyn.
+
+`./extract_mordnatten.sh` läser utvalda arkivsidor och lägger in observationerna
+som **ogranskade** uppgifter. Kör med `--dry-run` för att se urval och beräknad
+kostnad. Urvalet och utkastet till ankarhändelser ligger i `data/ontologi/`.
+Använd PDF-länken för att kontrollera uppgiften mot källsidan.
 
 ### Graf
 
@@ -194,16 +197,6 @@ uppslag, hänvisningar ("se 531.1") och delar — så att du kan söka på
 dokumentnummer, titel eller uppslagskod (`D-4991`) och se dokumentets kopplingar
 och öppna PDF:en. Dokumentnoderna läses in med `./load_documents.sh` och sist i
 Full pipeline. Neo4j körs i podman och startas av `./web.sh`.
-
-### Mordnatten (ontologi)
-
-`./extract_mordnatten.sh` låter en LLM läsa utvalda sidor (först EA-serierna,
-se `data/ontologi/urval.json`) och extraherar observationer från mordnatten —
-tid, plats, ankarhändelse, vittne och signalement — som läses in i grafen som
-**ogranskade** uppgifter med källsida. Kör alltid `--dry-run` först: den visar
-urvalet och en kostnadsuppskattning. Ankarhändelserna i
-`data/ontologi/ankarhandelser.json` är ett utkast som ska rättas. Grafen pekar
-ut var något står; belägget är alltid sidans text.
 
 ## Dokumentation
 

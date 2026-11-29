@@ -18,6 +18,7 @@ from graph.viz import (  # noqa: E402 — kräver src på sys.path ovan
     document_layer_loaded,
     document_meta_rows,
     fetch_document_ego,
+    fetch_event_ego,
     fetch_uppslag_ego,
     normalize_uppslag_query,
     search_documents,
@@ -291,6 +292,79 @@ def test_assemble_document_graph_directions_and_uppslag_center() -> None:
     assert {(e["source"], e["target"], e["label"]) for e in e2} == {
         ("doc:A", "upp:U1", "ingår i")}
     assert next(n for n in n2 if n["id"] == "upp:U1")["type"] == "Uppslag"
+
+
+def test_ontology_node_styles_are_registered() -> None:
+    assert NODE_ICONS["Observation"] == "visibility"
+    assert NODE_ICONS["Händelse"] == "event"
+    assert "Observation" in NODE_COLORS
+    assert "Händelse" in NODE_COLORS
+
+
+def test_assemble_document_graph_includes_observations_and_events() -> None:
+    rows = [
+        {"kind": "observation", "id": "obs-1", "namn": "23:21 skotten (godkänd)",
+         "page": 4, "event_id": "skotten", "event_name": "Skotten"},
+    ]
+    nodes, edges = assemble_document_graph({"stem": "A", "nr": "1", "titel": "PM"}, rows)
+    assert {n["id"]: n["type"] for n in nodes} == {
+        "doc:A": "Dokument", "obs:obs-1": "Observation", "event:skotten": "Händelse"
+    }
+    assert {(e["source"], e["target"], e["label"]) for e in edges} == {
+        ("doc:A", "obs:obs-1", "observation"), ("obs:obs-1", "event:skotten", "avser")
+    }
+
+
+def test_document_observation_keeps_source_edge_without_event() -> None:
+    _, edges = assemble_document_graph({"stem": "A"}, [
+        {"kind": "observation", "id": "obs-1", "namn": "Händelse saknas", "page": 2},
+    ])
+    assert [(e["source"], e["target"]) for e in edges] == [("doc:A", "obs:obs-1")]
+
+
+@pytest.mark.neo4j
+def test_document_search_finds_events_by_name(neo4j_session) -> None:
+    neo4j_session.run(
+        "CREATE (:Händelse {id: 'skotten', namn: 'Skotten vid Sveavägen'})"
+    ).consume()
+    assert {tuple((hit["label"], hit["norm"])) for hit in search_documents(
+        neo4j_session, "sveavägen") if hit["label"] == "Händelse"} == {
+        ("Händelse", "skotten")
+    }
+
+
+@pytest.mark.neo4j
+def test_fetch_document_ego_includes_observation_and_event(neo4j_session) -> None:
+    _load(neo4j_session, [_meta("1 — PM", "1", "PM")], {"1 — PM": 3})
+    neo4j_session.run(
+        "MATCH (d:Dokument {stem: $stem})-[:HAR_SIDA]->(s:Sida) "
+        "WITH d, s ORDER BY s.sida LIMIT 1 "
+        "CREATE (h:Händelse {id: 'skotten', namn: 'Skotten', ordning: 1}) "
+        "CREATE (o:Observation {id: 'obs-1', tid_fran: '23:21', status: 'godkänd'}) "
+        "CREATE (o)-[:KÄLLA]->(s) CREATE (o)-[:AVSER]->(h)",
+        stem="1 — PM",
+    ).consume()
+    _, rows = fetch_document_ego(neo4j_session, "1 — PM")
+    observation = next(r for r in rows if r["kind"] == "observation")
+    assert observation["id"] == "obs-1"
+    assert observation["page"] == 1
+    assert "godkänd" in observation["namn"]
+
+
+@pytest.mark.neo4j
+def test_fetch_event_ego_returns_observations_with_documents(neo4j_session) -> None:
+    _load(neo4j_session, [_meta("1 — PM", "1", "PM")], {"1 — PM": 3})
+    neo4j_session.run(
+        "MATCH (d:Dokument {stem: $stem})-[:HAR_SIDA]->(s:Sida) "
+        "WITH d, s ORDER BY s.sida LIMIT 1 "
+        "CREATE (h:Händelse {id: 'skotten', namn: 'Skotten', ordning: 1}) "
+        "CREATE (o:Observation {id: 'obs-1', tid_fran: '23:21', status: 'godkänd'}) "
+        "CREATE (o)-[:KÄLLA]->(s) CREATE (o)-[:AVSER]->(h)", stem="1 — PM",
+    ).consume()
+    rows = fetch_event_ego(neo4j_session, "skotten")
+    assert rows[0]["kind"] == "observation"
+    assert rows[0]["stem"] == "1 — PM"
+    assert rows[0]["page"] == 1
 
 
 def test_document_layer_loaded_uses_cheap_query() -> None:

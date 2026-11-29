@@ -21,6 +21,8 @@ NODE_COLORS = {
     "Organisation": "#ffc914",
     "Dokument": "#76b041",
     "Uppslag": "#8e6bbf",
+    "Observation": "#4c78a8",
+    "Händelse": "#f58518",
 }
 
 # Material-ikoner per nodtyp för st-link-analysis-renderingen.
@@ -30,6 +32,8 @@ NODE_ICONS = {
     "Organisation": "business",
     "Dokument": "description",
     "Uppslag": "folder",
+    "Observation": "visibility",
+    "Händelse": "event",
 }
 
 
@@ -148,6 +152,13 @@ ORDER BY size(u.kod) ASC, u.kod ASC
 LIMIT $limit
 """
 
+_EVENT_SEARCH_CYPHER = """
+MATCH (h:Händelse)
+WHERE toLower(h.namn) CONTAINS toLower($q)
+RETURN h.id AS id, h.namn AS namn
+ORDER BY size(h.namn) ASC LIMIT $limit
+"""
+
 _DOC_PROPS_CYPHER = "MATCH (d:Dokument {stem: $stem}) RETURN properties(d) AS d"
 
 _DOC_UPPSLAG_CYPHER = """
@@ -188,6 +199,24 @@ RETURN DISTINCT head(labels(n)) AS label, n.norm AS norm, n.namn AS namn
 LIMIT $limit
 """
 
+_DOC_OBSERVATIONS_CYPHER = """
+MATCH (d:Dokument {stem: $stem})-[:HAR_SIDA]->(s:Sida)<-[:KÄLLA]-(o:Observation)
+WHERE NOT coalesce(o.status, 'ogranskad') IN ['avvisad', 'inaktuell']
+OPTIONAL MATCH (o)-[:AVSER]->(h:Händelse)
+RETURN DISTINCT o.id AS id, o.tid_fran AS tid_fran, o.tid_text AS tid_text,
+       o.status AS status, s.sida AS page, h.id AS event_id, h.namn AS event_name
+ORDER BY page, tid_fran, id LIMIT $limit
+"""
+
+_EVENT_EGO_CYPHER = """
+MATCH (h:Händelse {id: $id})<-[:AVSER]-(o:Observation)-[:KÄLLA]->(s:Sida)<-[:HAR_SIDA]-(d:Dokument)
+WHERE NOT coalesce(o.status, 'ogranskad') IN ['avvisad', 'inaktuell']
+RETURN o.id AS id, o.tid_fran AS tid_fran, o.tid_text AS tid_text,
+       o.status AS status, s.sida AS page, d.stem AS stem, d.nr AS nr, d.titel AS titel,
+       h.id AS event_id, h.namn AS event_name
+ORDER BY tid_fran, d.nr, page, id LIMIT $limit
+"""
+
 _UPPSLAG_DOCS_CYPHER = """
 MATCH (d:Dokument)-[:INGÅR_I]->(:Uppslag {kod: $kod})
 RETURN d.stem AS stem, d.nr AS nr, d.titel AS titel
@@ -206,8 +235,7 @@ def document_layer_loaded(session) -> bool:
 
 
 def search_documents(session, query: str, limit: int = 20) -> list[dict]:
-    """Sök dokument (nr lika med/börjar med frågan, eller titel som innehåller
-    den) och uppslag (kod börjar med frågan). Dokument först, kortaste först."""
+    """Sök på dokumentnummer, titel, uppslagskod eller namn på en händelse."""
     q = query.strip()
     if not q:
         return []
@@ -218,6 +246,8 @@ def search_documents(session, query: str, limit: int = 20) -> list[dict]:
     if uq:
         for r in session.run(_UPPSLAG_SEARCH_CYPHER, q=uq, limit=limit):
             out.append({"label": "Uppslag", "namn": r["kod"], "norm": r["kod"]})
+    for r in session.run(_EVENT_SEARCH_CYPHER, q=q, limit=limit):
+        out.append({"label": "Händelse", "namn": r["namn"], "norm": r["id"]})
     return out
 
 
@@ -243,7 +273,22 @@ def fetch_document_ego(
     for r in session.run(_DOC_MENTIONS_CYPHER, stem=stem, limit=limit):
         rows.append({"kind": "nämner", "norm": r["norm"], "namn": r["namn"],
                      "label": r["label"]})
+    for r in session.run(_DOC_OBSERVATIONS_CYPHER, stem=stem, limit=limit):
+        d = dict(r)
+        tid = d.get("tid_fran") or d.get("tid_text") or "Tid saknas"
+        event = d.get("event_name") or "Händelse saknas"
+        status = d.get("status") or "ogranskad"
+        rows.append({"kind": "observation", **d,
+                     "namn": f"{tid} {event} ({status})"})
     return dict(rec["d"]), rows
+
+
+def fetch_event_ego(session, handelse_id: str, limit: int = 60) -> list[dict]:
+    """Hämta händelsens aktuella observationer och deras dokument."""
+    return [{"kind": "observation", **dict(r),
+             "namn": f"{r['tid_fran'] or r['tid_text'] or 'Tid saknas'} "
+                     f"{r['event_name']} ({r['status'] or 'ogranskad'})"}
+            for r in session.run(_EVENT_EGO_CYPHER, id=handelse_id, limit=limit)]
 
 
 def fetch_uppslag_ego(session, kod: str, limit: int = 60) -> list[dict]:
@@ -296,6 +341,9 @@ def assemble_document_graph(
     if "stem" in center:
         cid = "doc:" + center["stem"]
         add(cid, _doc_label(center), "Dokument", stem=center["stem"], center=True)
+    elif "event_id" in center:
+        cid = "event:" + center["event_id"]
+        add(cid, center.get("namn"), "Händelse", event_id=center["event_id"], center=True)
     else:
         cid = "upp:" + center["kod"]
         add(cid, center["kod"], "Uppslag", center=True)
@@ -323,6 +371,19 @@ def assemble_document_graph(
             add_edge(cid, r["norm"], "nämner")
         elif kind == "dokument":
             add_edge(add_doc(r), cid, "ingår i")
+        elif kind == "observation":
+            oid = "obs:" + str(r["id"])
+            add(oid, r["namn"], "Observation", page=r.get("page"),
+                stem=r.get("stem") or center.get("stem"))
+            if "stem" in center:
+                add_edge(cid, oid, "observation")
+            elif "event_id" in center and r.get("stem"):
+                add_edge(add_doc(r), oid, "observation")
+            event_id = r.get("event_id")
+            if event_id:
+                event_node = "event:" + str(event_id)
+                add(event_node, r.get("event_name"), "Händelse", event_id=event_id)
+                add_edge(oid, event_node, "avser")
     return list(nodes.values()), list(edges.values())
 
 

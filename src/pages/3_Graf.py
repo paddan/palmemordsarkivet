@@ -2,9 +2,8 @@
 
 Fristående multipage-sida (kräver inga ändringar i Utredning.py). Söker en entitet
 i Neo4j och ritar dess nätverk med Cytoscape (st-link-analysis): dubbelklick
-på en entitets- eller uppslagsnod gör den till center, dubbelklick på en
-dokumentnod öppnar PDF:en. Sökningen hittar även dokument (nr eller titel) och
-uppslag (kod) ur dokumentlagret.
+på en entitets-, händelse- eller uppslagsnod gör den till center, dubbelklick på
+en dokumentnod öppnar PDF:en och på en observation öppnar källsidan.
 Degraderar snällt om Neo4j inte är igång.
 """
 from __future__ import annotations
@@ -31,9 +30,8 @@ if mode == "Granska och uppdatera":
     render_review(ROOT)
     st.stop()
 
-st.caption("Sök en person, plats, organisation, ett dokument (nr eller titel) eller ett uppslag "
-           "och utforska nätverket i materialet. "
-           "Dubbelklick: fäll ut entitets- eller uppslagsnod · öppna dokumentnod.")
+st.caption("Sök en person, plats, organisation, händelse, ett dokument eller ett uppslag. "
+           "Dubbelklicka på en observation för att öppna källsidan i PDF:en.")
 
 try:
     from st_link_analysis import EdgeStyle, NodeStyle, st_link_analysis
@@ -131,7 +129,7 @@ centers = st.session_state["graph_centers"]
 # dokumentlagret, annars den vanliga entitetsvyn (dokument/uppslag bland
 # centren lämnas då utanför).
 newest = centers[-1]
-doc_view = newest["label"] in ("Dokument", "Uppslag")
+doc_view = newest["label"] in ("Dokument", "Uppslag", "Händelse")
 doc_props: dict | None = None
 all_docs: list[dict] = []
 if doc_view:
@@ -142,9 +140,12 @@ if doc_view:
             doc_center = (
                 {"stem": newest["norm"], **doc_props} if doc_props
                 else {"stem": newest["norm"]})
-        else:
+        elif newest["label"] == "Uppslag":
             doc_rows = viz.fetch_uppslag_ego(s, newest["norm"], limit=max_nodes)
             doc_center = {"kod": newest["norm"]}
+        else:
+            doc_rows = viz.fetch_event_ego(s, newest["norm"], limit=max_nodes)
+            doc_center = {"event_id": newest["norm"], "namn": newest["namn"]}
     nodes, edges = viz.assemble_document_graph(doc_center, doc_rows)
     view_centers = [newest]
 else:
@@ -203,7 +204,8 @@ else:
     elements = viz.to_cytoscape_elements(nodes, edges)
     node_styles = [
         NodeStyle(typ, viz.NODE_COLORS[typ], "name", viz.NODE_ICONS[typ])
-        for typ in ("Person", "Plats", "Organisation", "Dokument", "Uppslag")
+        for typ in ("Person", "Plats", "Organisation", "Dokument", "Uppslag",
+                    "Observation", "Händelse")
     ]
     # labeled=None kringgår en biblioteksbugg: deprecation-varningen triggar
     # på "is not None" så även defaultvärdet False varnar.
@@ -232,8 +234,13 @@ else:
                     pdf = _casebook_ui.find_pdf(ROOT, n.get("stem") or "")
                     if pdf:
                         _casebook_ui.open_pdf_in_browser(pdf)
+                elif n["type"] == "Observation":
+                    pdf = _casebook_ui.find_pdf(ROOT, n.get("stem") or "")
+                    if pdf:
+                        _casebook_ui.open_pdf_in_browser(pdf, page=n.get("page"))
                 elif nid not in center_ids:
-                    norm = nid[len("upp:"):] if n["type"] == "Uppslag" else nid
+                    norm = (nid[len("upp:"):] if n["type"] == "Uppslag" else
+                            n.get("event_id") if n["type"] == "Händelse" else nid)
                     st.session_state["graph_centers"].append(
                         {"norm": norm, "namn": n["namn"], "label": n["type"]})
                     changed = True

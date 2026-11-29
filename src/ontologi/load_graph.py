@@ -81,7 +81,9 @@ SET n.namn = row.namn
 _KARTPLATS_CYPHER = """
 UNWIND $rows AS row
 MERGE (k:Kartplats {id: row.id})
-SET k.namn = row.namn, k.lat = row.lat, k.lon = row.lon
+FOREACH (_ IN CASE WHEN k.kalla = 'granskning' THEN [] ELSE [1] END |
+    SET k.namn = row.namn, k.lat = row.lat, k.lon = row.lon
+)
 """
 
 # ── En sida ──────────────────────────────────────────────────────────────────
@@ -94,6 +96,10 @@ RETURN count(s) AS finns
 _TA_BORT_OGRANSKADE_CYPHER = """
 MATCH (o:Observation)-[:KÄLLA]->(:Sida {id: $sid})
 WHERE o.extraktion_hash <> $hash AND o.status = 'ogranskad'
+  AND NOT EXISTS {
+    MATCH (o)-[:OBSERVERADE]->(:ObserveradPerson)-[r:KAN_VARA]->(:Nyckelperson)
+    WHERE r.status IN ['godkänd', 'avvisad']
+  }
 OPTIONAL MATCH (o)-[:OBSERVERADE]->(p:ObserveradPerson)
 OPTIONAL MATCH (p)-[:SIGNALEMENT]->(e:Egenskap)
 WITH collect(DISTINCT o) AS os, collect(DISTINCT p) AS ps, collect(DISTINCT e) AS es
@@ -105,7 +111,11 @@ RETURN size(os) AS n
 
 _MARKERA_INAKTUELLA_CYPHER = """
 MATCH (o:Observation)-[:KÄLLA]->(:Sida {id: $sid})
-WHERE o.extraktion_hash <> $hash AND NOT o.status IN ['ogranskad', 'inaktuell']
+WHERE o.extraktion_hash <> $hash AND o.status <> 'inaktuell'
+  AND (o.status <> 'ogranskad' OR EXISTS {
+    MATCH (o)-[:OBSERVERADE]->(:ObserveradPerson)-[r:KAN_VARA]->(:Nyckelperson)
+    WHERE r.status IN ['godkänd', 'avvisad']
+  })
 SET o.status = 'inaktuell'
 RETURN count(o) AS n
 """

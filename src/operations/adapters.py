@@ -319,25 +319,6 @@ def rescan_pages_adapter(context, params: Mapping) -> None:
     _raise_on_failure("rescan-pages", rc)
 
 
-def extract_map_observations_adapter(context, params: Mapping) -> None:
-    import extract_map_observations
-
-    rc = extract_map_observations.run_extract_map_observations(
-        text_dir=params["text_dir"],
-        limit=params.get("limit"),
-        provider=params.get("provider", ""),
-        model=params.get("model", ""),
-        base_url=params.get("base_url", ""),
-        api_key=params.get("api_key", ""),
-        dry_run=params["dry_run"],
-        jobs=params["jobs"],
-        timeout=params["timeout"],
-        profile=params.get("profile", ""),
-        context=context,
-    )
-    _raise_on_failure("extract-map-observations", rc)
-
-
 def detect_redactions_adapter(context, params: Mapping) -> None:
     from .detect_redactions import RedactionsOptions, run_detect_redactions
 
@@ -380,6 +361,20 @@ def graph_sync_adapter(context, params: Mapping) -> None:
     from graph.review_service import run_sync
 
     _raise_on_failure("graph-sync", run_sync(context=context, **params))
+
+
+def neo4j_backup_adapter(context, params: Mapping) -> None:
+    """Säkerhetskopiera mordnattens granskning."""
+    from ontologi.backup import run_neo4j_backup
+
+    _raise_on_failure("neo4j-backup", run_neo4j_backup(context=context, **params))
+
+
+def neo4j_restore_adapter(context, params: Mapping) -> None:
+    """Återställ mordnattens granskning ur en kopia."""
+    from ontologi.backup import run_neo4j_restore
+
+    _raise_on_failure("neo4j-restore", run_neo4j_restore(context=context, **params))
 
 
 def graph_review_llm_adapter(context, params: Mapping) -> None:

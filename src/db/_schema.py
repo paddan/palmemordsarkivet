@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_DB: Path = Path(os.environ.get("STATE_DB", str(ROOT / "generated" / "db" / "state.db")))
 
-SCHEMA_VERSION: int = 16
+SCHEMA_VERSION: int = 17
 
 LLM_USAGE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS llm_usage (
@@ -313,76 +313,6 @@ CREATE TABLE IF NOT EXISTS map_places (
 CREATE INDEX IF NOT EXISTS idx_map_places_name
     ON map_places(name COLLATE NOCASE);
 
-CREATE TABLE IF NOT EXISTS map_observations (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    person      TEXT NOT NULL,
-    place_name  TEXT,
-    lat         REAL NOT NULL,
-    lon         REAL NOT NULL,
-    time        TEXT,
-    uncertainty TEXT,
-    nr          TEXT,
-    sida        INTEGER,
-    note        TEXT,
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_map_observations_person_time
-    ON map_observations(person COLLATE NOCASE, time, id);
-CREATE INDEX IF NOT EXISTS idx_map_observations_source
-    ON map_observations(nr, sida);
-
-CREATE TABLE IF NOT EXISTS map_observation_candidates (
-    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
-    pdf_stem           TEXT NOT NULL,
-    page_num           INTEGER NOT NULL,
-    person             TEXT NOT NULL,
-    raw_place          TEXT NOT NULL,
-    place_name         TEXT,
-    lat                REAL,
-    lon                REAL,
-    time               TEXT,
-    uncertainty        TEXT,
-    nr                 TEXT NOT NULL,
-    sida               INTEGER NOT NULL,
-    quote              TEXT NOT NULL,
-    note               TEXT,
-    confidence         TEXT NOT NULL CHECK(confidence IN ('low', 'medium', 'high')),
-    place_match        TEXT NOT NULL CHECK(place_match IN ('none', 'fuzzy', 'exact')),
-    status             TEXT NOT NULL DEFAULT 'pending'
-                           CHECK(status IN ('pending', 'approved', 'rejected')),
-    model              TEXT NOT NULL,
-    map_observation_id INTEGER REFERENCES map_observations(id) ON DELETE SET NULL,
-    created_at         TEXT NOT NULL,
-    updated_at         TEXT NOT NULL,
-    reviewed_at        TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_map_observation_candidates_status
-    ON map_observation_candidates(status, updated_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS idx_map_observation_candidates_source
-    ON map_observation_candidates(pdf_stem, page_num);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_map_observation_candidates_unique
-    ON map_observation_candidates(
-        pdf_stem,
-        page_num,
-        person COLLATE NOCASE,
-        raw_place COLLATE NOCASE,
-        COALESCE(time, ''),
-        quote
-    );
-
-CREATE TABLE IF NOT EXISTS map_observation_extractions (
-    pdf_stem     TEXT NOT NULL,
-    page_num     INTEGER NOT NULL,
-    model        TEXT NOT NULL,
-    observations INTEGER NOT NULL DEFAULT 0,
-    extracted_at TEXT NOT NULL,
-    PRIMARY KEY (pdf_stem, page_num)
-);
-CREATE INDEX IF NOT EXISTS idx_map_observation_extractions_extracted
-    ON map_observation_extractions(extracted_at DESC);
-
 CREATE TABLE IF NOT EXISTS admin_jobs (
     id                  TEXT PRIMARY KEY,
     operation           TEXT NOT NULL,
@@ -651,6 +581,30 @@ def _migration_016_ontology_failures(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _migration_017_remove_old_map_tables(conn: sqlite3.Connection) -> None:
+    """Ta bara bort den gamla kartmodellen när samtliga tabeller är tomma."""
+    from web_log import get_logger
+
+    tables = (
+        "map_observation_candidates",
+        "map_observation_extractions",
+        "map_observations",
+    )
+    counts = {
+        table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        for table in tables if _table_exists(conn, table)
+    }
+    details = ", ".join(f"{table}={count}" for table, count in counts.items())
+    get_logger("db.schema").debug("Migration 17: kontrollerar karttabellerna (%s)", details)
+    if any(counts.values()):
+        raise RuntimeError(
+            f"Karttabellerna innehåller data ({details}) — "
+            "exportera eller töm dem innan uppgraderingen."
+        )
+    for table in tables:
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
+
+
 MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(6, "pdf_files OCR-felstatus", _migration_006_pdf_file_ocr_status),
     _Migration(7, "admin_jobs jobbmodell", _migration_007_admin_jobs),
@@ -663,6 +617,7 @@ MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(14, "dokumentmetadata ur filnamn", _migration_014_document_meta),
     _Migration(15, "rå ontologi-extraktion per sida", _migration_015_ontology_extractions),
     _Migration(16, "misslyckade ontologi-försök per sida", _migration_016_ontology_failures),
+    _Migration(17, "ta bort den gamla kartmodellen", _migration_017_remove_old_map_tables),
 )
 
 
@@ -690,29 +645,42 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     """Idempotent schema-init och versionsstyrda uppgraderingar."""
-    _ensure_schema_version_table(conn)
-    current = schema_version(conn)
-    if current > SCHEMA_VERSION:
-        raise RuntimeError(
-            f"state.db har nyare schema-version {current} än koden stödjer "
-            f"({SCHEMA_VERSION})"
-        )
+    # SAVEPOINT startar en riktig transaktion även för DDL. executescript
+    # skulle göra en implicit commit och lämna kvar tabeller efter ett fel.
+    # Ta skrivlåset före läsningen: parallella arbetare får annars en gammal
+    # WAL-snapshot som inte går att uppgradera till skrivning (SQLITE_BUSY).
+    started_transaction = not conn.in_transaction
+    if started_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    conn.execute("SAVEPOINT init_schema")
+    try:
+        current = schema_version(conn)
+        if current > SCHEMA_VERSION:
+            raise RuntimeError(
+                f"state.db har nyare schema-version {current} än koden stödjer "
+                f"({SCHEMA_VERSION})"
+            )
+        existing_tables = _state_tables(conn) - {"schema_version"}
+        for statement in SCHEMA_SQL.split(";"):
+            if statement.strip():
+                conn.execute(statement)
 
-    existing_tables = _state_tables(conn) - {"schema_version"}
-    conn.executescript(SCHEMA_SQL)
+        if current == 0 and not existing_tables:
+            _record_schema_version(conn, SCHEMA_VERSION)
+        else:
+            for migration in MIGRATIONS:
+                if migration.version > current:
+                    migration.apply(conn)
+                    _record_schema_version(conn, migration.version)
 
-    if current == 0 and not existing_tables:
-        _record_schema_version(conn, SCHEMA_VERSION)
-        _set_sqlite_user_version(conn, SCHEMA_VERSION)
-        conn.commit()
-        return
-
-    for migration in MIGRATIONS:
-        if migration.version > current:
-            migration.apply(conn)
-            _record_schema_version(conn, migration.version)
-
-    _set_sqlite_user_version(conn, schema_version(conn))
+        _set_sqlite_user_version(conn, schema_version(conn))
+    except BaseException:
+        conn.execute("ROLLBACK TO SAVEPOINT init_schema")
+        conn.execute("RELEASE SAVEPOINT init_schema")
+        if started_transaction:
+            conn.rollback()
+        raise
+    conn.execute("RELEASE SAVEPOINT init_schema")
     conn.commit()
 
 

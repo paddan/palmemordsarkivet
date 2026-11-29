@@ -1,0 +1,232 @@
+"""Läs observationer ur ontologin och bygg tidslinje och analyser."""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from typing import cast
+
+HAVERSINE_R = 6_371_000
+_KATEGORIER = ("kroppsbyggnad", "hår", "klädsel", "färg", "övrigt")
+_GILTIGA_STATUSAR = {"ogranskad", "godkänd", "rättad"}
+
+_OBSERVATIONER_CYPHER = """
+MATCH (o:Observation)-[:KÄLLA]->(s:Sida)
+WHERE ($med_inaktuella OR NOT o.status IN ['avvisad', 'inaktuell'])
+  AND (NOT $bara_granskade OR o.status IN ['godkänd', 'rättad'])
+  AND ($stem IS NULL OR s.stem = $stem)
+OPTIONAL MATCH (d:Dokument)-[:HAR_SIDA]->(s)
+OPTIONAL MATCH (o)-[:AVSER]->(h:Händelse)
+WITH o, s, d, h
+WHERE $handelse_id IS NULL OR h.id = $handelse_id
+OPTIONAL MATCH (o)-[:PLATS]->(k:Kartplats)
+OPTIONAL MATCH (o)-[:LÄMNAD_AV]->(v)
+OPTIONAL MATCH (o)-[:SAMMA_UPPGIFT]-(su:Observation)
+OPTIONAL MATCH (v)-[sp:SAMMA_PERSON]-(v2:Vittne)
+OPTIONAL MATCH (o)-[:OBSERVERADE]->(p:ObserveradPerson)
+OPTIONAL MATCH (p)-[:SIGNALEMENT]->(e:Egenskap)
+OPTIONAL MATCH (p)-[kv:KAN_VARA]->(n:Nyckelperson)
+WITH o, s, d, h, k, v, collect(DISTINCT su.id) AS samma_uppgift,
+     collect(DISTINCT CASE WHEN v2 IS NULL THEN null ELSE
+       {id: v2.id, namn: v2.namn, status: sp.status} END) AS vittneskopplingar,
+     collect(DISTINCT CASE WHEN p IS NULL THEN null ELSE
+       {id: p.id, beskrivning: p.beskrivning} END) AS personer,
+     collect(DISTINCT CASE WHEN p IS NULL OR e IS NULL THEN null ELSE
+       {person_id: p.id, id: e.id, typ: e.typ, varde_text: e.varde_text,
+        min: e.min, max: e.max, enhet: e.enhet} END) AS egenskaper,
+     collect(DISTINCT CASE WHEN p IS NULL OR n IS NULL THEN null ELSE
+       {person_id: p.id, id: n.id, namn: n.namn, status: kv.status} END) AS kandidater
+WHERE ($nyckelperson_id IS NULL OR any(kandidat IN kandidater
+                                        WHERE kandidat.id = $nyckelperson_id
+                                          AND kandidat.status <> 'avvisad'))
+RETURN o.id AS id, o.status AS status, o.granskad_at AS granskad_at,
+       o.tid_fran AS tid_fran, o.tid_till AS tid_till, o.tid_text AS tid_text,
+       o.osakerhet AS osakerhet, o.utdrag AS utdrag, o.plats_ra AS plats_ra,
+       CASE WHEN k IS NULL THEN null ELSE
+         {id: k.id, namn: k.namn, lat: k.lat, lon: k.lon} END AS plats,
+       CASE WHEN h IS NULL THEN null ELSE
+         {id: h.id, namn: h.namn, ordning: h.ordning} END AS handelse,
+       CASE WHEN v IS NULL THEN null ELSE
+         {id: v.id, namn: v.namn, kategori: v.kategori, roll: v.roll,
+          typ: CASE WHEN v:MaskadUppgift THEN 'maskad' ELSE 'vittne' END} END AS vittne,
+       vittneskopplingar, samma_uppgift, s.stem AS stem, s.sida AS sida, d.nr AS nr, d.titel AS titel,
+       personer, egenskaper, kandidater
+ORDER BY o.id
+"""
+
+
+def _las(tx, query: str, **params) -> list[dict]:
+    """Kör en läsfråga med parametrar, även för vanliga Neo4j-sessioner."""
+    return cast(list[dict], tx.run(query, **params).data())
+
+
+def fetch_observations(
+    session, *, handelse_id: str | None = None, stem: str | None = None,
+    nyckelperson_id: str | None = None, bara_granskade: bool = False,
+    med_inaktuella: bool = False,
+) -> list[dict]:
+    """Hämta en formad rad per observation; läsningen ändrar inte grafen."""
+    params = {"handelse_id": handelse_id, "stem": stem,
+              "nyckelperson_id": nyckelperson_id, "bara_granskade": bara_granskade,
+              "med_inaktuella": med_inaktuella}
+    data = session.execute_read(lambda tx: _las(tx, _OBSERVATIONER_CYPHER, **params))
+    result = []
+    for row in data:
+        witness = row.get("vittne")
+        if witness is None:
+            witness = {"id": None, "namn": None, "kategori": "okänd", "roll": None,
+                       "typ": "okänd", "samma_person": []}
+        else:
+            witness = dict(witness)
+            masked = witness.get("typ") == "maskad"
+            witness["namn"] = None if masked else witness.get("namn")
+            witness["samma_person"] = [] if masked else [
+                dict(link) for link in row.get("vittneskopplingar", []) if link
+            ]
+        people = {p["id"]: {**p, "signalement": [], "kan_vara": []}
+                  for p in row.get("personer", []) if p and p.get("id")}
+        for prop in row.get("egenskaper", []):
+            if prop and prop.get("person_id") in people:
+                people[prop["person_id"]]["signalement"].append({k: prop.get(k) for k in
+                    ("id", "typ", "varde_text", "min", "max", "enhet")})
+        for candidate in row.get("kandidater", []):
+            if candidate and candidate.get("person_id") in people:
+                people[candidate["person_id"]]["kan_vara"].append({k: candidate.get(k) for k in
+                    ("id", "namn", "status")})
+        result.append({k: row.get(k) for k in (
+            "id", "status", "granskad_at", "tid_fran", "tid_till", "tid_text", "osakerhet",
+            "utdrag", "plats_ra", "plats", "handelse")}
+            | {"vittne": witness, "stem": row.get("stem"), "sida": row.get("sida"),
+               "nr": row.get("nr"), "titel": row.get("titel"),
+               "observerade": list(people.values()),
+               "samma_uppgift": list(row.get("samma_uppgift") or [])})
+    return result
+
+
+def _aktiv(row: dict) -> bool:
+    return row.get("status") in _GILTIGA_STATUSAR
+
+
+def timeline(rows: list[dict]) -> list[dict]:
+    """Sortera tidssatta, aktiva observationer för tidslinjen."""
+    aktiva = [r for r in rows if _aktiv(r) and r.get("tid_fran")]
+    return sorted(aktiva, key=lambda r: (r["tid_fran"],
+        (r.get("handelse") or {}).get("ordning", 0), r.get("id", "")))
+
+
+def _minuter(tid: str | None) -> int | None:
+    if not isinstance(tid, str):
+        return None
+    try:
+        timmar, minuter = tid.split(":", 1)
+        h, m = int(timmar), int(minuter)
+        if not (0 <= h <= 23 and 0 <= m <= 59):
+            return None
+        return h * 60 + m
+    except (ValueError, TypeError):
+        return None
+
+
+def _avstand(a: dict, b: dict) -> float:
+    lat1, lat2 = math.radians(a["lat"]), math.radians(b["lat"])
+    dlat, dlon = lat2 - lat1, math.radians(b["lon"] - a["lon"])
+    hav = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 2 * HAVERSINE_R * math.asin(min(1.0, math.sqrt(hav)))
+
+
+def _ska_paras(a: dict, b: dict) -> bool:
+    if (a.get("stem"), a.get("sida")) == (b.get("stem"), b.get("sida")):
+        return False
+    aid, bid = a.get("id"), b.get("id")
+    return not (aid in (b.get("samma_uppgift") or ())
+                or bid in (a.get("samma_uppgift") or ()))
+
+
+def _identiteter(row: dict) -> dict[str, list[dict]]:
+    """Behåll alla observerade personer som pekar på respektive nyckelperson."""
+    found: dict[str, list[dict]] = defaultdict(list)
+    for person in row.get("observerade", []):
+        for link in person.get("kan_vara", []):
+            if link.get("id") and link.get("status") != "avvisad":
+                found[link["id"]].append(person)
+    return found
+
+
+def find_contradictions(rows: list[dict], *, tolerans_min: int = 2,
+                        avstand_m: float = 150.0) -> list[dict]:
+    """Hitta tid-, plats- och intervallmotsägelser mellan oberoende uppgifter."""
+    active = [r for r in rows if _aktiv(r)]
+    results: list[dict] = []
+    for index, first in enumerate(active):
+        for second in active[index + 1:]:
+            if not _ska_paras(first, second):
+                continue
+            h1, h2 = first.get("handelse"), second.get("handelse")
+            samma_handelse = bool(h1 and h2 and h1.get("id") == h2.get("id"))
+            aid, bid = sorted((first.get("id", ""), second.get("id", "")))
+            if samma_handelse:
+                a0, a1 = _minuter(first.get("tid_fran")), _minuter(first.get("tid_till"))
+                b0, b1 = _minuter(second.get("tid_fran")), _minuter(second.get("tid_till"))
+                if all(value is not None for value in (a0, a1, b0, b1)):
+                    start_a, end_a, start_b, end_b = cast(
+                        tuple[int, int, int, int], (a0, a1, b0, b1))
+                    gap = max(start_b - end_a, start_a - end_b, 0)
+                    if gap > tolerans_min:
+                        results.append({"slag": "tid", "a": aid, "b": bid,
+                            "skal": f"{first['tid_fran']}–{first['tid_till']} mot "
+                                    f"{second['tid_fran']}–{second['tid_till']}"})
+                p1, p2 = first.get("plats"), second.get("plats")
+                if (p1 and p2 and all(isinstance(p.get(c), (int, float)) for p in (p1, p2)
+                                      for c in ("lat", "lon"))):
+                    distance = _avstand(p1, p2)
+                    if distance > avstand_m:
+                        results.append({"slag": "plats", "a": aid, "b": bid,
+                                       "skal": f"Platserna ligger cirka {distance:.0f} meter från varandra."})
+            # Signalement kopplas till nyckelpersonen, inte till den extraherade
+            # händelsen. Flera observerade personer får inte ge dubbletter.
+            keys1, keys2 = _identiteter(first), _identiteter(second)
+            for key in sorted(keys1.keys() & keys2.keys()):
+                signalement = None
+                for person1 in keys1[key]:
+                    for person2 in keys2[key]:
+                        for sig1 in person1.get("signalement", []):
+                            if sig1.get("typ") not in ("längd", "ålder"):
+                                continue
+                            for sig2 in person2.get("signalement", []):
+                                if sig1.get("typ") != sig2.get("typ"):
+                                    continue
+                                lo1, hi1, lo2, hi2 = (sig1.get("min"), sig1.get("max"),
+                                                       sig2.get("min"), sig2.get("max"))
+                                if all(isinstance(x, (int, float)) for x in (lo1, hi1, lo2, hi2)) \
+                                        and (hi1 < lo2 or hi2 < lo1):
+                                    signalement = (sig1["typ"], lo1, hi1, lo2, hi2)
+                                    break
+                            if signalement:
+                                break
+                        if signalement:
+                            break
+                    if signalement:
+                        break
+                if signalement:
+                    typ, lo1, hi1, lo2, hi2 = signalement
+                    results.append({"slag": "signalement", "a": aid, "b": bid,
+                                    "skal": f"{typ}: {lo1}–{hi1} mot {lo2}–{hi2}."})
+                    break
+    return sorted(results, key=lambda c: (c["a"], c["b"], c["slag"]))
+
+
+def spridning(rows: list[dict], nyckelperson_id: str) -> dict[str, list[dict]]:
+    """Samla kategoriska signalementsvärden för en nyckelperson."""
+    result: dict[str, list[dict]] = {category: [] for category in _KATEGORIER}
+    for row in rows:
+        if not _aktiv(row):
+            continue
+        for person in row.get("observerade", []):
+            if not any(link.get("id") == nyckelperson_id and link.get("status") != "avvisad"
+                       for link in person.get("kan_vara", [])):
+                continue
+            for signal in person.get("signalement", []):
+                category = signal.get("typ")
+                value = signal.get("varde_text")
+                if category in result and value:
+                    result[category].append({"varde_text": value, "observation_id": row.get("id")})
+    return result

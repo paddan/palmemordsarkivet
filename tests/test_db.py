@@ -8,7 +8,6 @@ import pytest
 from db import (
     SCHEMA_VERSION,
     add_llm_usage,
-    approve_map_observation_candidate,
     archive_page_reading,
     clear_ocr_failures,
     clear_tesseract_blacklisted,
@@ -17,8 +16,6 @@ from db import (
     delete_casebook_entry,
     delete_ingest,
     delete_llm_usage,
-    delete_map_observation,
-    delete_map_place,
     delete_source_annotation,
     delete_source_bookmark,
     delete_wpu_decisions,
@@ -43,9 +40,6 @@ from db import (
     list_documents_for_review,
     list_downloads_for_source,
     list_ingested_mtimes,
-    list_map_observation_candidates,
-    list_map_observations,
-    list_map_places,
     list_ocr_page_texts,
     list_page_readings,
     list_page_stems,
@@ -72,23 +66,16 @@ from db import (
     record_casebook_entry,
     record_download,
     record_ingest,
-    record_map_observation,
-    record_map_observation_candidate,
-    record_map_place,
     record_page,
     record_quality,
     record_quality_page,
     record_source_annotation,
     record_source_bookmark,
     redaction_checked,
-    reject_map_observation_candidate,
     rename_llm_usage,
     retry_tesseract_blacklisted,
     schema_version,
-    seed_map_data_if_empty,
     touch_text_mtime,
-    update_map_observation,
-    update_map_observation_candidate,
     update_source_annotation,
     upsert_pdf_file,
     wpu_decided,
@@ -99,6 +86,94 @@ def _fresh(tmp_path):
     conn = connect(tmp_path / "state.db")
     init_schema(conn)
     return conn
+
+
+_OLD_MAP_TABLES = {
+    "map_observations", "map_observation_candidates", "map_observation_extractions",
+}
+
+
+def _legacy_map_database(tmp_path):
+    conn = connect(tmp_path / "legacy_map.db")
+    fixture = Path(__file__).parent / "fixtures" / "state_db_v16_karta.sql"
+    conn.executescript(fixture.read_text(encoding="utf-8"))
+    return conn
+
+
+def _schema_snapshot(conn):
+    return [tuple(row) for row in conn.execute(
+        "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
+    )]
+
+
+def test_fresh_schema_has_no_old_map_tables(tmp_path):
+    with _fresh(tmp_path) as conn:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
+        assert not tables & _OLD_MAP_TABLES
+        assert "map_places" in tables
+
+
+def test_migration_017_drops_empty_map_tables_and_keeps_places(tmp_path):
+    with _legacy_map_database(tmp_path) as conn:
+        init_schema(conn)
+        init_schema(conn)
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
+        assert not tables & _OLD_MAP_TABLES
+        assert conn.execute("SELECT name FROM map_places").fetchone()[0] == "Grand"
+        assert schema_version(conn) == 17
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 17
+
+
+@pytest.mark.parametrize("table,columns,values", [
+    ("map_observations", "person,lat,lon,created_at,updated_at",
+     "'Vittne',59.3,18.0,'2026-11-28','2026-11-28'"),
+    ("map_observation_candidates",
+     "pdf_stem,page_num,person,raw_place,nr,sida,quote,confidence,place_match,model,created_at,updated_at",
+     "'A',1,'Vittne','Grand','A',1,'Utdrag','high','exact','modell','2026-11-28','2026-11-28'"),
+    ("map_observation_extractions", "pdf_stem,page_num,model,extracted_at",
+     "'A',1,'modell','2026-11-28'"),
+])
+def test_migration_017_refuses_data_without_changing_database(tmp_path, table, columns, values):
+    conn = _legacy_map_database(tmp_path)
+    try:
+        conn.execute(f"INSERT INTO {table} ({columns}) VALUES ({values})")
+        conn.commit()
+        before = _schema_snapshot(conn)
+        with pytest.raises(RuntimeError, match="Karttabellerna innehåller data.*exportera eller töm"):
+            init_schema(conn)
+        # Ett senare commit får inte råka spara en halv migration.
+        conn.commit()
+        assert _schema_snapshot(conn) == before
+        assert schema_version(conn) == 16
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 1
+    finally:
+        conn.close()
+    with connect(tmp_path / "legacy_map.db") as reopened:
+        assert _schema_snapshot(reopened) == before
+        assert schema_version(reopened) == 16
+
+
+def test_migration_017_rolls_back_ddl_when_recording_version_fails(tmp_path):
+    conn = _legacy_map_database(tmp_path)
+    try:
+        conn.execute("""CREATE TRIGGER fail_version BEFORE INSERT ON schema_version
+                        WHEN NEW.version = 17
+                        BEGIN SELECT RAISE(ABORT, 'simulerat versionsfel'); END""")
+        conn.commit()
+        before = _schema_snapshot(conn)
+        with pytest.raises(sqlite3.IntegrityError, match="simulerat versionsfel"):
+            init_schema(conn)
+        conn.commit()
+        assert _schema_snapshot(conn) == before
+        assert schema_version(conn) == 16
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 16
+        conn.execute("DROP TRIGGER fail_version")
+        conn.commit()
+        init_schema(conn)
+        assert schema_version(conn) == 17
+    finally:
+        conn.close()
 
 
 def test_downloads_roundtrip(tmp_path):
@@ -235,7 +310,7 @@ def test_init_schema_migrates_legacy_v4_fixture(tmp_path):
                 "SELECT version FROM schema_version ORDER BY version"
             )
         ]
-        assert versions == [4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SCHEMA_VERSION]
+        assert versions == [4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, SCHEMA_VERSION]
     finally:
         conn.close()
 
@@ -688,500 +763,6 @@ def test_doc_entities_roundtrip(tmp_path):
     assert rows[0]["payload"]["entiteter"][0]["namn"] == "Stig Engström"
 
 
-def test_map_places_crud(tmp_path):
-    conn = _fresh(tmp_path)
-    place_id = record_map_place(
-        conn,
-        name="Dekorima",
-        lat=59.33695,
-        lon=18.06324,
-    )
-
-    places = list_map_places(conn)
-
-    assert places == [{
-        "id": place_id,
-        "name": "Dekorima",
-        "lat": 59.33695,
-        "lon": 18.06324,
-        "created_at": places[0]["created_at"],
-    }]
-    assert places[0]["created_at"]
-    assert delete_map_place(conn, place_id) is True
-    assert delete_map_place(conn, place_id) is False
-    assert list_map_places(conn) == []
-
-
-def test_map_places_are_listed_alphabetically(tmp_path):
-    conn = _fresh(tmp_path)
-    conn.execute(
-        """
-        INSERT INTO map_places(name, lat, lon, created_at)
-        VALUES (?, ?, ?, ?)
-        """,
-        ("zeta", 59.0, 18.0, "2026-01-01T00:00:02+00:00"),
-    )
-    conn.execute(
-        """
-        INSERT INTO map_places(name, lat, lon, created_at)
-        VALUES (?, ?, ?, ?)
-        """,
-        ("Alpha", 59.1, 18.1, "2026-01-01T00:00:01+00:00"),
-    )
-    conn.commit()
-
-    places = list_map_places(conn)
-
-    assert [place["name"] for place in places] == ["Alpha", "zeta"]
-
-
-def test_map_place_requires_name_and_coordinates(tmp_path):
-    conn = _fresh(tmp_path)
-    with pytest.raises(ValueError):
-        record_map_place(conn, name=" ", lat=59.0, lon=18.0)
-    with pytest.raises(ValueError):
-        record_map_place(conn, name="Grand", lat=120.0, lon=18.0)
-    with pytest.raises(ValueError):
-        record_map_place(conn, name="Grand", lat=59.0, lon=220.0)
-
-
-def test_map_observations_crud_and_person_filter(tmp_path):
-    conn = _fresh(tmp_path)
-    first = record_map_observation(
-        conn,
-        person="Olof Palme",
-        place_name="Grand",
-        lat=59.34057,
-        lon=18.06024,
-        time="21:15",
-        uncertainty="ca",
-        nr="2055",
-        sida=1,
-        note="Biobesök",
-    )
-    second = record_map_observation(
-        conn,
-        person="Lisbeth Palme",
-        place_name="Grand",
-        lat=59.34057,
-        lon=18.06024,
-        time="21:15",
-        nr="2055",
-        sida=1,
-    )
-
-    assert [r["id"] for r in list_map_observations(conn)] == [second, first]
-    palme = list_map_observations(conn, person="Olof Palme")
-    assert len(palme) == 1
-    assert palme[0]["person"] == "Olof Palme"
-    assert palme[0]["place_name"] == "Grand"
-    assert palme[0]["sida"] == 1
-
-    assert update_map_observation(
-        conn,
-        first,
-        place_name="Dekorima",
-        lat=59.33695,
-        lon=18.06324,
-        time="23:21",
-        note="Uppdaterad",
-    ) is True
-    updated = list_map_observations(conn, person="Olof Palme")[0]
-    assert updated["place_name"] == "Dekorima"
-    assert updated["time"] == "23:21"
-    assert updated["note"] == "Uppdaterad"
-    assert updated["updated_at"] >= updated["created_at"]
-
-    assert update_map_observation(conn, 9999, place_name="Saknas") is False
-    assert delete_map_observation(conn, second) is True
-    assert delete_map_observation(conn, second) is False
-
-
-def test_map_observation_requires_person_and_coordinates(tmp_path):
-    conn = _fresh(tmp_path)
-    with pytest.raises(ValueError):
-        record_map_observation(conn, person=" ", place_name=None, lat=59.0, lon=18.0)
-    with pytest.raises(ValueError):
-        record_map_observation(conn, person="A", place_name=None, lat=-100.0, lon=18.0)
-    with pytest.raises(ValueError):
-        record_map_observation(conn, person="A", place_name=None, lat=59.0, lon=200.0)
-    with pytest.raises(ValueError):
-        update_map_observation(conn, 1, forbidden="x")
-
-
-def test_map_time_must_be_strict_hh_mm(tmp_path):
-    conn = _fresh(tmp_path)
-    for bad_time in ("9:5", "24:00", "fri text"):
-        with pytest.raises(ValueError):
-            seed_map_data_if_empty(
-                conn,
-                [{"name": "Dekorima", "lat": 59.0, "lon": 18.0}],
-                [{
-                    "person": "Olof Palme",
-                    "place_name": "Dekorima",
-                    "lat": 59.0,
-                    "lon": 18.0,
-                    "time": bad_time,
-                }],
-            )
-
-
-def test_update_map_observation_rejects_invalid_time(tmp_path):
-    conn = _fresh(tmp_path)
-    obs_id = record_map_observation(
-        conn,
-        person="Olof Palme",
-        place_name=None,
-        lat=59.0,
-        lon=18.0,
-        time="21:15",
-    )
-
-    with pytest.raises(ValueError):
-        update_map_observation(conn, obs_id, time="24:00")
-
-
-def test_seed_map_data_if_empty_ignores_invalid_input_when_data_exists(tmp_path):
-    conn = _fresh(tmp_path)
-    record_map_place(conn, name="Dekorima", lat=59.33695, lon=18.06324)
-    record_map_observation(
-        conn,
-        person="Olof Palme",
-        place_name="Dekorima",
-        lat=59.33695,
-        lon=18.06324,
-        time="23:21",
-        uncertainty="ca",
-        nr="1000",
-        sida=1,
-        note="Testkälla",
-    )
-
-    inserted = seed_map_data_if_empty(
-        conn,
-        [{"name": "Dekorima", "lat": 59.0, "lon": 18.0}],
-        [{
-            "person": "Olof Palme",
-            "place_name": "Dekorima",
-            "lat": 59.0,
-            "lon": 18.0,
-            "time": "24:00",
-        }],
-    )
-
-    assert inserted == 0
-    assert len(list_map_places(conn)) == 1
-    assert len(list_map_observations(conn)) == 1
-
-
-def test_seed_map_data_if_empty_rejects_invalid_time_on_empty_database(tmp_path):
-    conn = _fresh(tmp_path)
-
-    with pytest.raises(ValueError):
-        seed_map_data_if_empty(
-            conn,
-            [{"name": "Dekorima", "lat": 59.0, "lon": 18.0}],
-            [{
-                "person": "Olof Palme",
-                "place_name": "Dekorima",
-                "lat": 59.0,
-                "lon": 18.0,
-                "time": "24:00",
-            }],
-        )
-
-
-def test_seed_map_data_if_empty_is_idempotent(tmp_path):
-    conn = _fresh(tmp_path)
-    places = [{"name": "Dekorima", "lat": 59.33695, "lon": 18.06324}]
-    observations = [{
-        "person": "Olof Palme",
-        "place_name": "Dekorima",
-        "lat": 59.33695,
-        "lon": 18.06324,
-        "time": "23:21",
-        "uncertainty": "ca",
-        "nr": "1000",
-        "sida": 1,
-        "note": "Testkälla",
-    }]
-
-    assert seed_map_data_if_empty(conn, places, observations) == 2
-    assert seed_map_data_if_empty(conn, places, observations) == 0
-    assert len(list_map_places(conn)) == 1
-    assert len(list_map_observations(conn)) == 1
-
-
-def test_map_observation_candidates_roundtrip(tmp_path):
-    conn = _fresh(tmp_path)
-
-    candidate_id = record_map_observation_candidate(
-        conn,
-        pdf_stem="2055 — Grandbesökare",
-        page_num=3,
-        person="Olof Palme",
-        raw_place="Grand",
-        place_name="Biografen Grand",
-        lat=59.34057,
-        lon=18.06024,
-        time="21:15",
-        uncertainty="ca",
-        nr="2055",
-        sida=3,
-        quote="Olof Palme sågs vid Grand omkring 21.15.",
-        note="Sågs vid platsen enligt texten.",
-        confidence="high",
-        place_match="exact",
-        model="test-model",
-    )
-
-    rows = list_map_observation_candidates(conn)
-
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["id"] == candidate_id
-    assert row["status"] == "pending"
-    assert row["person"] == "Olof Palme"
-    assert row["place_name"] == "Biografen Grand"
-    assert row["time"] == "21:15"
-    assert row["quote"].startswith("Olof Palme")
-    assert row["created_at"]
-    assert row["updated_at"]
-
-
-def test_map_observation_candidate_upsert_is_idempotent(tmp_path):
-    conn = _fresh(tmp_path)
-    kwargs = dict(
-        pdf_stem="2055 — Grandbesökare",
-        page_num=3,
-        person="Olof Palme",
-        raw_place="Grand",
-        place_name="Biografen Grand",
-        lat=59.34057,
-        lon=18.06024,
-        time="21:15",
-        uncertainty="ca",
-        nr="2055",
-        sida=3,
-        quote="Olof Palme sågs vid Grand omkring 21.15.",
-        note="Första texten.",
-        confidence="medium",
-        place_match="exact",
-        model="test-model",
-    )
-
-    first = record_map_observation_candidate(conn, **kwargs)
-    second = record_map_observation_candidate(conn, **{**kwargs, "note": "Uppdaterad text."})
-
-    rows = list_map_observation_candidates(conn)
-    assert first == second
-    assert len(rows) == 1
-    assert rows[0]["note"] == "Uppdaterad text."
-
-
-def test_map_observation_candidate_upsert_matches_case_insensitive_unique_index(tmp_path):
-    conn = _fresh(tmp_path)
-    kwargs = dict(
-        pdf_stem="2055 — Grandbesökare",
-        page_num=3,
-        person="Olof Palme",
-        raw_place="Grand",
-        place_name="Biografen Grand",
-        lat=59.34057,
-        lon=18.06024,
-        time="21:15",
-        uncertainty="ca",
-        nr="2055",
-        sida=3,
-        quote="Olof Palme sågs vid Grand omkring 21.15.",
-        note="Första texten.",
-        confidence="medium",
-        place_match="exact",
-        model="test-model",
-    )
-
-    first = record_map_observation_candidate(conn, **kwargs)
-    second = record_map_observation_candidate(
-        conn,
-        **{
-            **kwargs,
-            "person": "olof palme",
-            "raw_place": "grand",
-            "note": "Uppdaterad text.",
-        },
-    )
-
-    rows = list_map_observation_candidates(conn)
-    assert first == second
-    assert len(rows) == 1
-    assert rows[0]["note"] == "Uppdaterad text."
-
-
-def test_map_observation_candidate_requires_core_fields(tmp_path):
-    conn = _fresh(tmp_path)
-    base = dict(
-        pdf_stem="doc",
-        page_num=1,
-        person="Olof Palme",
-        raw_place="Grand",
-        place_name=None,
-        lat=None,
-        lon=None,
-        time=None,
-        uncertainty=None,
-        nr="2055",
-        sida=1,
-        quote="Kort citat.",
-        note=None,
-        confidence="low",
-        place_match="none",
-        model="test-model",
-    )
-    for field in ("pdf_stem", "person", "raw_place", "nr", "quote", "model"):
-        with pytest.raises(ValueError):
-            record_map_observation_candidate(conn, **{**base, field: " "})
-    with pytest.raises(ValueError):
-        record_map_observation_candidate(conn, **{**base, "confidence": "maybe"})
-    with pytest.raises(ValueError):
-        record_map_observation_candidate(conn, **{**base, "place_match": "magic"})
-    with pytest.raises(ValueError):
-        record_map_observation_candidate(conn, **{**base, "lat": 59.0, "lon": None})
-
-
-def test_update_reject_and_approve_map_observation_candidate(tmp_path):
-    conn = _fresh(tmp_path)
-    candidate_id = record_map_observation_candidate(
-        conn,
-        pdf_stem="2055 — Grandbesökare",
-        page_num=3,
-        person="Olof Palme",
-        raw_place="Grand",
-        place_name=None,
-        lat=None,
-        lon=None,
-        time=None,
-        uncertainty="ca",
-        nr="2055",
-        sida=3,
-        quote="Olof Palme sågs vid Grand.",
-        note=None,
-        confidence="medium",
-        place_match="none",
-        model="test-model",
-    )
-
-    assert update_map_observation_candidate(
-        conn,
-        candidate_id,
-        place_name="Biografen Grand",
-        lat=59.34057,
-        lon=18.06024,
-        time="21:15",
-        note="Godkänd rad.",
-    ) is True
-
-    observation_id = approve_map_observation_candidate(conn, candidate_id)
-    approved = list_map_observation_candidates(conn, status="approved")
-    observations = list_map_observations(conn, person="Olof Palme")
-
-    assert approved[0]["map_observation_id"] == observation_id
-    assert observations[0]["person"] == "Olof Palme"
-    assert observations[0]["place_name"] == "Biografen Grand"
-    assert observations[0]["time"] == "21:15"
-    assert observations[0]["nr"] == "2055"
-    assert observations[0]["sida"] == 3
-    assert "Godkänd rad." in observations[0]["note"]
-
-    reject_id = record_map_observation_candidate(
-        conn,
-        pdf_stem="doc",
-        page_num=4,
-        person="Lisbeth Palme",
-        raw_place="okänd plats",
-        place_name=None,
-        lat=None,
-        lon=None,
-        time=None,
-        uncertainty=None,
-        nr="2055",
-        sida=4,
-        quote="Oklar rad.",
-        note=None,
-        confidence="low",
-        place_match="none",
-        model="test-model",
-    )
-    assert reject_map_observation_candidate(conn, reject_id) is True
-    assert list_map_observation_candidates(conn, status="rejected")[0]["id"] == reject_id
-
-
-def test_approve_candidate_rolls_back_observation_when_status_update_fails(tmp_path):
-    conn = _fresh(tmp_path)
-    candidate_id = record_map_observation_candidate(
-        conn,
-        pdf_stem="2055 — Grandbesökare",
-        page_num=3,
-        person="Olof Palme",
-        raw_place="Grand",
-        place_name="Biografen Grand",
-        lat=59.34057,
-        lon=18.06024,
-        time="21:15",
-        uncertainty="ca",
-        nr="2055",
-        sida=3,
-        quote="Olof Palme sågs vid Grand omkring 21.15.",
-        note="Källbelagd observation.",
-        confidence="medium",
-        place_match="exact",
-        model="test-model",
-    )
-    conn.execute(
-        """
-        CREATE TRIGGER fail_candidate_approval
-        BEFORE UPDATE OF status ON map_observation_candidates
-        WHEN NEW.status = 'approved'
-        BEGIN
-            SELECT RAISE(ABORT, 'simulerat uppdateringsfel');
-        END
-        """
-    )
-    conn.commit()
-
-    with pytest.raises(sqlite3.IntegrityError, match="simulerat uppdateringsfel"):
-        approve_map_observation_candidate(conn, candidate_id)
-    conn.rollback()
-
-    assert list_map_observations(conn, person="Olof Palme") == []
-    assert list_map_observation_candidates(conn, status="pending")[0]["id"] == candidate_id
-
-
-def test_approve_candidate_requires_time_source_and_coordinates(tmp_path):
-    conn = _fresh(tmp_path)
-    candidate_id = record_map_observation_candidate(
-        conn,
-        pdf_stem="doc",
-        page_num=1,
-        person="Olof Palme",
-        raw_place="Grand",
-        place_name="Biografen Grand",
-        lat=59.34057,
-        lon=18.06024,
-        time=None,
-        uncertainty=None,
-        nr="2055",
-        sida=1,
-        quote="Olof Palme vid Grand.",
-        note=None,
-        confidence="medium",
-        place_match="exact",
-        model="test-model",
-    )
-
-    with pytest.raises(ValueError, match="time"):
-        approve_map_observation_candidate(conn, candidate_id)
-
-
 def test_record_doc_entities_is_upsert(tmp_path):
     from db import iter_doc_entities, record_doc_entities
     conn = _fresh(tmp_path)
@@ -1435,8 +1016,8 @@ def test_migration_012_creates_readings(tmp_path):
     migrated = connect(legacy)
     try:
         init_schema(migrated)
-        assert SCHEMA_VERSION == 16
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert SCHEMA_VERSION == 17
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert _readings_cols(migrated) == _readings_cols(fresh)
         assert "reason" in _readings_cols(fresh)
         idx = {r[1] for r in migrated.execute("PRAGMA index_list(pdf_page_readings)")}

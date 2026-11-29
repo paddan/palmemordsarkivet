@@ -9,11 +9,10 @@ def _conn(tmp_path):
     return c
 
 
-def test_fresh_db_is_version_16(tmp_path):
+def test_fresh_db_has_current_schema(tmp_path):
     c = _conn(tmp_path)
     try:
-        assert SCHEMA_VERSION == 16
-        assert schema_version(c) == 16
+        assert schema_version(c) == SCHEMA_VERSION
         assert db.list_ontology_failures(c) == {}
     finally:
         c.close()
@@ -57,7 +56,7 @@ def test_migration_from_15_adds_table(tmp_path):
     c = connect(path)
     init_schema(c)
     c.execute("DROP TABLE ontology_failures")
-    c.execute("DELETE FROM schema_version WHERE version = 16")
+    c.execute("DELETE FROM schema_version WHERE version > 15")
     c.execute("PRAGMA user_version = 15")
     c.commit()
     c.close()
@@ -65,6 +64,6 @@ def test_migration_from_15_adds_table(tmp_path):
     try:
         init_schema(c)
         assert db.list_ontology_failures(c) == {}
-        assert schema_version(c) == 16
+        assert schema_version(c) == SCHEMA_VERSION
     finally:
         c.close()

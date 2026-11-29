@@ -312,7 +312,7 @@ def run_llm_correct(
         raise OperationFailed(str(exc)) from exc
     # Ett explicit provider-byte ogiltigförklarar sparad modell (annars kan t.ex.
     # --provider openai ärva en claude-modell) — samma semantik som syskonen
-    # extract_entities/extract_map_observations.
+    # extract_entities.
     saved_model = saved_cfg.get("model", "") if not provider else ""
     provider = provider or saved_cfg.get("provider", "claude")
     if provider not in ("claude", "openai"):

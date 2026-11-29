@@ -296,6 +296,23 @@ def test_load_creates_observation_graph(neo4j_session, cfg) -> None:
 
 
 @pytest.mark.neo4j
+def test_reference_sync_keeps_coordinates_from_review(neo4j_session, cfg) -> None:
+    load_graph.sync_reference_nodes(neo4j_session, cfg)
+    neo4j_session.run("""
+        MATCH (k:Kartplats {id: 'tunnelgatan-trapporna'})
+        SET k.lat = 59.33, k.lon = 18.06, k.kalla = 'granskning'
+    """).consume()
+
+    load_graph.sync_reference_nodes(neo4j_session, cfg)
+
+    row = _one(neo4j_session, """
+        MATCH (k:Kartplats {id: 'tunnelgatan-trapporna'})
+        RETURN k.lat AS lat, k.lon AS lon
+    """)
+    assert (row["lat"], row["lon"]) == (59.33, 18.06)
+
+
+@pytest.mark.neo4j
 def test_reload_same_text_is_idempotent(neo4j_session, cfg) -> None:
     _documents(neo4j_session, "A")
     ext = _ext("A", 1, "1" * 64, [_obs(0, observerade=[_person()]), _obs(1)])
@@ -313,6 +330,25 @@ def test_reload_same_text_is_idempotent(neo4j_session, cfg) -> None:
     # En granskad observation sätts aldrig tillbaka till ogranskad.
     statusar = {r["s"] for r in neo4j_session.run("MATCH (o:Observation) RETURN o.status AS s")}
     assert statusar == {"godkänd"}
+
+
+@pytest.mark.neo4j
+def test_changed_text_keeps_observation_with_reviewed_identity_link(neo4j_session, cfg) -> None:
+    _documents(neo4j_session, "A")
+    gammal = _ext("A", 1, "1" * 64, [_obs(0, observerade=[_person()])])
+    load_graph.load_ontology(neo4j_session, [gammal], cfg, ctx=_ctx())
+    neo4j_session.run("MATCH ()-[r:KAN_VARA]->() SET r.status = 'avvisad'").consume()
+
+    ny = _ext("A", 1, "2" * 64, [_obs(0)])
+    res = load_graph.load_ontology(neo4j_session, [ny], cfg, ctx=_ctx())
+
+    assert res["inaktuella"] == 1 and res["borttagna"] == 0
+    row = _one(neo4j_session, """
+        MATCH (o:Observation)-[:OBSERVERADE]->(:ObserveradPerson)-[r:KAN_VARA]->()
+        RETURN o.status AS obs_status, r.status AS link_status
+    """)
+    assert row["obs_status"] == "inaktuell"
+    assert row["link_status"] == "avvisad"
 
 
 @pytest.mark.neo4j

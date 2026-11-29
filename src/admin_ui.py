@@ -487,16 +487,6 @@ OPERATION_HELP: dict[str, SectionHelp] = {
             ("timeout", "Max tid innan sidan hoppas över."),
         ),
     ),
-    "extract-map-observations": SectionHelp(
-        "Föreslår person–plats–tid-kandidater ur texten. Förslagen hamnar i en granskningskö i Karta-fliken — inget visas på kartan förrän du godkänner det.",
-        (
-            ("profile", "Vilken LLM-konfiguration som används; skapas under Inställningar."),
-            ("dry_run", "Visar hur många sidor som återstår."),
-            ("limit", "Hur många dokument som körs denna omgång."),
-            ("jobs", "Hur många sidor som bearbetas samtidigt."),
-            ("timeout", "Max tid innan sidan hoppas över."),
-        ),
-    ),
     "graph-review": SectionHelp(
         "Kontrollerar det extraherade underlaget och flaggar tveksamma namn och relationer. Ändrar ingenting, bara rapporterar."
     ),
@@ -534,6 +524,21 @@ OPERATION_HELP: dict[str, SectionHelp] = {
             ("user", "Neo4j-användare; standard är neo4j."),
             ("max_pages", "Högst så många sidor per körning, i prioritetsordning (uttryckliga sidor före sökträffar före serier). Kostnadsbromsen; 0 använder urvalsfilens max_sidor."),
             ("jobs", "Hur många LLM-anrop som körs samtidigt."),
+        ),
+    ),
+    "neo4j-backup": SectionHelp(
+        "Sparar granskningsbeslut, rättade tider och signalement, manuella personkopplingar och platser som en JSON-kopia. Råextraktionerna läses in separat när grafen byggs om.",
+        (
+            ("uri", "Adressen till grafen som ska säkerhetskopieras."),
+            ("user", "Neo4j-användaren; lösenord hämtas ur miljön eller den lokala lösenordsfilen."),
+        ),
+    ),
+    "neo4j-restore": SectionHelp(
+        "Återställer kopians granskningsbeslut i en transaktion. Läs först in dokument och råextraktioner. Saknade eller inaktuella observationer hoppas över; de återskapas aldrig.",
+        (
+            ("uri", "Adressen till grafen där granskningen ska återställas."),
+            ("user", "Neo4j-användaren; lösenord hämtas ur miljön eller den lokala lösenordsfilen."),
+            ("file", "JSON-kopian som ska återställas, från katalogen generated/neo4j-backup."),
         ),
     ),
     "neo4j-start": SectionHelp(
@@ -583,6 +588,12 @@ NEO4J_HELP = SectionHelp(
 # att skriva en sökväg. Nyckeln är (operation, parameter) och ``sources`` anger
 # vilken katalog filen hämtas från — rätt katalog för funktionens syfte.
 FILE_PICKERS: dict[tuple[str, str], dict[str, Any]] = {
+    ("neo4j-restore", "file"): {
+        "sources": ("generated/neo4j-backup",),
+        "pattern": "granskning-*.json",
+        "empty": "— välj säkerhetskopia —",
+        "as": "path",
+    },
     ("ocr-pages", "in"): {
         "sources": ("downloaded/files", "downloaded/wpu_files"),
         "pattern": "*.pdf",
@@ -2058,6 +2069,16 @@ def form_header(operation_id: str, fallback: str = "") -> str:
     return str(FORM_LAYOUT.get(operation_id, {}).get("header") or fallback)
 
 
+def latest_review_backup(folder: Path) -> Path | None:
+    """Senaste tidsstämplade kopian i den om-rotade katalogen."""
+    candidates = sorted(
+        (p for p in folder.glob("granskning-*.json")
+         if re.fullmatch(r"granskning-\d{8}-\d{6}\.json", p.name) and p.is_file()),
+        reverse=True,
+    )
+    return candidates[0] if candidates else None
+
+
 def render_operation_form(
     definition, *, disabled: bool = False, settings: Mapping[str, str] | None = None,
 ) -> dict[str, object] | None:
@@ -2109,6 +2130,10 @@ def render_operation_form(
         with fields:
             # Förklaringen ligger till höger i kortet, så rubriken står ensam här.
             st.subheader(heading)
+            if definition.id == "neo4j-backup":
+                folder = Path(str(params["out_dir"]))
+                latest = latest_review_backup(folder)
+                st.caption(f"Senaste kopian: {latest}" if latest else "Ingen säkerhetskopia finns ännu.")
 
         groups = parameter_groups(editable)
         with fields:

@@ -1,4 +1,4 @@
-"""Paketet ``db`` — SQLite-state för pipeline, utredning, karta, grafen och adminjobb.
+"""Paketet ``db`` — SQLite-state för pipeline, utredning, grafen och adminjobb.
 
 Uppdelningen:
 
@@ -8,7 +8,6 @@ Uppdelningen:
   LLM-korrigeringar, wpu-beslut och delta-queries.
 - ``graph``: doc_entities, namnregler och grafgranskning.
 - ``casebook``: utredningspärm, källbokmärken och marginalanteckningar.
-- ``karta``: platser, observationer och kandidatgranskning.
 - ``jobs``: admin_jobs.
 - ``usage``: LLM-räknare per profil.
 
@@ -250,93 +249,6 @@ from .jobs import (
 )
 from .jobs import (
     update_admin_job_progress as update_admin_job_progress,
-)
-from .karta import (
-    _CANDIDATE_CONFIDENCE as _CANDIDATE_CONFIDENCE,
-)
-from .karta import (
-    _CANDIDATE_PLACE_MATCH as _CANDIDATE_PLACE_MATCH,
-)
-from .karta import (
-    _CANDIDATE_STATUS as _CANDIDATE_STATUS,
-)
-from .karta import (
-    _MAP_CANDIDATE_FIELDS as _MAP_CANDIDATE_FIELDS,
-)
-from .karta import (
-    _MAP_OBSERVATION_FIELDS as _MAP_OBSERVATION_FIELDS,
-)
-from .karta import (
-    _TIME_HH_MM_RE as _TIME_HH_MM_RE,
-)
-from .karta import (
-    _clean_required_text as _clean_required_text,
-)
-from .karta import (
-    _insert_map_observation as _insert_map_observation,
-)
-from .karta import (
-    _row_dict as _row_dict,
-)
-from .karta import (
-    _validate_choice as _validate_choice,
-)
-from .karta import (
-    _validate_lat_lon as _validate_lat_lon,
-)
-from .karta import (
-    _validate_optional_lat_lon as _validate_optional_lat_lon,
-)
-from .karta import (
-    _validate_time_hh_mm as _validate_time_hh_mm,
-)
-from .karta import (
-    approve_map_observation_candidate as approve_map_observation_candidate,
-)
-from .karta import (
-    delete_map_observation as delete_map_observation,
-)
-from .karta import (
-    delete_map_place as delete_map_place,
-)
-from .karta import (
-    list_map_observation_candidates as list_map_observation_candidates,
-)
-from .karta import (
-    list_map_observations as list_map_observations,
-)
-from .karta import (
-    list_map_places as list_map_places,
-)
-from .karta import (
-    map_observation_candidate_exists as map_observation_candidate_exists,
-)
-from .karta import (
-    map_observation_extracted as map_observation_extracted,
-)
-from .karta import (
-    mark_map_observation_extracted as mark_map_observation_extracted,
-)
-from .karta import (
-    record_map_observation as record_map_observation,
-)
-from .karta import (
-    record_map_observation_candidate as record_map_observation_candidate,
-)
-from .karta import (
-    record_map_place as record_map_place,
-)
-from .karta import (
-    reject_map_observation_candidate as reject_map_observation_candidate,
-)
-from .karta import (
-    seed_map_data_if_empty as seed_map_data_if_empty,
-)
-from .karta import (
-    update_map_observation as update_map_observation,
-)
-from .karta import (
-    update_map_observation_candidate as update_map_observation_candidate,
 )
 from .pipeline import (
     archive_page_reading as archive_page_reading,
@@ -606,7 +518,6 @@ from .usage import (
 __all__ = [
     "ActiveAdminJobError",
     "add_llm_usage",
-    "approve_map_observation_candidate",
     "claim_admin_job",
     "clear_ocr_failures",
     "clear_tesseract_blacklisted",
@@ -621,8 +532,6 @@ __all__ = [
     "delete_graph_name_rule",
     "delete_ingest",
     "delete_llm_usage",
-    "delete_map_observation",
-    "delete_map_place",
     "delete_source_annotation",
     "delete_source_bookmark",
     "delete_wpu_decisions",
@@ -663,9 +572,6 @@ __all__ = [
     "list_graph_review_suggestions",
     "list_ingested_mtimes",
     "list_low_quality_stems",
-    "list_map_observation_candidates",
-    "list_map_observations",
-    "list_map_places",
     "list_ocr_page_texts",
     "list_page_stems",
     "list_page_texts_for_stem",
@@ -687,11 +593,8 @@ __all__ = [
     "list_wpu_decisions_with_ocr",
     "llm_corrected",
     "LLM_USAGE_SCHEMA_SQL",
-    "map_observation_candidate_exists",
-    "map_observation_extracted",
     "mark_admin_job_interrupted",
     "mark_llm_corrected",
-    "mark_map_observation_extracted",
     "mark_merged",
     "mark_normalized",
     "mark_redaction_checked",
@@ -719,16 +622,12 @@ __all__ = [
     "list_ontology_failures",
     "record_ontology_failure",
     "clear_ontology_failure",
-    "record_map_observation",
-    "record_map_observation_candidate",
-    "record_map_place",
     "record_page",
     "record_quality",
     "record_quality_page",
     "record_source_annotation",
     "record_source_bookmark",
     "redaction_checked",
-    "reject_map_observation_candidate",
     "rename_llm_usage",
     "request_admin_job_cancel",
     "reset_orphan_graph_review_decisions",
@@ -742,34 +641,24 @@ __all__ = [
     "SCHEMA_SQL",
     "SCHEMA_VERSION",
     "schema_version",
-    "seed_map_data_if_empty",
     "set_graph_review_suggestion_status",
     "source_for_path",
     "touch_text_mtime",
     "update_admin_job_progress",
-    "update_map_observation",
-    "update_map_observation_candidate",
     "update_source_annotation",
     "upsert_pdf_file",
     "wpu_decided",
     "_ACTIVE_ADMIN_JOB_STATUSES",
     "_add_column_if_missing",
     "_admin_job_active_slot_value",
-    "_CANDIDATE_CONFIDENCE",
-    "_CANDIDATE_PLACE_MATCH",
-    "_CANDIDATE_STATUS",
-    "_clean_required_text",
     "_column_names",
     "_ensure_schema_version_table",
     "_finish_admin_job_status_where",
     "_GRAPH_ENTITY_TYPES",
     "_graph_name_rule_norm",
     "_graph_name_rule_value",
-    "_insert_map_observation",
     "_json_list",
     "_LLM_USAGE_COLUMNS",
-    "_MAP_CANDIDATE_FIELDS",
-    "_MAP_OBSERVATION_FIELDS",
     "_Migration",
     "_migration_006_pdf_file_ocr_status",
     "_migration_007_admin_jobs",
@@ -779,15 +668,9 @@ __all__ = [
     "_parse_json_list",
     "_public_bookmark_page",
     "_record_schema_version",
-    "_row_dict",
     "_set_sqlite_user_version",
     "_state_tables",
     "_stored_bookmark_page",
     "_table_exists",
     "_TERMINAL_ADMIN_JOB_STATUSES",
-    "_TIME_HH_MM_RE",
-    "_validate_choice",
-    "_validate_lat_lon",
-    "_validate_optional_lat_lon",
-    "_validate_time_hh_mm",
 ]

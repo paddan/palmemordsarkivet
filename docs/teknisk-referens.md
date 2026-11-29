@@ -25,10 +25,7 @@ Inspektera med t.ex. `sqlite3 generated/db/state.db`. Tabellerna:
 - `casebook_entries` — sparade fråga/svar-spår från webgränssnittets utredningspärm
 - `source_bookmarks` — bokmärkta källor från källlistorna i webgränssnittet
 - `source_annotations` — utredarens fritextanteckningar knutna till en källa/sida (flera per källa tillåts)
-- `map_places` — platskatalog för Karta-flikens snabbval
-- `map_observations` — källhänvisade observationer med person, koordinat, tid (`HH:MM`), osäkerhet, `nr`, `sida` och notering; `src/karta.py` tolkar tiden mot basdatum `1986-02-28` när `TimestampedGeoJson` byggs
-- `map_observation_candidates` — granskningskö för LLM-extraherade kartförslag. Raderna har `status` (`pending`, `approved`, `rejected`) och blir inte publicerade kartobservationer förrän `approve_map_observation_candidate` skapar en rad i `map_observations`
-- `map_observation_extractions` — per-sida-markör för kartobservations-extraktionen. Även sidor där LLM:en hittar noll kandidater markeras här så omkörningar inte skickar samma tomma sida igen
+- `map_places` — äldre platskatalog som behålls vid migration 17
 - `llm_usage` — ackumulerade token och kostnader per LLM-profil (en rad per profil, `calls`/`input_tokens`/`output_tokens`/`cache_hit_tokens`/`cost_usd`/`cost_partial`/`last_model`). Räknas upp av Utredningssidans anrop och visas både i sidofältet och i Admin → Inställningar
 
 Schemat är versionsstyrt i `src/db/_schema.py`. `init_schema(conn)` skapar en färsk
@@ -227,7 +224,7 @@ webbgränssnittet. OCR-stegen (`run-pipeline`, `ocr`, `ocr-tesseract`) kör
 själv använder `--per-file-jobs` kärnor (standard 2); `detect-redactions` och
 `merge-wpu` kör `kärnor − 2` processer. På en dator med 18 kärnor blir det 8
 respektive 16. LLM-stegen (`llm-correct`, `extract-entities`,
-`extract-map-observations`) är nätverksbundna och har kvar 4. Miljövariablerna
+`extract-mordnatten`) är nätverksbundna och har kvar 4. Miljövariablerna
 `JOBS` och `PER_FILE_JOBS` går före alla standardvärden. Observera att `jobs` i
 `ocr` och `run-pipeline` också används för maskeringsdetekteringen och
 `merge-wpu` inne i OCR-steget.
@@ -1412,44 +1409,38 @@ Inline-referenser renderas med samma `?pdf=&page=`-opener som Utredning-sidan,
 så klick på en referens öppnar matchande PDF i ny webbläsarflik på refererad
 sida utan att jämförelsesvaret laddas om.
 
-#### Karta (Karta-fliken)
+#### Mordnatten
 
-`src/pages/7_Karta.py` renderar en folium-karta via `streamlit-folium`. Alla
-observationer med giltig koordinat ritas som **statiska markörer** (färg per
-person) så att valda personer alltid syns; personer med minst två tidsatta
-observationer får en rörelselinje. Tidsanimeringen (`TimestampedGeoJson` byggd i
-`src/karta.py`) är en **valbar toggle** ("Animera tidslinje") eftersom den bara
-visar punkter vid reglagets aktuella tidpunkt. Tider före kl 12 tolkas som efter
-midnatt (nästa dygn) så mordkvällens 23:xx sorteras före 00:xx–05:xx.
+Sidan `src/pages/7_Mordnatten.py` hämtar källbundna observationer ur Neo4j
+via `ontologi.queries`. Tidslinjen omfattar 23.00–23.40 och kartans
+tidsanimering visar observationer med tid och koordinater. Observationer med
+ofullständiga uppgifter kan granskas via listan. PDF-knapparna leder till
+respektive källsida.
 
-**Flytta-läge:** klicka på en markör för att välja en observation
-(`st_folium` `last_object_clicked` → `karta.observations_at_coord`; flera träffar
-på samma punkt löses via listan). Med "Flytta-läge" på flyttas den valda
-observationen dit man klickar på kartan (`last_clicked` → `update_map_observation`),
-och tiden kan sättas i ett snabbfält intill kartan. Observationer utan tid visas
-som markörer men inte i den animerade tidslinjen.
+Tids- och platskonflikter jämför observationer av samma händelse. Längd och
+ålder jämförs när observationerna har en aktiv koppling till samma
+nyckelperson. Intervallen måste gå att jämföra. Kategoriska signalement visas
+sida vid sida. Avvisade och inaktuella observationer utelämnas från dessa
+beräkningar. **Bara granskade** begränsar urvalet till godkända och rättade
+observationer.
 
-**Källväljare:** i stället för att skriva källans `Nr` blint söker man fram
-dokumentet i en sökruta (nr eller titel) och väljer ur en filtrerad lista
-(`karta.search_sources` över ett cachat index byggt ur `citations.build_nr_to_pdf`,
-~11 000 dokument). Valet fyller i `Nr`-fältet; `sida` anges separat. Seed-data
-ligger i `data/karta/platser.json` och `data/karta/rorelser.json`; seed körs bara
-när karttabellerna är tomma.
+Granskningsbeslut lagras i Neo4j via `ontologi.review`. Säkerhetskopiera dem
+med `./neo4j_backup.sh` och återställ med `./neo4j_restore.sh --file <sökväg>`.
+En granskad identitetskoppling skyddar också sin observation vid omextraktion.
+När sidans text ändras behålls den gamla observationen som inaktuell.
+Kopian sparas som `generated/neo4j-backup/granskning-*.json` och innehåller
+granskningsstatus, rättade tider och signalement, originalvärden, granskade
+kopplingar och platser som lagts till vid granskning. Vid återställning
+rensas även tidsfält som var tomma när kopian togs.
 
-`scripts/extract_map_observations.py` läser `generated/text/*.txt` sida för sida och
-skapar kandidater i `map_observation_candidates`. Extraktorn använder samma
-LLM-konfigurationsmönster som kunskapsgrafens `scripts/extract_entities.py`, men har en
-snäv prompt: bara person + plats + tid + citatutdrag. Platsnamn matchas mot
-`data/karta/platser.json`; okända platser sparas utan koordinater och måste
-kompletteras i review-UI:t (**Granska extraherade kartförslag** i Karta-fliken)
-innan de kan godkännas. Varje lyckat sid-anrop markeras i
-`map_observation_extractions`, även när svaret innehåller noll kandidater, så
-idempotenta omkörningar bara försöker nya eller tidigare felande sidor. Kommandon:
+Läs först in dokumentlagret och de sparade råsvaren i en ombyggd graf.
+Återställningen matchar observationerna på id och redovisar saknade mål i
+`saknas`. Den återskapar manuella `KAN_VARA`-kopplingar när både den
+observerade personen och nyckelpersonen finns kvar.
 
-```bash
-.venv/bin/python scripts/extract_map_observations.py --dry-run [--limit N]
-.venv/bin/python scripts/extract_map_observations.py [--limit N] [--provider openai --model gpt-4o-mini]
-```
+Migration 17 tar bort de gamla observationstabellerna när de är tomma.
+Om det finns äldre kartobservationer eller kandidater avbryts uppgraderingen
+med ett felmeddelande så att materialet kan tas om hand.
 
 #### Kunskapsgraf till svaret
 
@@ -2053,9 +2044,8 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
 | `src/page_review.py` → `src/pages/9_Sidgranskning.py` | Sidgranskning: PDF-sida bredvid text/Markdown/layout/blankettfält, omskanning och återställning via `rescan-page` |
 | `src/pdf_repair.py` | Reservväg för PDF-sidor som PDFium inte kan ladda: läser dem ur en tillfällig qpdf-lagad kopia (`open_pdf`) |
 | `src/compare.py` → `src/pages/6_Jämförelse.py` | Vittnesjämförelse (korsförhörsläge — letar motstridiga uppgifter) |
-| `src/karta.py` → `src/pages/7_Karta.py` | Kartmodulen: validera observationer, bygg tidslinje-GeoJSON och rendera karta |
-| `src/map_extract.py` | Ren parsing/tidsnormalisering/platsmatchning för kartobservations-kandidater |
-| `scripts/extract_map_observations.py` → `src/extract_map_observations.py` | LLM-extraktion av person-position-tid-kandidater till `map_observation_candidates` |
+| `src/ontologi/view.py` → `src/pages/7_Mordnatten.py` | Tidslinje, karta, motsägelser och granskningsvy |
+| `src/map_extract.py` | Platsmatchning för extraktionen i Mordnatten |
 | `scripts/extract_entities.py` → `src/graph/extract_entities.py` | Entitets-/relationsextraktion till `doc_entities` i state.db (Claude Haiku) |
 | `scripts/load_graph.py` → `src/graph/load_neo4j.py` | Ladda den granskade grafprojektionen från state.db till Neo4j |
 | `scripts/load_documents.py` → `src/graph/load_documents.py` (+ `src/graph/document_rows.py`) | Ladda dokument, sidor, uppslag, hänvisningar och delar till Neo4j |
@@ -2076,7 +2066,7 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
 | `tests/fixtures/state_db_v4.sql` + `tests/fixtures/state_db_v5_missing_surya.sql` | Gamla state-db-fixtures som verifierar schema-migreringar |
 | `tessdata/swe.user-words` | Palme-specifika ord (committat) |
 | `tessdata/tesseract.config` | `preserve_interword_spaces 1` (committat) |
-| `data/karta/platser.json` + `data/karta/rorelser.json` | Seed-filer för kartans platser och observationer |
+| `data/karta/platser.json` | Platsregister för ontologin |
 
 ### Bonus: kvalitetskoll
 
