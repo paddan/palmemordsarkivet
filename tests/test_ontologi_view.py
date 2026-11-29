@@ -56,7 +56,7 @@ def test_contradiction_cards_keep_both_sources_and_skip_stale_pairs():
     assert cards[0]["a"]["utdrag"] == "Hörde skott"
 
 
-def test_witness_groups_merge_names_and_only_approved_links_transitively():
+def test_witness_groups_separates_name_only_and_merges_approved_links():
     from ontologi.view import witness_groups
 
     witnesses = [
@@ -68,7 +68,8 @@ def test_witness_groups_merge_names_and_only_approved_links_transitively():
         {"id": "v4", "namn": "Bo", "observation_ids": ["d"], "links": []},
     ]
     groups = witness_groups(witnesses)
-    assert sorted(sorted(g["observation_ids"]) for g in groups) == [["a", "b", "c"], ["d"]]
+    assert sorted(g["observation_ids"] for g in groups) == [["a", "c"], ["b"], ["d"]]
+    assert len({g["label"] for g in groups}) == len(groups)
 
 
 def test_map_time_window_includes_overlapping_intervals_and_drops_timeless():

@@ -662,6 +662,19 @@ def extract_cited_sources(answer: str, known_sources: set[str] | None = None) ->
     return sources
 
 
+def _record_cited_pages(answer: str, known_sources: set[str]) -> None:
+    """Gör entydigt citerade källsidor tillgängliga för Mordnattens granskningskö."""
+    from ontologi.review_queue import CITED_PAGES_KEY
+
+    pages: set[tuple[str, int]] = _citations.extract_cited_pages(
+        answer, build_nr_to_pdf(), known_sources=known_sources,
+    )
+    if pages:
+        previous = st.session_state.get(CITED_PAGES_KEY, set())
+        st.session_state[CITED_PAGES_KEY] = previous | pages
+        _log.debug("Granskningskö: %d nya citerade sidor i sessionen", len(pages - previous))
+
+
 def _tool_result_text(content: Any) -> str:
     """Texten i ett ToolResultBlock (sträng eller lista av text-delar)."""
     if isinstance(content, str):
@@ -1408,7 +1421,9 @@ async def stream_to_string(hits, q, cfg, placeholder=None) -> str:
     else:
         await stream_openai(user_msg, placeholder, parts, cfg)
     known = {h["source"] for h in hits}
-    final = linkify_citations("".join(parts), known_sources=known)
+    raw_answer = "".join(parts)
+    _record_cited_pages(raw_answer, known)
+    final = linkify_citations(raw_answer, known_sources=known)
     placeholder.markdown(final, unsafe_allow_html=True)
     return final
 
@@ -1445,7 +1460,9 @@ async def stream_mcp_to_string(
         text_placeholder.markdown(msg)
         return msg, None, {"leads": [], "counter_question": None}, tool_sources, False
     _log.debug("utredningsläget (Claude): %d källor i verktygssvaren", len(tool_sources))
-    final = linkify_citations("".join(parts), known_sources=tool_sources or None)
+    raw_answer = "".join(parts)
+    _record_cited_pages(raw_answer, tool_sources)
+    final = linkify_citations(raw_answer, known_sources=tool_sources or None)
     text_placeholder.markdown(final, unsafe_allow_html=True)
     status_box.update(
         label=_tool_status_label(search_count),
@@ -1773,7 +1790,10 @@ async def stream_openai_mcp_to_string(
     )
     known = _tool_sources_from_messages(messages)
     _log.debug("utredningsläget (OpenAI): %d källor i verktygssvaren", len(known))
-    final = linkify_citations("".join(parts), known_sources=known or None)
+    raw_answer = "".join(parts)
+    if ok:
+        _record_cited_pages(raw_answer, known)
+    final = linkify_citations(raw_answer, known_sources=known or None)
     text_placeholder.markdown(final, unsafe_allow_html=True)
     return final, proposal, known, ok
 

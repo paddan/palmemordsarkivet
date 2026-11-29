@@ -1426,6 +1426,31 @@ sida utan att jämförelsesvaret laddas om.
 
 #### Mordnatten
 
+I **Identiteter** väljer du en referenspost och de vittnesposter som ska jämföras.
+Öppna källorna, markera en uttrycklig hänvisning där den finns och välj
+**Förhandsvisa gruppbeslut**. Förhandsvisningen visar både planerade ändringar
+och konflikter. **Godkänn gruppbeslut** sparar gruppen i en transaktion.
+Ett förändrat underlag kräver en ny förhandsvisning. Vittnesfiltret bygger
+bekräftade grupper från godkända länkar. En avvisad koppling hindrar även en
+indirekt sammanslagning. Namnträffar visas som förslag i identitetsvyn.
+
+**Granskningskö** prioriterar motsägelser, osäkerhet och oklara tillskrivningar.
+En redan granskad observation kan visas som motpart. Källsidor som citerats i
+Utredning under samma session kan också visas i kön. När källsidan innehåller
+flera observationer visas de tillsammans så att du kan välja rätt uppgift.
+
+**Stickprov** använder de senaste extraktions- och felraderna i SQLite.
+Avgränsa med profil, modell och ett UTC-intervall där start ingår och slutet
+utelämnas. Felrader har modell och senaste försökstid. De ingår när alla
+profiler är valda. Slumpurvalet väljer sidor med en stabil hash av frö, stam
+och sidnummer. Riskurvalet fyller på med andra sidor med misslyckade försök,
+parserns varningar eller OCR-poäng under 30. Visningen räknar de två urvalen
+var för sig. Använd riskurvalet för att hitta feltyper i underlaget.
+Urvalsfilen sparar sidornas revisionshashar och flaggar ändrade och saknade
+sidor när den öppnas igen. Även sidor utan en bedömd observation syns i
+sammanställningen. Granskning i stickprovet använder ordinarie grafbeslut för
+den valda extraktionsversionen.
+
 Sidan `src/pages/7_Mordnatten.py` hämtar källbundna observationer ur Neo4j
 via `ontologi.queries`. Tidslinjen omfattar 23.00–23.40 och kartans
 tidsanimering visar observationer med tid och koordinater. Observationer med

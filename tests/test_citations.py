@@ -256,6 +256,23 @@ def test_linkify_multiple_references_inside_same_brackets(tmp_path: Path) -> Non
 # extract_cited_sources
 # ---------------------------------------------------------------------------
 
+def test_extract_cited_pages_retains_all_pages_and_discards_ambiguity(tmp_path: Path) -> None:
+    from citations import extract_cited_pages
+
+    first = "EA9982-00-B_Förhör-A — Första"
+    second = "EA9982-00-B_Förhör-B — Andra"
+    mapping = _mapping(tmp_path, [first, second, "2 — Entydig"])
+    answer = (
+        "[Nr EA9982-00-B, sida 2] [samma dokument, sida 3] "
+        "[Nr 2] [Nr 2, sida 4, 5] [Nr 2, sida 6]"
+    )
+    expected = {("2 — Entydig", p) for p in (4, 5, 6)}
+    assert extract_cited_pages(answer, mapping) == expected
+    assert extract_cited_pages(answer, mapping, {f"{first}.txt"}) == (
+        expected | {(first, 2), (first, 3)}
+    )
+
+
 def test_extract_cited_sources_dedups_per_stem(tmp_path: Path) -> None:
     mapping = _mapping(tmp_path, ["281 — Titel"])
     answer = "Först [Nr 281, sida 1], sen [Nr 281, sida 2]."

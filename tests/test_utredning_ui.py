@@ -410,6 +410,28 @@ class _FakeCompletions:
         )
 
 
+def test_rag_sparar_citerade_sidor_for_granskningskon(sida: AppTest, monkeypatch) -> None:
+    from ontologi.review_queue import CITED_PAGES_KEY
+
+    utredning = _importera_sidan()
+    stem = "281 — Titel"
+    previous = ("Äldre dokument", 8)
+    state = {CITED_PAGES_KEY: {previous}}
+    monkeypatch.setattr(utredning.st, "session_state", state)
+    monkeypatch.setattr(utredning, "build_nr_to_pdf", lambda: {"281": Path(f"{stem}.pdf")})
+    monkeypatch.setattr(utredning, "format_context", lambda _: "ursprungligt utdrag")
+
+    async def fake_stream(user_msg, placeholder, parts, cfg):
+        parts.append("[Nr 281, sida 2, 3] och [samma dokument, sida 4].")
+
+    monkeypatch.setattr(utredning, "stream_openai", fake_stream)
+    result = asyncio.run(utredning.stream_to_string(
+        [{"source": f"{stem}.txt"}], "Fråga", {"kind": "openai"}, _Box(),
+    ))
+    assert "<a href=" in result
+    assert state[CITED_PAGES_KEY] == {previous, (stem, 2), (stem, 3), (stem, 4)}
+
+
 def test_tursgransen_tvingar_fram_ett_svar(sida: AppTest, monkeypatch) -> None:
     """När taket för verktygsomgångar nås ska det hämtade underlaget sammanfattas i
     stället för att bara en avklippt-notis visas — med webbsök påslaget går tio

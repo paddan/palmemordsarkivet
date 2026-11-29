@@ -158,6 +158,17 @@ def set_link_status(session, kind: Literal["KAN_VARA", "SAMMA_PERSON"],
                "(a:Vittne {id:$from_id})-[r:SAMMA_PERSON]-(b:Vittne {id:$to_id})")
 
     def skriv(tx):
+        if kind == "SAMMA_PERSON":
+            from ontologi.identity_review import (
+                approval_conflicts,
+                lock_witnesses,
+                rejection_conflicts,
+            )
+
+            lock_witnesses(tx)
+            conflicts = approval_conflicts if status == "godkänd" else rejection_conflicts
+            if conflicts(tx, from_id, to_id):
+                raise ValueError("Länken saknas, har fel nodtyper eller strider mot tidigare identitetsbeslut")
         _lankagare(tx, kind, from_id, to_id)
         rows = tx.run(f"MATCH {pattern} SET r.status=$status, r.granskad_at=$at RETURN count(r) AS n",
                       from_id=from_id, to_id=to_id, status=status, at=_nu()).data()

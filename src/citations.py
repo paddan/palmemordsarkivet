@@ -185,6 +185,26 @@ def _citation_pdfs(match: re.Match, mapping: dict[str, Path],
     return candidates
 
 
+def extract_cited_pages(
+    answer: str, mapping: dict[str, Path], known_sources: set[str] | None = None,
+) -> set[tuple[str, int]]:
+    """Behåll alla sidangivelser som kan knytas till exakt ett dokument."""
+    pages: set[tuple[str, int]] = set()
+    previous: Path | None = None
+    for match in CITE_RE.finditer(answer):
+        if not match.group("back"):
+            pdfs = _citation_pdfs(match, mapping, known_sources)
+            previous = pdfs[0] if len(pdfs) == 1 else None
+        numbers = match.group("page") or match.group("bpage")
+        if previous is None or not numbers:
+            continue
+        for number in numbers.split(","):
+            value = number.strip()
+            if len(value) <= 9 and (page := int(value)) > 0:
+                pages.add((previous.stem, page))
+    return pages
+
+
 def extract_cited_sources(answer: str, mapping: dict[str, Path],
                           known_sources: set[str] | None = None) -> list[dict]:
     """Bygg källlistan ur svarets unika Nr-citat."""

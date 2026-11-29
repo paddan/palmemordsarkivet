@@ -228,11 +228,173 @@ def _time_label(row: dict) -> str:
     return f"{start}–{end}" if start and end and start != end else start or "utan tid"
 
 
+def _identity_decision(session, group: dict, rows_by_id: dict[str, dict], service) -> None:
+    """Visa beläggen för en vald namn- eller identitetsgrupp."""
+    members = {row["id"]: row for row in group["members"]}
+    st.caption(f"{len(members)} vittnesposter · {len(group['approved_pairs'])} godkända · "
+               f"{len(group['rejected_pairs'])} avvisade kopplingar")
+    if group["conflict"]:
+        st.warning("Gruppen innehåller motstridiga identitetsbeslut.")
+    for a, b in group["rejected_pairs"]:
+        st.caption(f"Avvisad koppling: {a} ↔ {b}")
+    if len(members) < 2:
+        return
+    group_key = group["name_key"]
+
+    def label(witness_id: str) -> str:
+        member = members[witness_id]
+        return f"{member['namn']} · {member.get('stem') or witness_id}"
+
+    anchor = st.selectbox("Referenspost", list(members), format_func=label,
+                          key=f"identity_anchor_{group_key}")
+    available = [wid for wid in members if wid != anchor]
+    members_key = f"identity_members_{group_key}_{anchor}"
+    if st.button("Välj alla vittnesposter", key=f"identity_all_{group_key}_{anchor}"):
+        st.session_state[members_key] = available
+    selected = st.multiselect("Vittnesposter att jämföra", available, format_func=label, key=members_key)
+    evidence: dict[str, dict] = {}
+    for wid in [anchor, *selected]:
+        with st.expander(label(wid)):
+            ids = [oid for oid in members[wid]["observation_ids"] if oid in rows_by_id
+                   and rows_by_id[oid].get("status") in AKTIVA_STATUS]
+            if not ids:
+                st.caption("Ingen aktiv källobservation för den här posten.")
+                continue
+            oid = st.selectbox("Källobservation", ids, key=f"identity_source_{group_key}_{wid}")
+            row = rows_by_id[oid]
+            _source(row)
+            if wid != anchor and st.checkbox("Källan hänvisar uttryckligen till referensposten",
+                                             key=f"identity_evidence_{group_key}_{anchor}_{oid}"):
+                evidence[wid] = {"stem": row["stem"], "sida": row["sida"], "observation_id": oid}
+    preview_key = "mordnatten_identity_preview"
+    selection = (anchor, tuple(sorted(selected)), evidence)
+    if st.button("Förhandsvisa gruppbeslut", disabled=not selected):
+        st.session_state.pop(preview_key, None)
+        try:
+            preview = service.preview_identity_group(session, anchor_id=anchor,
+                                                     member_ids=selected, evidence=evidence)
+        except ValueError as exc:
+            st.error(f"Kan inte förhandsvisa: {exc}")
+        else:
+            st.session_state[preview_key] = (selection, preview)
+    saved = st.session_state.get(preview_key)
+    if saved and saved[0] == selection:
+        preview = saved[1]
+        st.write(f"{len(preview['add'])} nya · {len(preview['approve'])} att godkänna · "
+                 f"{len(preview['already_approved'])} redan godkända")
+        strong = [wid for wid, proof in preview["evidence"].items()
+                  if proof["regel"] == "namn_och_hänvisning"]
+        if strong:
+            st.caption(f"{len(strong)} av posterna har både exakt namn och uttrycklig källhänvisning.")
+        for wid, reason in preview["blocked"].items():
+            st.warning(f"{label(wid)} · {reason}")
+        if st.button("Godkänn gruppbeslut", disabled=bool(preview["blocked"])
+                     or not (preview["add"] or preview["approve"])):
+            st.session_state.pop(preview_key, None)
+            _decide(session, service.apply_identity_group, anchor_id=anchor, member_ids=selected,
+                    evidence=evidence, expected=preview["token"])
+    if len(selected) == 1 and st.button("Avvisa koppling", key=f"identity_reject_{anchor}_{selected[0]}"):
+        st.session_state.pop(preview_key, None)
+        _decide(session, service.reject_identity_pair, anchor, selected[0])
+
+
+def _render_identities(session, rows: list[dict]) -> None:
+    """Rita en identitetsgrupp i taget från grafens fullständiga länkar."""
+    from ontologi import identity_review
+
+    st.subheader("Identiteter")
+    st.caption("Granska beläggen för ett namn tillsammans. Likadana namn är ett identitetsförslag.")
+    rows_by_id = {row["id"]: row for row in rows}
+    groups = {group["name_key"]: group for group in
+              identity_review.plan_groups(identity_review.load_witnesses(session))
+              if len(group["members"]) > 1}
+    if not groups:
+        st.info("Inga identitetsgrupper att granska.")
+        return
+    name = st.selectbox("Identitetsgrupp", list(groups), index=None,
+                        format_func=lambda key: groups[key]["members"][0]["namn"])
+    if name is not None:
+        _identity_decision(session, groups[name], rows_by_id, identity_review)
+
+
+def _render_queue(session, rows: list[dict], places: list[dict], cfg) -> None:
+    """Visa prioriterade observationer med källor och motparter."""
+    from ontologi.review_queue import CITED_PAGES_KEY, build_queue, resolve_cited_rows
+
+    st.subheader("Granskningskö")
+    events = {h.id: h.namn for h in cfg.handelser}
+    event = st.selectbox("Händelse i kön", list(events), index=None, format_func=events.__getitem__)
+    active = [row for row in rows if row.get("status") in AKTIVA_STATUS]
+    active_by_id = {row["id"]: row for row in active}
+    cited_ids, cited_groups = resolve_cited_rows(active, st.session_state.get(CITED_PAGES_KEY, set()))
+    contradictions = queries.find_contradictions(active)
+    entries = build_queue(active, contradictions, cited_ids=cited_ids)
+    visible = [entry for entry in entries if event is None or
+               (active_by_id[entry["observation_id"]].get("handelse") or {}).get("id") == event]
+    reason = st.selectbox("Anledning", ["motsägelse", "osäkerhet", "oklar attribution", "citerad"],
+                          index=None, key="mordnatten_queue_reason")
+    visible = [entry for entry in visible if reason is None or reason in entry["reasons"]]
+    st.caption(f"{len(visible)} observationer i urvalet")
+    if visible:
+        by_id = {entry["observation_id"]: entry for entry in visible}
+
+        def queue_label(oid: str) -> str:
+            row = active_by_id[oid]
+            return f"{row.get('nr') or row.get('stem')} · sida {row.get('sida')} · " + ", ".join(by_id[oid]["reasons"])
+
+        pages = (len(visible) + 19) // 20
+        if st.session_state.get("mordnatten_queue_page", 1) > pages:
+            st.session_state["mordnatten_queue_page"] = 1
+        page = int(st.number_input("Kösida", min_value=1, max_value=pages, step=1,
+                                   key="mordnatten_queue_page")) if pages > 1 else 1
+        ids = [entry["observation_id"] for entry in visible[(page - 1) * 20:page * 20]]
+        oid = st.selectbox("Observation i kön", ids, format_func=queue_label)
+        for other in by_id[oid]["counterpart_ids"]:
+            with st.expander(f"Motpart · {other}"):
+                for conflict in by_id[oid]["contradictions"]:
+                    if other in (conflict["a"], conflict["b"]):
+                        st.write(f"{conflict['slag']} · {conflict['skal']}")
+                _source(active_by_id[other])
+        _details(session, active_by_id[oid], active_by_id, cfg, places)
+    else:
+        st.info("Inga ogranskade observationer matchar kön.")
+    cited_groups = {key: ids for key, ids in cited_groups.items() if any(
+        active_by_id[oid].get("status") == "ogranskad" and (event is None or
+        (active_by_id[oid].get("handelse") or {}).get("id") == event) for oid in ids)}
+    if cited_groups and reason in (None, "citerad"):
+        with st.expander("Citerade sidor med flera observationer"):
+            st.caption("Svaret pekar ut sidan. Välj en observation för att granska dess uppgift.")
+            candidates = {oid: key for key, ids in cited_groups.items() for oid in ids
+                          if active_by_id[oid].get("status") == "ogranskad" and (event is None or
+                          (active_by_id[oid].get("handelse") or {}).get("id") == event)}
+            selected = st.selectbox("Observation på citerad sida", list(candidates), index=None,
+                                    format_func=lambda oid: f"{candidates[oid][0]} · sida {candidates[oid][1]} · {oid}")
+            if selected is not None and (not visible or selected != oid):
+                _details(session, active_by_id[selected], active_by_id, cfg, places)
+
+
 def _render(session, rows: list[dict], places: list[dict], cfg) -> None:
-    """Rita alla vyer från samma filtrerade mängd aktiva observationer."""
+    """Rita den valda vyn över observationer och granskning."""
+    mode = st.segmented_control("Vy", ["Översikt", "Identiteter", "Granskningskö", "Stickprov"],
+                                default="Översikt", key="mordnatten_mode", label_visibility="collapsed")
+    if mode == "Identiteter":
+        _render_identities(session, rows)
+        return
+    if mode == "Granskningskö":
+        _render_queue(session, rows, places, cfg)
+        return
+    if mode == "Stickprov":
+        from ontologi.review_sample_ui import render_sample
+
+        all_rows = {row["id"]: row for row in rows}
+        render_sample(rows, render_source=_source,
+                      render_observation=lambda row: _details(session, row, all_rows, cfg, places))
+        return
     all_rows = {r["id"]: r for r in rows}
     active = [r for r in rows if r.get("status") in AKTIVA_STATUS]
-    witnesses = _witnesses(rows)
+    from ontologi.identity_review import load_witnesses
+
+    witnesses = load_witnesses(session) or _witnesses(rows)
     groups = witness_groups(witnesses)
     active_ids = {r["id"] for r in active}
     groups = [g for g in groups if active_ids.intersection(g["observation_ids"])]
@@ -330,19 +492,6 @@ def _render(session, rows: list[dict], places: list[dict], cfg) -> None:
     else:
         st.info("Inga observationer matchar filtren.")
 
-    with st.expander("Vittneskopplingar — SAMMA_PERSON"):
-        st.caption("Bara godkända kopplingar grupperar vittnen. Maskade uppgifter kan aldrig kopplas.")
-        seen = set()
-        for witness in witnesses:
-            for link in witness["links"]:
-                pair = tuple(sorted((witness["id"], link["id"])))
-                if pair in seen:
-                    continue
-                seen.add(pair)
-                st.write(f"{witness['namn']} / {link['namn']} · {link['status']}")
-                for status, label in (("godkänd", "Godkänn SAMMA_PERSON"), ("avvisad", "Avvisa SAMMA_PERSON")):
-                    if st.button(label, key=f"same_{witness['id']}_{link['id']}_{status}"):
-                        _decide(session, review.set_link_status, "SAMMA_PERSON", witness["id"], link["id"], status)
     if show_stale:
         st.subheader("Källtexten har ändrats")
         stale = [r for r in rows if r.get("status") == "inaktuell"]

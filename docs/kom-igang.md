@@ -251,6 +251,12 @@ och kartan. Välj en observation, öppna PDF:en på den angivna sidan och gransk
 uppgiften. Filtret **Bara granskade** visar godkända och rättade observationer.
 Motsägelserna visar båda källorna så att du kan jämföra dem.
 
+I **Stickprov** väljer du profil, modell och tidsintervallet för en
+extraktionskörning. Slumpurvalet ger ett brett underlag och riskurvalet pekar
+ut möjliga fel. Spara urvalsfilen och öppna den igen för att återgå till samma
+sidor. Välj alla profiler och en modell om du också vill fånga misslyckade
+försök. Där finns endast modell sparad.
+
 Kör `./extract_mordnatten.sh --dry-run --profile "<profil>"` för att
 förhandsvisa ett nytt urval. Under **Admin → Extraktion och graf** kan du
 säkerhetskopiera och återställa granskningsarbetet.

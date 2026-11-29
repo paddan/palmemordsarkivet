@@ -16,6 +16,7 @@ from typing import Any, TypeGuard
 
 import errors_log
 from graph.review_service import connect_graph
+from ontologi.identity_review import approval_conflicts, lock_witnesses, rejection_conflicts
 from operations.context import ensure_terminal_context
 from operations.exceptions import OperationFailed
 
@@ -23,6 +24,7 @@ _STATUS = ("godkänd", "avvisad", "rättad")
 _OBS_FIELDS = ("tid_fran", "tid_till", "handelse_id", "kartplats_id")
 _SIG_FIELDS = ("typ", "varde_text", "min", "max", "enhet")
 _GROUPS = ("observationer", "signalement", "kan_vara", "samma_person", "kartplatser")
+_IDENTITY_FIELDS = ("beslutsorsak", "belagg_stem", "belagg_sida", "belagg_observation_id")
 
 _EXPORT_OBS = """
 MATCH (o:Observation) WHERE o.status IN $status
@@ -79,10 +81,13 @@ def export_review(session) -> dict:
             query = f"""
             MATCH (a:{source})-[r:{kind}]->(b:{target}) WHERE r.status IN $status
             RETURN a.id AS from_id, b.id AS to_id, r.status AS status,
-                   r.granskad_at AS granskad_at, r.kalla AS kalla
+                   r.granskad_at AS granskad_at, r.kalla AS kalla,
+                   r.beslutsorsak AS beslutsorsak, r.belagg_stem AS belagg_stem,
+                   r.belagg_sida AS belagg_sida, r.belagg_observation_id AS belagg_observation_id
             ORDER BY from_id, to_id
             """
-            data[group] = tx.run(query, status=list(_STATUS)).data()
+            data[group] = [{k: v for k, v in row.items() if v is not None or k not in _IDENTITY_FIELDS}
+                           for row in tx.run(query, status=list(_STATUS)).data()]
         data["kartplatser"] = tx.run(_EXPORT_PLACES).data()
         return data
 
@@ -141,6 +146,14 @@ def _validate(data: dict) -> None:
                         value = row.get(f"{prefix}{key}")
                         if value is not None and not _finite_number(value):
                             raise ValueError("Signalementets intervall måste vara ändliga tal eller null.")
+            if group == "samma_person":
+                for key in ("beslutsorsak", "belagg_stem", "belagg_observation_id"):
+                    value = row.get(key)
+                    if value is not None and (not isinstance(value, str) or not value):
+                        raise ValueError(f"Ogiltig egenskap {key} i samma_person.")
+                page = row.get("belagg_sida")
+                if page is not None and (type(page) is not int or page < 1):
+                    raise ValueError("Ogiltigt sidnummer för identitetsbelägg.")
             # SET += får bara skalära egenskaper, aldrig nästlade kartor/listor.
             fields = (*_OBS_FIELDS, *_SIG_FIELDS, "granskad_at", "kalla", "namn", "lat", "lon")
             for key in (*fields, *(f"original_{k}" for k in fields)):
@@ -169,6 +182,28 @@ def _restore_properties(row: dict, fields: tuple[str, ...]) -> dict:
             "original_sparat": row.get("original_sparat")}
 
 
+def _restore_identity(tx, row: dict) -> bool:
+    a, b = sorted((row["from_id"], row["to_id"]))
+    conflicts = approval_conflicts if row["status"] == "godkänd" else rejection_conflicts
+    if conflicts(tx, a, b):
+        return False
+    params = {"a": a, "b": b}
+    record = tx.run("""MATCH (a:Vittne {id:$a}), (b:Vittne {id:$b})
+        OPTIONAL MATCH (a)-[r:SAMMA_PERSON]-(b) RETURN count(r) AS n""", **params).single()
+    if record is None:
+        return False
+    if record["n"]:
+        clause = "MATCH (a)-[r:SAMMA_PERSON]-(b)"
+    elif row.get("kalla") == "granskning":
+        clause = "MERGE (a)-[r:SAMMA_PERSON]->(b)"
+    else:
+        return False
+    props = {k: row.get(k) for k in ("status", "granskad_at", "kalla", *_IDENTITY_FIELDS)}
+    tx.run("MATCH (a:Vittne {id:$a}), (b:Vittne {id:$b}) " + clause + " SET r += $props",
+           props=props, **params).consume()
+    return True
+
+
 def restore_review(session, data: dict) -> dict[str, int]:
     """Återställ hela kopian i en transaktion; inaktuella observationer skyddas.
 
@@ -179,6 +214,8 @@ def restore_review(session, data: dict) -> dict[str, int]:
 
     def _write(tx):
         counts = dict.fromkeys((*_GROUPS, "saknas"), 0)
+        if data.get("samma_person"):
+            lock_witnesses(tx)
         for row in data.get("kartplatser", []):
             tx.run("""
                 MERGE (k:Kartplats {id: $id})
@@ -227,7 +264,13 @@ def restore_review(session, data: dict) -> dict[str, int]:
             ("kan_vara", "KAN_VARA", "ObserveradPerson", "Nyckelperson"),
             ("samma_person", "SAMMA_PERSON", "Vittne", "Vittne"),
         ):
-            for row in data.get(group, []):
+            group_rows = data.get(group, [])
+            if group == "samma_person":
+                group_rows = sorted(group_rows, key=lambda row: row["status"] != "avvisad")
+            for row in group_rows:
+                if group == "samma_person":
+                    counts["samma_person" if _restore_identity(tx, row) else "saknas"] += 1
+                    continue
                 start = ("MATCH (o:Observation)-[:OBSERVERADE]->(a:ObserveradPerson {id:$from_id}) "
                          "WHERE o.status <> 'inaktuell' WITH DISTINCT a " if group == "kan_vara"
                          else f"MATCH (a:{source} {{id:$from_id}}) ")

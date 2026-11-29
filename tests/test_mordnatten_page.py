@@ -130,12 +130,63 @@ def test_approve_and_stale_rejection_use_different_status_contracts(page):
     assert page.calls[-1] == ("set_status", ("c", "avvisad"), {"tillat_inaktuell": True})
 
 
-def test_manual_link_and_approved_same_person_can_be_reviewed(page):
+def test_manual_link_can_be_reviewed(page):
     at = page.at.run()
     widget(at, "button", "Lägg till KAN_VARA").click().run()
     assert page.calls[-1] == ("add_kan_vara", ("p-a", "gm"), {})
-    at.button(key="same_vb_vd_avvisad").click().run()
-    assert page.calls[-1] == ("set_link_status", ("SAMMA_PERSON", "vb", "vd", "avvisad"), {})
+
+
+def test_identity_preview_uses_selected_members_and_rejects_pair(page, monkeypatch):
+    from ontologi import identity_review
+
+    witnesses = [
+        {"id": "vb", "namn": "Anna", "stem": "b", "links": [], "observation_ids": ["b"]},
+        {"id": "vd", "namn": "Anna", "stem": "d", "links": [], "observation_ids": ["d"]},
+        {"id": "ve", "namn": "Anna", "stem": "e", "links": [], "observation_ids": []},
+    ]
+    calls = []
+
+    def preview(_session, **kwargs):
+        calls.append(("preview", kwargs))
+        return {"token": "kontrollkod", "add": ["vd"], "approve": [],
+                "already_approved": [], "blocked": {}, "evidence": {}}
+
+    monkeypatch.setattr(identity_review, "load_witnesses", lambda *_: witnesses)
+    monkeypatch.setattr(identity_review, "preview_identity_group", preview)
+    monkeypatch.setattr(identity_review, "apply_identity_group",
+                        lambda _session, **kwargs: calls.append(("apply", kwargs)))
+    monkeypatch.setattr(identity_review, "reject_identity_pair",
+                        lambda _session, *pair: calls.append(("reject", pair)))
+    at = page.at.run()
+    at.get("segmented_control")[0].set_value("Identiteter").run()
+    widget(at, "selectbox", "Identitetsgrupp").set_value("anna").run()
+    widget(at, "selectbox", "Referenspost").set_value("vb").run()
+    widget(at, "multiselect", "Vittnesposter att jämföra").set_value(["vd"]).run()
+    assert not calls
+    assert any("Utdrag d" in m.value for m in at.markdown)
+    widget(at, "button", "Förhandsvisa gruppbeslut").click().run()
+    assert calls == [("preview", {"anchor_id": "vb", "member_ids": ["vd"], "evidence": {}})]
+    widget(at, "button", "Godkänn gruppbeslut").click().run()
+    assert calls[-1] == ("apply", {"anchor_id": "vb", "member_ids": ["vd"],
+                                  "evidence": {}, "expected": "kontrollkod"})
+    widget(at, "button", "Avvisa koppling").click().run()
+    assert calls[-1] == ("reject", ("vb", "vd"))
+    assert not at.exception
+
+
+def test_queue_shows_counterpart_and_removes_reviewed_observation(page, monkeypatch):
+    def approve(_session, oid, status):
+        next(row for row in page.rows if row["id"] == oid)["status"] = status
+
+    monkeypatch.setattr(sys.modules["ontologi.review"], "set_status", approve)
+    at = page.at.run()
+    at.get("segmented_control")[0].set_value("Granskningskö").run()
+    widget(at, "selectbox", "Anledning").set_value("motsägelse").run()
+    assert any(m.value == "Utdrag a" for m in at.markdown)
+    assert any(m.value == "Utdrag b" for m in at.markdown)
+    widget(at, "button", "Godkänn").click().run()
+    assert any("Inga ogranskade" in item.value for item in at.info)
+    assert not at.exception
 
 
 def test_unreachable_graph_shows_actionable_error(page, monkeypatch):

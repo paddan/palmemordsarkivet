@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 
 from karta import build_timestamped_geojson
+from ontologi.identity_review import confirmed_identities
 
 AKTIVA_STATUS = {"ogranskad", "godkänd", "rättad"}
 
@@ -75,33 +77,21 @@ def contradiction_cards(contradictions: list[dict], rows_by_id: dict[str, dict])
 
 
 def witness_groups(witnesses: list[dict]) -> list[dict]:
-    """Gruppera namngivna vittnen på lika namn och transitivt godkända länkar.
-
-    Indata kommer från sidans läsfråga mot enbart Vittne-noder: id, namn,
-    observation_ids samt utgående links med id, namn och status.
-    """
-    by_id = {w["id"]: w for w in witnesses if w.get("namn")}
-    parents = {wid: wid for wid in by_id}
-
-    def root(wid):
-        while parents[wid] != wid:
-            wid = parents[wid]
-        return wid
-
-    names: dict[str, str] = {}
-    for wid, witness in by_id.items():
-        name = " ".join(witness["namn"].casefold().split())
-        if name in names:
-            parents[root(wid)] = root(names[name])
-        names[name] = wid
-        for link in witness.get("links", []):
-            if link.get("status") == "godkänd" and link["id"] in by_id:
-                parents[root(wid)] = root(link["id"])
-    groups: dict[str, dict] = {}
-    for wid, witness in by_id.items():
-        group = groups.setdefault(root(wid), {"names": set(), "observation_ids": set()})
-        group["names"].add(" ".join(witness["namn"].split()))
-        group["observation_ids"].update(witness.get("observation_ids", []))
-    return sorted([{"label": " / ".join(sorted(g["names"])),
-                    "observation_ids": sorted(g["observation_ids"])} for g in groups.values()],
-                  key=lambda g: g["label"].casefold())
+    """Bygg väljaren av enskilda poster och bekräftade identiteter."""
+    result = []
+    for group in confirmed_identities(witnesses):
+        names = {" ".join(w["namn"].split()) for w in group}
+        observation_ids = {oid for w in group for oid in w.get("observation_ids", [])}
+        if observation_ids:
+            root = group[0]
+            result.append({"label": " / ".join(sorted(names)), "observation_ids": sorted(observation_ids),
+                           "id": root["id"], "stem": root.get("stem")})
+    counts = Counter(g["label"].casefold() for g in result)
+    for group in result:
+        if counts[group["label"].casefold()] > 1:
+            group["label"] += f" · {group['stem'] or group['id']}"
+    counts = Counter(g["label"].casefold() for g in result)
+    for group in result:
+        if counts[group["label"].casefold()] > 1:
+            group["label"] += f" ({group['id']})"
+    return sorted(result, key=lambda g: g["label"].casefold())

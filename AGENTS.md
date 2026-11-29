@@ -615,12 +615,26 @@ grafentiteter som en länk till Graf-sidan. Länken kodar sparade center-entitet
 i query-parametern `centers`; `src/pages/3_Graf.py` läser den och återskapar
 startgrafen utan ny sökning.
 
+**Granskning i Mordnatten**. `ontologi.identity_review` visar identitetsförslag
+separat från bekräftade grupper. Skriv gruppbeslut först efter förhandsvisning
+och kontroll av aktuella källobservationer och avvisningar i transaktionen.
+Vittnesfiltret använder godkända länkar och respekterar avvisningar även mellan
+indirekt sammanlänkade poster. `ontologi.review_queue` prioriterar ogranskade
+observationer utan att ändra deras status. Citat från Utredning överför exakt
+dokument och sida via session state.
+
 **Mordnatten**: `ontologi.queries` läser observationer ur Neo4j och
 beräknar tidslinje, motsägelser och kategorisk spridning. Granskningsbesluten
 skrivs via `ontologi.review`. Visa källsidan med den gemensamma PDF-öppnaren.
 Maskade vittnen saknar namn och får ingen identitetskant. Visa inaktuella
 observationer i en separat lista. `src/karta.py` bygger tidsanimerad GeoJSON.
 Migration 17 tar bara bort tomma tabeller från den gamla kartmodellen.
+
+**Mordnattens stickprov** (`ontologi/review_sample.py` och `review_sample_ui.py`):
+slumpurvalet är stabilt med samma frö och riskurvalet hämtar sedan andra sidor.
+Urvalsfilen sparar hash för varje sidversion. Räkna grafbeslut enbart för
+observations-id som hör till samma extraktion. Felrader har modell och tid men
+saknar profil och visas när alla profiler är valda.
 
 **Säkerhetskopiering av ontologigranskningen**: exportera aktuella och
 ursprungliga rättade värden, granskade kanter och manuellt skapade platser.
