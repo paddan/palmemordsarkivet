@@ -82,7 +82,7 @@ def test_deepseek_base_url_reads_deepseek_env(monkeypatch):
 
 
 def test_localhost_base_url_stays_keyless_even_with_deepseek_env(monkeypatch):
-    # Lokal server (Ollama) ska fortsatt köra utan nyckel, även om DEEPSEEK_API_KEY råkar vara satt.
+    # Lokal server (LM Studio) ska fortsatt köra utan nyckel, även om DEEPSEEK_API_KEY råkar vara satt.
     monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-key")
     result = _resolve_api_key("openai", base_url="http://localhost:11434/v1", explicit_key="")
     assert result == ""

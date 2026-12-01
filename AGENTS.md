@@ -277,7 +277,9 @@ namn, standardstatus, tjänst, modell, endpoint och miljövariabel som en
 sammanhållen konfiguration. En ny profil får inte läggas till i session state
 innan hela formuläret sparas; namnbyte, payload och standardprofil appliceras
 tillsammans via den rena hjälparen `apply_llm_profile_form`. API-nyckelvärden
-får aldrig sparas. OpenAI-kompatibla modellistor hämtas från respektive
+får aldrig sparas. oMLX är en lokal OpenAI-kompatibel backend med standardadress
+`http://127.0.0.1:8000/v1` och nyckelreferensen `OMLX_API_KEY`.
+OpenAI-kompatibla modellistor hämtas från respektive
 `/v1/models` med fem minuters cache; den lokala katalogen är endast reserv när
 endpointen inte kan nås. Ett uttryckligt profilnamn måste finnas; okända namn
 ska avbryta med `OperationFailed` före LLM-anrop i stället för att falla tillbaka
@@ -481,7 +483,7 @@ ingen gemensam sök-API, så `search_web` dispatchar till `openrouter`
 dokumenterade svarsformat och enhetstestade mot mockad klient, men inte
 live-verifierade (ägaren har bara OpenRouter- och DeepSeek-nycklar). Verifiera dem
 innan de kallas klara. **Sökmodellen är en av operatörens egna LLM-profiler** (`mcp_server.search_profiles`
-listar de som har en sök-API — DeepSeek, Ollama och custom-endpoints faller bort),
+listar de som har en sök-API — DeepSeek och custom-endpoints faller bort),
 och valet ger både leverantör, endpoint, modell och nyckelnamn på en gång: man
 väljer en modell, inte ett API plus en modell. En vald profil löses med
 `config.resolve_runtime_profile`, så profilens `api_key_env` och modell används
@@ -532,7 +534,11 @@ ett dokument som kunskapsgrafen fortfarande pekar på behåller `stem`, `nr` och
 råsvaren sparas i `ontology_extractions` i state.db **direkt efter varje
 LLM-svar** (`run.py`, `asyncio` med högst `--jobs` samtidiga anrop) och är den
 beständiga kopian; grafen är ett pekregister ovanpå dokumentlagrets `Sida` och
-byggs om med `--load-only`. Neo4j nere → råsvaren ligger kvar, varning och exitkod
+byggs om med `--load-only`. Framsteg räknar avslutade sidförsök, inklusive fel.
+ETA för extraktionen bygger på förfluten väggtid och gemensam takt för arbetarna.
+Progressens sidor/min och utdata-token/s använder samma väggtid och räknar
+sparade sidor respektive deras rapporterade utdata-token.
+Neo4j nere → råsvaren ligger kvar, varning och exitkod
 0. Profilen löses före all LLM-kontakt (okänd profil, fel backend eller saknad
 nyckel → `OperationFailed`; utan `--profile` varnar körningen med standardprofilens
 namn); `LlmFatal` (401/402/403, eller 429 efter fyra försök)

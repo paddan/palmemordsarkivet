@@ -990,7 +990,7 @@ def test_sokmodellen_visar_konfigurerade_profiler(sida: AppTest, monkeypatch) ->
                 "base_url": "https://api.deepseek.com/v1",
                 "api_key_env": "DEEPSEEK_API_KEY",
             },
-            "ollama": {"backend_name": "Ollama (lokal)", "base_url": "http://localhost:11434/v1"},
+            "lmstudio": {"backend_name": "OpenAI-kompatibel (custom)", "base_url": "http://localhost:1234/v1"},
         },
         nycklar=("OPENROUTER_API_KEY",),
     )

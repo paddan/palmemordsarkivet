@@ -192,7 +192,7 @@ def test_provider_cost_reads_openrouters_reported_cost():
 
 
 def test_provider_cost_is_none_when_provider_does_not_report_one():
-    # OpenAI, DeepSeek och Ollama har inget kostnadsfält; då gäller profilens priser.
+    # OpenAI, DeepSeek och lokala servrar har inget kostnadsfält; då gäller profilens priser.
     assert llm_usage.provider_cost(_Usage(prompt_tokens=10)) is None
     assert llm_usage.provider_cost(None) is None
     assert llm_usage.provider_cost({}) is None

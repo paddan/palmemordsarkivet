@@ -2,7 +2,7 @@
 
 Används av ``ocr_pages.py --engine llm-vision --profile <namn>``. Profilen löses
 med ``config.resolve_runtime_profile`` och måste vara OpenAI-kompatibel (OpenAI,
-OpenRouter, Ollama, custom); Claude-profiler stöds inte i första versionen.
+OpenRouter, custom); Claude-profiler stöds inte i första versionen.
 
 Sidbilden skickas som PNG (base64) i ett ``image_url``-innehåll. Svarta
 maskeringsfält märks av modellen med ``[MASKAD]`` där de står i texten; egna
@@ -108,8 +108,8 @@ def load_profile(name: str) -> VisionProfile:
         raise ValueError(
             f"LLM-profilen {name!r} använder {resolved['backend_name']} "
             f"(tjänsten {resolved['kind'] or 'okänd'}), som motorn llm-vision inte "
-            "stöder ännu — välj en OpenAI-kompatibel profil (OpenAI, OpenRouter, "
-            "Ollama eller en egen endpoint) med en bildmodell."
+            "stöder ännu — välj en OpenAI-kompatibel profil (OpenAI, OpenRouter "
+            "eller en egen endpoint) med en bildmodell."
         )
     base_url = str(resolved.get("base_url") or "")
     if not base_url:

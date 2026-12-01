@@ -71,7 +71,7 @@ def usage_from_openai(usage: object) -> dict | None:
     """Token ur OpenAI-kompatibel ``usage``, eller None när inget rapporterats.
 
     ``cache_hit`` läses från DeepSeeks ``prompt_cache_hit_tokens`` eller ur
-    ``prompt_tokens_details.cached_tokens`` (OpenAI/Ollama). Båda ligger inom
+    ``prompt_tokens_details.cached_tokens`` (OpenAI-kompatibla servrar). Båda ligger inom
     ``prompt_tokens``.
     """
     if usage is None:
@@ -124,7 +124,7 @@ def provider_cost(usage: object) -> float | None:
     OpenRouter skickar hela anropets kostnad i ``usage.cost``. Den är
     auktoritativ: den innehåller även sådant som inte syns i något tokenfält,
     framför allt webbsökningens avgift (``web_search``-verktyget). Saknar
-    leverantören fältet — OpenAI, DeepSeek och Ollama — gäller i stället
+    leverantören fältet — OpenAI, DeepSeek och lokala servrar — gäller i stället
     profilens priser.
     """
     value = _number(_value(usage, "cost"))

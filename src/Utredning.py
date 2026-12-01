@@ -500,7 +500,7 @@ def _render_mcp_sokmodell(profiles: dict | None, web_search: bool) -> str:
     import mcp_server  # noqa: PLC0415
     # Ett val: bland operatörens egna LLM-profiler. Profilens leverantör
     # bestämmer sök-API:et och profilens modell gör sök-anropet, så man slipper
-    # välja både API och modell. DeepSeek, Ollama och custom-endpoints har
+    # välja både API och modell. DeepSeek och custom-endpoints har
     # ingen sök-API och listas därför inte.
     valbara_profiler = mcp_server.search_profiles(profiles or {}, BACKENDS)
     standard_profil = _llm_config.load_search_default()
@@ -1373,16 +1373,16 @@ async def stream_openai(user_msg: str, placeholder, parts: list[str], cfg) -> No
                     {"role": "user", "content": user_msg},
                 ],
                 stream=True,
-                # Be om tokenräkningen i ett eget slut-chunk (stöds av OpenAI,
-                # DeepSeek och Ollama).
+                # Be om tokenräkningen i ett eget slut-chunk (stöds av
+                # OpenAI-kompatibla servrar).
                 stream_options={"include_usage": True},
             )
         except NotFoundError as exc:
             hint = ""
             if "page not found" in str(exc).lower() or "404" in str(exc):
-                hint = f"\n\n**Tips:** Kontrollera att endpoint-URL:en är rätt (`{base_url}`). Ollamas standard är `http://localhost:11434/v1`."
+                hint = f"\n\n**Tips:** Kontrollera att endpoint-URL:en är rätt (`{base_url}`)."
             elif "not found" in str(exc).lower():
-                hint = f"\n\n**Tips:** Modellen `{model}` finns inte. Kör `ollama pull {model}` eller välj ett annat modellnamn."
+                hint = f"\n\n**Tips:** Modellen `{model}` finns inte. Välj ett annat modellnamn."
             st.error(f"404 från {base_url}: {exc}{hint}")
             return
         async for chunk in stream:

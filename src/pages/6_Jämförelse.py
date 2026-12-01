@@ -119,8 +119,7 @@ async def _stream_openai(user_msg: str, placeholder, parts: list[str], cfg: dict
                     placeholder.markdown("".join(parts))
     except NotFoundError as exc:
         hint = (f"\n\n**Tips:** Kontrollera att endpoint-URL:en (`{base_url}`) och "
-                f"modellnamnet (`{model}`) stämmer. Ollamas standard är "
-                "`http://localhost:11434/v1`.")
+                f"modellnamnet (`{model}`) stämmer.")
         st.error(f"404 från {base_url}: {exc}{hint}")
     except OpenAIError as exc:
         st.error(f"Fel vid anrop till {model}: {exc}")

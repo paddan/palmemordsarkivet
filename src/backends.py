@@ -1,6 +1,6 @@
 """Delad LLM-backend-katalog — en sanning för Utredning-sidan och llm_config_cli.
 
-Innehåller listan över valbara backends (Claude/OpenAI/DeepSeek/OpenRouter/Ollama/custom),
+Innehåller listan över valbara backends (Claude/OpenAI/DeepSeek/OpenRouter/oMLX/custom),
 modell-filtret och hjälpfunktioner för att hämta tillgängliga modeller — och,
 där leverantören anger det (t.ex. OpenRouter), deras pris — från en
 OpenAI-kompatibel /v1/models-endpoint. Konsumeras av:
@@ -75,12 +75,20 @@ BACKENDS: dict[str, dict] = {
         "base_url": "https://openrouter.ai/api/v1",
         "env": "OPENROUTER_API_KEY",
     },
-    "Ollama (lokal)": {
+    "oMLX (lokal)": {
         "kind": "openai",
-        "model": "gemma3:12b",
-        "models": ["gemma3:12b"],
-        "base_url": "http://localhost:11434/v1",
-        "env": None,
+        # Listan är reserv för offline; /v1/models hämtas live när servern går
+        # att nå. Modellerna är de som oMLX-servern annonserar.
+        "model": "gemma-4-31B-it-qat-4bit",
+        "models": [
+            "gemma-4-31B-it-qat-4bit",
+            "gemma-4-31B-it-qat-4bit:gemma4",
+            "gemma-4-31B-it-qat-assistant-mxfp8",
+            "Inkling-2-Mini-oQ4e-mtp",
+            "Qwen3.8-Flash-Next-oQ2.5e-fp16-mtp",
+        ],
+        "base_url": "http://127.0.0.1:8000/v1",
+        "env": "OMLX_API_KEY",
         "configurable": True,
     },
     "OpenAI-kompatibel (custom)": {

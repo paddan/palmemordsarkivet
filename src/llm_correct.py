@@ -67,7 +67,7 @@ def _resolve_api_key(
         if not key:
             raise OperationFailed("Sätt OPENAI_API_KEY.")
         return key
-    # Custom base_url: lokala servrar (Ollama/LM Studio) körs utan nyckel, men
+    # Custom base_url: lokala servrar (LM Studio m.fl.) körs utan nyckel, men
     # kända fjärr-providers kräver sin egen env-nyckel. Matcha på host.
     host = base_url.lower()
     for needle, env in (("deepseek.com", "DEEPSEEK_API_KEY"),
@@ -391,7 +391,7 @@ def main() -> int:
     ap.add_argument('--model', default='',
                     help='modellnamn (default: från llm_config.json)')
     ap.add_argument('--base-url', default='',
-                    help='override API-URL för OpenAI-kompatibla providers (Ollama, DeepSeek, ...)')
+                    help='override API-URL för OpenAI-kompatibla providers (LM Studio, DeepSeek, ...)')
     ap.add_argument('--api-key', default='',
                     help='override API-nyckel (annars läses från env)')
     ap.add_argument('--txt', default='',

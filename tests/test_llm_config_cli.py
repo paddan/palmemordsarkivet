@@ -287,6 +287,86 @@ def test_menu_default_backend_on_empty_input(tmp_path, monkeypatch) -> None:
     assert stored["model"] == "gpt-4o-mini"
 
 
+def test_menu_backend_switch_does_not_reuse_old_endpoint(tmp_path, monkeypatch) -> None:
+    """Regression: ett backendbyte fick tidigare med sig den gamla profilens URL."""
+    _patch_cfg(tmp_path, monkeypatch)
+    config.CONFIG_FILE.write_text(
+        json.dumps(
+            {
+                "profiles": {
+                    "Standard": {
+                        "backend_name": "OpenAI-kompatibel (custom)",
+                        "provider": "openai",
+                        "model": "llama3.1:8b",
+                        "base_url": "http://localhost:9999/v1",
+                        "api_key_env": "PRIVATE_LLM_TOKEN",
+                    }
+                },
+                "default": "Standard",
+            }
+        ),
+        encoding="utf-8",
+    )
+    import backends
+    monkeypatch.setattr(backends, "fetch_models", lambda base_url, api_key: [])
+    names = list(backends.BACKENDS)
+    openai_idx = names.index("OpenAI") + 1
+    read = _reader([str(openai_idx), "1"])
+
+    assert llm_config_cli.run_menu(read=read, out=lambda *_: None) == 0
+
+    stored = _stored_profile(tmp_path)
+    assert stored["backend_name"] == "OpenAI"
+    assert stored["base_url"] == "https://api.openai.com/v1"
+    assert "api_key_env" not in stored
+
+
+def test_menu_keeps_env_and_url_without_asking_for_key(tmp_path, monkeypatch) -> None:
+    """Samma backend: URL och api_key_env bevaras och nyckeln läses ur miljön."""
+    _patch_cfg(tmp_path, monkeypatch)
+    config.CONFIG_FILE.write_text(
+        json.dumps(
+            {
+                "profiles": {
+                    "Standard": {
+                        "backend_name": "OpenAI-kompatibel (custom)",
+                        "provider": "openai",
+                        "model": "llama3.1:8b",
+                        "base_url": "http://localhost:9999/v1",
+                        "api_key_env": "PRIVATE_LLM_TOKEN",
+                    }
+                },
+                "default": "Standard",
+            }
+        ),
+        encoding="utf-8",
+    )
+    import backends
+    sedda: dict[str, str] = {}
+
+    def fake_fetch(base_url, api_key):
+        sedda["base_url"] = base_url
+        sedda["api_key"] = api_key
+        return []
+
+    monkeypatch.setattr(backends, "fetch_models", fake_fetch)
+    monkeypatch.setenv("PRIVATE_LLM_TOKEN", "hemlig")
+    prompts: list[str] = []
+
+    def read(prompt=""):
+        prompts.append(prompt)
+        return ""
+
+    assert llm_config_cli.run_menu(read=read, out=lambda *_: None) == 0
+
+    stored = _stored_profile(tmp_path)
+    assert stored["base_url"] == "http://localhost:9999/v1"
+    assert stored["api_key_env"] == "PRIVATE_LLM_TOKEN"
+    assert stored["model"] == "llama3.1:8b"
+    assert sedda == {"base_url": "http://localhost:9999/v1", "api_key": "hemlig"}
+    assert not any("API-nyckel" in prompt for prompt in prompts)
+
+
 def test_noarg_non_tty_still_prints_config(tmp_path, monkeypatch, capsys) -> None:
     # Pytest-stdin är ingen TTY → no-arg ska skriva ut config, inte starta meny.
     _patch_cfg(tmp_path, monkeypatch)

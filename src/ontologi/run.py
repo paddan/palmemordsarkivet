@@ -32,7 +32,9 @@ from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 import config as _llm_config
@@ -278,10 +280,13 @@ async def _extract(valda: list[PageRef], texter: dict[str, list[str]],
                    deps: Deps, jobs: int, conn, ctx) -> _Resultat:
     res = _Resultat()
     sem = asyncio.Semaphore(max(1, jobs))
-    klara = 0
+    totalt = len(valda)
+    behandlade = 0
+    start = monotonic()
+    ctx.progress(0, totalt, f"Extraktion 0/{totalt} sidor (0 %) · ETA beräknas efter första sidan")
 
     async def en_sida(ref: PageRef) -> None:
-        nonlocal klara
+        nonlocal behandlade
         async with sem:
             if res.fatal or res.avbruten:
                 return
@@ -315,7 +320,6 @@ async def _extract(valda: list[PageRef], texter: dict[str, list[str]],
                 ctx.log(f"{ref.pdf_stem} sida {ref.sida}: {exc} — inga fler anrop.",
                         level="error")
                 errors_log.log_error("extract-mordnatten", item, f"{exc} — inga fler anrop")
-                return
             except _llm.LlmPageError as exc:
                 res.misslyckade += 1
                 ctx.log(f"{ref.pdf_stem} sida {ref.sida}: {exc}", level="warning")
@@ -328,23 +332,35 @@ async def _extract(valda: list[PageRef], texter: dict[str, list[str]],
                     ctx.log(f"{ref.pdf_stem} sida {ref.sida}: avklippt försök {forsok}",
                             level="debug")
                 errors_log.log_error("extract-mordnatten", item, str(exc))
-                return
             except Exception as exc:  # noqa: BLE001 — ett sidfel ska inte fälla körningen
                 res.misslyckade += 1
                 orsak = f"oväntat fel {type(exc).__name__}: {exc}"
                 ctx.log(f"{ref.pdf_stem} sida {ref.sida}: {orsak}", level="error")
                 errors_log.log_error("extract-mordnatten", item, orsak)
-                return
-            res.sparade.append((ref.pdf_stem, ref.sida))
-            res.token_in += usage.get("input_tokens") or 0
-            res.token_ut += usage.get("output_tokens") or 0
-            res.observationer += len(parsed.observationer)
-            res.varningar.extend(parsed.varningar)
-            klara += 1
-            ctx.progress(klara, len(valda), f"{ref.pdf_stem} sida {ref.sida}")
-            if parsed.varningar:
-                ctx.log(f"{ref.pdf_stem} sida {ref.sida}: {len(parsed.observationer)} "
-                        f"observationer, {len(parsed.varningar)} varningar", level="debug")
+            else:
+                res.sparade.append((ref.pdf_stem, ref.sida))
+                res.token_in += usage.get("input_tokens") or 0
+                res.token_ut += usage.get("output_tokens") or 0
+                res.observationer += len(parsed.observationer)
+                res.varningar.extend(parsed.varningar)
+                if parsed.varningar:
+                    ctx.log(f"{ref.pdf_stem} sida {ref.sida}: {len(parsed.observationer)} "
+                            f"observationer, {len(parsed.varningar)} varningar", level="debug")
+            behandlade += 1
+            # Takt i väggtid inkluderar väntetid, återförsök och parallella arbetare.
+            sekunder = monotonic() - start
+            kvar = round(sekunder * (totalt - behandlade) / behandlade)
+            takt = ""
+            if sekunder > 0:
+                takt = f"{60 * len(res.sparade) / sekunder:.1f} sidor/min · "
+                if res.token_ut:
+                    takt += f"{res.token_ut / sekunder:.1f} utdata-token/s · "
+            tid = "avbryter" if res.fatal or res.avbruten else f"ETA {timedelta(seconds=kvar)}"
+            procent = behandlade * 100 // totalt
+            ctx.progress(behandlade, totalt,
+                         f"Extraktion {behandlade}/{totalt} sidor ({procent} %) · {tid} · "
+                         f"{takt}{behandlade - len(res.sparade)} misslyckade · "
+                         f"{ref.pdf_stem} sida {ref.sida}")
 
     await asyncio.gather(*(en_sida(ref) for ref in valda))
     return res

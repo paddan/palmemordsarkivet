@@ -364,7 +364,7 @@ with st.container(border=True):
     if vision and not vision_names:
         log.debug("llm-vision vald men ingen OpenAI-kompatibel LLM-profil finns")
         st.caption("Motorn llm-vision kräver en OpenAI-kompatibel LLM-profil med "
-                   "bildmodell (OpenAI, OpenRouter, Ollama eller egen endpoint) — "
+                   "bildmodell (OpenAI, OpenRouter eller egen endpoint) — "
                    "skapa en under Admin → Inställningar.")
     elif vision:
         st.caption("Sidbilden skickas till profilens endpoint — en extern tjänst, med "

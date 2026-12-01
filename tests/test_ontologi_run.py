@@ -30,12 +30,13 @@ _SIDOR = [
 class RecordingSink(ProgressSink):
     def __init__(self) -> None:
         self.rader: list[tuple[str, str]] = []
+        self.framsteg = []
 
     def write_log(self, message: str, level: str = "info") -> None:
         self.rader.append((level, message))
 
     def write_progress(self, update) -> None:
-        pass
+        self.framsteg.append(update)
 
     def write_traceback(self, exc: BaseException) -> None:
         pass
@@ -143,6 +144,42 @@ def _rader() -> list[dict]:
     with closing(db.connect()) as conn:
         db.init_schema(conn)
         return db.list_ontology_extractions(conn)
+
+
+def test_progress_counts_failed_pages_and_estimates_remaining_time(miljo, monkeypatch) -> None:
+    from operations.context import TerminalSink
+
+    sink = RecordingSink()
+    now = 0
+
+    async def llm(prompt, system, cfg):
+        nonlocal now
+        now += 10
+        if now == 10:
+            raise orun._llm.LlmPageError("testsida misslyckades")
+        raw, usage = await miljo["spy"](prompt, system, cfg)
+        return raw, {**usage, "output_tokens": 120}
+
+    monkeypatch.setattr(orun, "monotonic", lambda: now, raising=False)
+    miljo["deps"] = dataclasses.replace(miljo["deps"], llm=llm)
+    _kor(miljo, sink, jobs=1)
+
+    messages = [update for update in sink.framsteg if update.message]
+    assert [(update.completed, update.total) for update in messages] == [(0, 3), (1, 3), (2, 3), (3, 3)]
+    assert "ETA beräknas" in messages[0].message
+    assert "1/3 sidor" in messages[1].message and "ETA 0:00:20" in messages[1].message
+    assert "1 misslyckade" in messages[1].message
+    assert "0.0 sidor/min" in messages[1].message
+    assert "utdata-token/s" not in messages[1].message
+    assert "3.0 sidor/min · 6.0 utdata-token/s" in messages[2].message
+    assert "4.0 sidor/min · 8.0 utdata-token/s" in messages[-1].message
+    assert "ETA 0:00:00" in messages[-1].message
+
+    from io import StringIO
+
+    stderr = StringIO()
+    TerminalSink(err=stderr).write_progress(messages[1])
+    assert "1/3 sidor" in stderr.getvalue() and "ETA 0:00:20" in stderr.getvalue()
 
 
 def test_missing_api_key_fails_before_any_call(miljo, monkeypatch) -> None:

@@ -183,8 +183,8 @@ def test_load_profile_marks_external_and_rejects_claude(monkeypatch) -> None:
     profiles = {
         "Router": {"backend_name": "OpenRouter", "provider": "openai",
                    "model": "google/gemini-2.5-flash", "api_key_env": "OPENROUTER_API_KEY"},
-        "Lokal": {"backend_name": "Ollama (lokal)", "provider": "openai",
-                  "model": "qwen2.5vl", "base_url": "http://localhost:11434/v1"},
+        "Lokal": {"backend_name": "OpenAI-kompatibel (custom)", "provider": "openai",
+                  "model": "llama3.1:8b", "base_url": "http://localhost:1234/v1"},
         "Claude": {"backend_name": "Claude", "provider": "claude", "model": "claude-opus-4-8"},
     }
 
@@ -299,7 +299,7 @@ def test_vision_profile_names_lists_openai_compatible_profiles_default_first(
         "profiles": {
             "Claude": {"backend_name": "Claude"},
             "Router": {"backend_name": "OpenRouter", "model": "openai/gpt-4o"},
-            "Lokal": {"backend_name": "Ollama (lokal)"},
+            "Lokal": {"backend_name": "OpenAI-kompatibel (custom)"},
             "Borttagen": {"backend_name": "Finns inte"},
         },
         "default": "Lokal",

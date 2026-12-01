@@ -1558,7 +1558,7 @@ def test_llm_settings_satter_forstahandsval_for_webbsok(tmp_path, monkeypatch) -
 
 
 def test_llm_settings_sokrutan_ar_grad_for_osokbar_tjanst(tmp_path, monkeypatch) -> None:
-    """En tjänst utan sök-API (DeepSeek, Ollama, custom) kan inte vara
+    """En tjänst utan sök-API (DeepSeek, custom) kan inte vara
     förstahandsval — rutan ska vara grå och hjälpen säga varför."""
     app = _llm_settings_app(tmp_path, monkeypatch)
     next(item for item in app.selectbox if item.label == "Tjänst").set_value("DeepSeek")

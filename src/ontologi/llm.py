@@ -108,7 +108,7 @@ async def _openai_call(prompt: str, system: str, cfg: dict,
         "max_tokens": MAX_TOKENS,
     }
     # JSON-läget stöds säkert bara av OpenAI själv; övriga OpenAI-kompatibla
-    # endpoints (Ollama, egna) kan vägra parametern.
+    # endpoints (lokala, egna) kan vägra parametern.
     if str(cfg.get("backend_name") or "").lower() == "openai":
         kwargs["response_format"] = {"type": "json_object"}
     client = client_factory(cfg)

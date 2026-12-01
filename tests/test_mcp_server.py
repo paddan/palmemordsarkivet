@@ -976,7 +976,7 @@ def test_search_profiles_speglar_konfigurationen(monkeypatch) -> None:
             "base_url": "https://openrouter.ai/api/v1",
             "api_key_env": "OPENROUTER_API_KEY",
         },
-        "ollama": {"backend_name": "Ollama (lokal)", "base_url": "http://localhost:11434/v1"},
+        "lmstudio": {"backend_name": "OpenAI-kompatibel (custom)", "base_url": "http://localhost:1234/v1"},
         "Openai profil": {
             "backend_name": "OpenAI",
             "base_url": "https://api.openai.com/v1",

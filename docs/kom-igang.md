@@ -293,7 +293,7 @@ standardvariabel, till exempel `DEEPSEEK_API_KEY` för DeepSeek eller
 
 Kör `./llm_config.sh` utan argument i terminalen för en **interaktiv meny** där
 du väljer backend och modell ur samma lista som Admin (Claude / OpenAI /
-DeepSeek / OpenRouter / Ollama / OpenAI-kompatibel). Vill du hellre sätta värdena direkt går
+DeepSeek / OpenRouter / oMLX / OpenAI-kompatibel). Vill du hellre sätta värdena direkt går
 det med flaggor:
 
 ```bash

@@ -100,15 +100,16 @@ def _run_menu(read, out) -> int:
     backend = backends.BACKENDS[backend_name]
 
     base_url = backend.get("base_url", "")
-    api_key = ""
+    same_backend = backend_name == cfg.get("backend_name")
+    api_key_env = (cfg.get("api_key_env") if same_backend else "") or backend.get("env")
+    api_key = os.environ.get(api_key_env, "") if api_key_env else ""
     if backend.get("configurable"):
-        default_url = cfg.get("base_url") or backend.get("base_url", "")
+        default_url = (cfg.get("base_url") if same_backend else "") or base_url
         entered = read(f"Endpoint-URL [{default_url}]: ").strip()
         base_url = entered or default_url
-        api_key = read("API-nyckel (valfritt, Enter för ingen): ").strip()
+        if not api_key_env:
+            api_key = read("API-nyckel (valfritt, Enter för ingen): ").strip()
         backend = {**backend, "base_url": base_url}
-    elif backend.get("env"):
-        api_key = os.environ.get(backend["env"], "")
 
     models = backends.available_models(backend, api_key)
     if backend_name == cfg.get("backend_name") and cfg.get("model") in models:
@@ -131,6 +132,8 @@ def _run_menu(read, out) -> int:
         # Menyn skriver om hela profilen; priserna hör till tjänsten och får
         # inte tappas när samma tjänst behålls.
         new_cfg.update({key: cfg[key] for key in PROFILE_PRICE_KEYS if key in cfg})
+        if cfg.get("api_key_env"):
+            new_cfg["api_key_env"] = cfg["api_key_env"]
     config.save(new_cfg)
     out("")
     out("Sparad konfiguration:")

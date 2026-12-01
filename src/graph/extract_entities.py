@@ -338,7 +338,7 @@ def main() -> int:
     ap.add_argument("--model", default="",
                     help="modellnamn (default: från llm_config.json)")
     ap.add_argument("--base-url", default="",
-                    help="override API-URL för OpenAI-kompatibla providers (Ollama, DeepSeek, ...)")
+                    help="override API-URL för OpenAI-kompatibla providers (LM Studio, DeepSeek, ...)")
     ap.add_argument("--api-key", default="",
                     help="override API-nyckel (annars läses från env)")
     ap.add_argument("--dry-run", action="store_true",

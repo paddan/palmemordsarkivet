@@ -1151,7 +1151,7 @@ def _render_llm_webbsok_standard(
 
     Förstahandsvalet: samma form som "Använd som standardkonfiguration" — en
     kryssruta per profil, applicerad när formuläret sparas. Bara profiler vars
-    leverantör har en sök-API kan väljas; DeepSeek, Ollama och custom-endpoints har ingen.
+    leverantör har en sök-API kan väljas; DeepSeek och custom-endpoints har ingen.
     Returnerar kryssrutans värde och den sparade standarden.
     """
     import streamlit as st

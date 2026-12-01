@@ -571,7 +571,7 @@ ny motor. Raderade dubbletter och dokument vars PDF saknas väljs aldrig.
 **Motorn `llm-vision`** låter en LLM-profil läsa sidbilden och skriva av den som Markdown
 (ren text härleds ur Markdownen). Profilen måste vara OpenAI-kompatibel (Claude stöds inte
 ännu) och provas med en provbild före körningen. Bilden skickas till profilens endpoint:
-en **lokal** modell (Ollama på localhost) lämnar inte datorn, en **extern** tjänst får
+en **lokal** modell (t.ex. LM Studio på localhost) lämnar inte datorn, en **extern** tjänst får
 sidbilderna och kostar per sida. Kostnadsbromsar: `--dry-run` visar omfattningen och
 `--max-pages` begränsar antalet sidor (de sämsta först). Svarta maskeringar märks av
 modellen med `[MASKAD]` där de står i texten; modellens egna varianter (`[svärtat]`,
@@ -929,8 +929,8 @@ profil som ska användas för frågan.
   `anthropic/claude-sonnet-4.5`). Varianter som går mot OpenRouters batch-API
   (`:batch`) filtreras bort eftersom de inte svarar på chat completions.
 - **OpenAI-kompatibel (custom)** — pekar på vilken `/v1`-endpoint som helst
-  (Ollama, LM Studio, llama.cpp, vLLM, fjärr-OpenAI-providers...). URL,
-  modellnamn och namnet på API-nyckelns miljövariabel konfigureras i Admin.
+  (LM Studio, llama.cpp, vLLM, fjärr-OpenAI-providers...). URL, modellnamn och
+  namnet på API-nyckelns miljövariabel konfigureras i Admin.
 
 Lägg till `openai` om du vill använda andra backends än Claude:
 
@@ -938,13 +938,13 @@ Lägg till `openai` om du vill använda andra backends än Claude:
 .venv/bin/pip install openai
 ```
 
-För lokal Ollama:
-
-```bash
-brew install ollama
-ollama serve &
-ollama pull llama3.1:8b
-```
+För oMLX på Mac, välj **oMLX (lokal)** i Admin → Inställningar → LLM-konfiguration.
+Standardadressen är `http://127.0.0.1:8000/v1`. Sätt `OMLX_API_KEY` i miljön
+för Admin eller CLI om servern kräver autentisering. När servern går att nå
+hämtas modellistan live från dess `/v1/models`; reservlistan för offline
+innehåller `gemma-4-31B-it-qat-4bit`, `gemma-4-31B-it-qat-4bit:gemma4`,
+`gemma-4-31B-it-qat-assistant-mxfp8`, `Inkling-2-Mini-oQ4e-mtp` och
+`Qwen3.8-Flash-Next-oQ2.5e-fp16-mtp`. Det går även att skriva in modell-ID:t manuellt.
 
 Citat i svaret renderas som små inline-knappar — klick skickas via en gömd
 iframe så huvudsidan inte laddas om. Openern validerar PDF-token och sidnummer,
@@ -1045,7 +1045,7 @@ sökningar i samma fråga.
 | Verktygsomgångar (max) | 3–30 | 15 | Antal omgångar modellen får använda verktyg i. En omgång kan innehålla **flera** anrop (15 omgångar blev 29 anrop i en mätning), så taket räknar turer. Nås taket tvingas ett svar fram på det hämtade underlaget. |
 | Högst antal webbsökningar per fråga | 1–20 | 3 | Tak för antalet **betalda** sökningar (~$0,007 per styck). Grå när webbsök är avstängt. |
 | Tillåt webbsök | på/av | av | Ger modellen `web_search`, som söker utanför arkivet. Se [Webbsökning i utredningsläget](#webbsökning-i-utredningsläget). |
-| Sökmodell | dina LLM-profiler | förstahandsvalet | Vilken av dina **konfigurerade LLM-profiler** som gör sökningen. Profilens leverantör avgör sök-API:et och profilens modell gör anropet, så man slipper välja både API och modell — och byter man här gäller det bara frågorna man ställer, inte vilken modell som svarar. Listan byggs ur `generated/llm_config.json`: DeepSeek, Ollama och custom-endpoints har ingen sök-API och listas inte. Profilen som är **förstahandsval** (kryssrutan **Använd som standard för webbsök** i LLM-konfigurationen, `web_search_default` i `generated/llm_config.json`) ligger först i listan och är förvald. Finns inget förstahandsval används standardkonfigurationen om den kan söka, annars första sökbara profilen — det finns ingen "auto"-post, valet är alltid ett namn man känner igen. Grå när webbsök är avstängt. |
+| Sökmodell | dina LLM-profiler | förstahandsvalet | Vilken av dina **konfigurerade LLM-profiler** som gör sökningen. Profilens leverantör avgör sök-API:et och profilens modell gör anropet, så man slipper välja både API och modell — och byter man här gäller det bara frågorna man ställer, inte vilken modell som svarar. Listan byggs ur `generated/llm_config.json`: DeepSeek och custom-endpoints har ingen sök-API och listas inte. Profilen som är **förstahandsval** (kryssrutan **Använd som standard för webbsök** i LLM-konfigurationen, `web_search_default` i `generated/llm_config.json`) ligger först i listan och är förvald. Finns inget förstahandsval används standardkonfigurationen om den kan söka, annars första sökbara profilen — det finns ingen "auto"-post, valet är alltid ett namn man känner igen. Grå när webbsök är avstängt. |
 
 **Operatörens val går före modellens argument** för reranker, `top_k` och
 `top_n`: reranker-valet är en driftfråga (kostnad, nätverk, API-nyckel), inte en
@@ -1709,6 +1709,13 @@ skrivs i `errors.log`). Ett avklippt svar (slutorsak annan än `stop`/`end_turn`
 `length`), ett svar som inte går att tolka (`ogiltigt svar`) och ett oväntat fel på en
 sida sparas inte: sidan räknas som misslyckad, skrivs i `errors.log` och tas om nästa
 körning medan övriga sidor fortsätter. Ett giltigt svar utan observationer sparas.
+Under extraktionen visar `./extract_mordnatten.sh` behandlade sidor, procent,
+antal misslyckade och ETA efter varje avslutad sida. Raden visar även sparade
+sidor/min och, när det finns rapporterade utdata-token från sparade sidor,
+utdata-token/s. Båda måtten använder väggtiden sedan extraktionen startade och
+summerar arbetet från alla parallella anrop. ETA blir tillgänglig efter
+första sidförsöket och utgår från den uppmätta takten för alla arbetare. Grafens
+inläsning sker efter extraktionen och ligger utanför uppskattningen.
 Utdata är begränsat till 8 000 token (`ontologi.llm.MAX_TOKENS`); ett riktigt svar
 ligger kring 2 400, så ett svar som når taket är nästan alltid en upprepning där
 modellen fastnat på OCR-skräp. Avklippta försök räknas i `ontology_failures`, och en
@@ -1803,10 +1810,10 @@ OpenAI-kompatibel endpoint anger profilen endast miljövariabelns namn i
 
 | Fält | Möjliga värden |
 |---|---|
-| `provider` | `claude` eller `openai`; DeepSeek, OpenRouter, Ollama och egna endpoints använder det OpenAI-kompatibla protokollet |
+| `provider` | `claude` eller `openai`; DeepSeek, OpenRouter och egna endpoints använder det OpenAI-kompatibla protokollet |
 | `model` | t.ex. `claude-opus-4-8`, `gpt-4o`, `deepseek-v4-flash`, `openai/gpt-4o` (OpenRouter) |
 | `default` / `web_search_default` | Standardprofilen för sidor och operationer, respektive profilen som är förstahandsval för webbsök i utredningsläget. Den första sätts med kryssrutan **Använd som standardkonfiguration**, den andra med **Använd som standard för webbsök** (grå för tjänster utan sök-API). Ett namnbyte följer med, och `web_search_default` som pekar på en borttagen profil faller tillbaka på standardkonfigurationen. |
-| `base_url` | Tomt för molntjänster; URL för lokal endpoint (`http://localhost:11434/v1` för Ollama) |
+| `base_url` | Tomt för molntjänster; URL för lokal endpoint (`http://localhost:1234/v1` för LM Studio) |
 | `backend_name` | Visningsnamn i gränssnittet (valfritt) |
 | `api_key_env` | Namnet på miljövariabeln som innehåller API-nyckeln; aldrig nyckelvärdet |
 | `input_price_usd` / `output_price_usd` / `cache_hit_price_usd` | Priser i USD per 1M token för kostnadsräkningen. `cache_hit_price_usd` gäller cachade indata-token (DeepSeek cachar automatiskt); tomt = samma pris som `input_price_usd`. Utelämnade fält betyder "kostnad okänd". Hämtas automatiskt (se nedan) för leverantörer vars `/v1/models` anger pris — annars valfri manuell inmatning |
@@ -1837,9 +1844,9 @@ siffror.
 
 Kostnaden hämtas i första hand från leverantören: Claude Agent SDK rapporterar
 `total_cost_usd`, och OpenRouter rapporterar hela anropets kostnad i
-`usage.cost` — den siffran går före profilens priser och innehåller även
-sökavgiften för `web_search`, som inte syns i något tokenfält. OpenAI, DeepSeek
-och Ollama rapporterar bara token, och då räknas kostnaden ur profilens priser. Saknas priserna visas `kostnad okänd` i
+och `usage.cost` — den siffran går före profilens priser och innehåller även
+sökavgiften för `web_search`, som inte syns i något tokenfält. OpenAI och DeepSeek
+rapporterar bara token, och då räknas kostnaden ur profilens priser. Saknas priserna visas `kostnad okänd` i
 stället för en gissning, och summan märks som ofullständig när något anrop
 saknade pris. Priserna slås upp när anropet görs — ändrar du dem i efterhand
 ändras inte redan bokförd kostnad.
@@ -1867,10 +1874,10 @@ Snabbaste sättet att se eller byta vald LLM utan att starta Streamlit.
 
 Kör utan argument i en terminal startas en **interaktiv meny** där backend och
 modell väljs ur samma backend-katalog som Admin (Claude / OpenAI / DeepSeek /
-OpenRouter / Ollama / OpenAI-kompatibel). För OpenAI-kompatibla providers hämtas modell-listan
+OpenRouter / oMLX / OpenAI-kompatibel). För OpenAI-kompatibla providers hämtas modell-listan
 live från `/v1/models` (faller tillbaka på en inbyggd lista om endpoint eller
-nyckel saknas), och konfigurerbara backends frågar efter endpoint-URL och en
-valfri API-nyckel. Admin använder samma katalog och uppdaterar sin lista högst
+nyckel saknas), och konfigurerbara backends frågar efter endpoint-URL — samt
+API-nyckel när ingen miljövariabel är kopplad. Admin använder samma katalog och uppdaterar sin lista högst
 var femte minut, utan att lägga API-nyckelvärdet i cache-nyckeln. Körs skriptet
 utan terminal (pipe/skript) skrivs i stället den aktuella konfigurationen ut.
 
@@ -2070,7 +2077,7 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
 | `generated/llm_config.json` | Sparad LLM-konfiguration (backend, modell, URL) — se ovan |
 | `generated/prompts.json` | Sparade prompt-overrides (nycklarna `rag` och `mcp`) — se *Redigerbara promptar* ovan |
 | `src/config.py` | Läser/skriver `generated/llm_config.json` (delas av Utredning-sidan och llm_correct) |
-| `src/backends.py` | Delad backend-katalog (Claude/OpenAI/DeepSeek/OpenRouter/Ollama/custom) + `fetch_models`/`available_models`/`fetch_model_pricing` — delas av Utredning-sidan och `scripts/llm_config.py` |
+| `src/backends.py` | Delad backend-katalog (Claude/OpenAI/DeepSeek/OpenRouter/oMLX/custom) + `fetch_models`/`available_models`/`fetch_model_pricing` — delas av Utredning-sidan och `scripts/llm_config.py` |
 | `scripts/llm_config.py` → `src/llm_config_cli.py` | Visa/ändra `generated/llm_config.json` utan webgränssnittet (interaktiv meny i terminal) |
 | `src/citations.py` | Slår upp `[Nr X, sida Y]` (även `[Nr X, sida Y, Z]` och sida-lösa `[Nr X]`) och WPU-prefix som `[Pol-..., sida Y]` mot PDF:er och renderar citatlänkar; hanterar även WPU-stammar där dokument-ID och titel sitter ihop utan avskiljare, avkortade id (`…`) som löses bara när prefixet är entydigt, och tillbakasyftningar som `[samma dokument, sida Y]`/`[samma sida]` |
 | `src/web_log.py` | Streamlit-sidornas logg: `get_logger(namn)` skriver till `generated/web.log` i jobbloggarnas radformat (`<tid> [nivå] namn: meddelande`); debugrader bara när Debugloggning är på (`admin_settings.json` eller `PALME_DEBUG_LOG`), visas som källan **Webbsidorna** i Admin → Logg |

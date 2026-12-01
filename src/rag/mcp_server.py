@@ -166,7 +166,7 @@ def search_profiles(profiles: object, catalog: object = None) -> list[dict[str, 
     """Operatörens konfigurerade LLM-profiler som kan söka — i profilordning.
 
     Listan i gränssnittet ska vara operatörens egna modeller, inte en fast lista
-    över API:er, och bara de som har en sök-API (DeepSeek, Ollama och
+    över API:er, och bara de som har en sök-API (DeepSeek och
     custom-endpoints faller bort). Profilens endpoint, nyckel och modell används
     rakt av när den väljs.
     """

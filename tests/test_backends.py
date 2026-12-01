@@ -36,6 +36,19 @@ def test_deepseek_static_fallback_uses_current_provider_model_ids() -> None:
     ]
 
 
+def test_omlx_static_fallback_lists_the_served_models() -> None:
+    """Regression: reservlistan ska spegla modellerna som oMLX-servern annonserar."""
+    omlx = backends.BACKENDS["oMLX (lokal)"]
+    assert omlx["model"] in omlx["models"]
+    assert omlx["models"] == [
+        "gemma-4-31B-it-qat-4bit",
+        "gemma-4-31B-it-qat-4bit:gemma4",
+        "gemma-4-31B-it-qat-assistant-mxfp8",
+        "Inkling-2-Mini-oQ4e-mtp",
+        "Qwen3.8-Flash-Next-oQ2.5e-fp16-mtp",
+    ]
+
+
 def test_available_models_uses_fetched_and_filters_skip(monkeypatch) -> None:
     fetched = ["gpt-4o", "text-embedding-3-small", "whisper-1", "gpt-4o-mini"]
     monkeypatch.setattr(backends, "fetch_models", lambda base_url, api_key: fetched)

@@ -118,7 +118,7 @@ def missing_llm_key_hint(env: Mapping[str, str] | None = None) -> str | None:
         "OBS: ingen LLM-nyckel i miljön — Utredning svarar inte utan en. Sätt t.ex.\n"
         "  export CLAUDE_CODE_OAUTH_TOKEN=...   # skapas med `claude setup-token`\n"
         "eller ANTHROPIC_API_KEY, OPENAI_API_KEY, DEEPSEEK_API_KEY eller OPENROUTER_API_KEY\n"
-        "(lokal Ollama behöver ingen nyckel). Se docs/kom-igang.md, steg 2."
+        "(lokala servrar behöver ingen nyckel). Se docs/kom-igang.md, steg 2."
     )
 
 

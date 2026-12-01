@@ -104,7 +104,7 @@ regressionstest (naturlig del av samma ändring, inte en separat Fas 2-post).
 ### 7. [Allvarlig] Obegränsad chatthistorik för OpenAI-kompatibla backends
 - **Fil:** `src/Utredning.py:916`, `:1245-1390`
 - **Problem:** `openai_chat_messages` växer okontrollerat för DeepSeek/OpenAI/
-  Ollama-profiler (Claude-vägen slipper detta via `resume=session_id`).
+  lokala profiler (Claude-vägen slipper detta via `resume=session_id`).
 - **Konsekvens:** Kostnad och tokenanvändning växer linjärt per tur tills
   modellens kontextgräns nås; konversationen blir successivt obrukbar utan
   förvarning.
