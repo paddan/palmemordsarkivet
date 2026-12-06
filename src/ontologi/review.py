@@ -14,10 +14,14 @@ from typing import Literal
 
 from ontologi.config import NUMERISKA, SIGNALEMENT_TYPER
 from ontologi.load_graph import slug
+from ontologi.tider import NARHETER, RIKTNINGAR
 from web_log import get_logger
 
 GRANSKNINGSSTATUS = ("godkänd", "avvisad", "rättad")
 _TID = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+TIDSTYPER = ("klockslag", "relativ", "saknas")
+_TID_FALT = ("tid_typ", "tid_fran", "tid_till",
+             "relation_riktning", "relation_narhet", "relation_ankare")
 _LOG = get_logger("mordnatten")
 
 
@@ -54,7 +58,7 @@ def _observation(tx, oid: str, *, tillat_inaktuell: bool = False) -> dict:
 
 def _original(tx, oid: str, row: dict) -> None:
     if not row["o"].get("original_sparat"):
-        values = {f"original_{key}": row["o"].get(key) for key in ("tid_fran", "tid_till")}
+        values = {f"original_{key}": row["o"].get(key) for key in _TID_FALT}
         values.update({f"original_{key}": row[key] for key in ("handelse_id", "kartplats_id")})
         values["original_sparat"] = True
         tx.run("MATCH (o:Observation {id:$id}) SET o += $values", id=oid, values=values).consume()
@@ -100,30 +104,68 @@ def _koppla(tx, oid: str, kind: str, label: str, id: str | None) -> None:
                f"MERGE (o)-[:{kind}]->(n)", oid=oid, id=id).consume()
 
 
-def correct_observation(session, observation_id: str, *, tid_fran: str | None,
-                        tid_till: str | None, handelse_id: str | None,
-                        kartplats_id: str | None) -> None:
-    """Rätta tid/händelse/plats och bevara första originalet, även null."""
-    _tid(tid_fran)
-    _tid(tid_till)
-    if tid_fran is not None and tid_till is not None and tid_fran > tid_till:
-        raise ValueError("tid_fran får inte vara senare än tid_till")
+def _relation(relation: dict | None) -> tuple[str, str, str | None]:
+    """Validera en relativ tidsuppgift; ankaret får saknas men inte vara tomt."""
+    if not isinstance(relation, dict):
+        raise ValueError("En relativ tid kräver riktning och närhet")
+    riktning, narhet, ankare = (relation.get(k) for k in ("riktning", "narhet", "ankare"))
+    if riktning not in RIKTNINGAR:
+        raise ValueError(f"Riktning måste vara en av {', '.join(RIKTNINGAR)}")
+    if narhet not in NARHETER:
+        raise ValueError(f"Närhet måste vara en av {', '.join(NARHETER)}")
+    if ankare is not None and (not isinstance(ankare, str) or not ankare):
+        raise ValueError("Ankaret måste vara ett händelse-id eller null")
+    return str(riktning), str(narhet), ankare
+
+
+def correct_observation(session, observation_id: str, *, tid_typ: str, tid_fran: str | None,
+                        tid_till: str | None, relation: dict | None,
+                        handelse_id: str | None, kartplats_id: str | None) -> None:
+    """Rätta tidstyp, tid, händelse och plats och bevara första originalet, även null.
+
+    ``klockslag`` kräver HH:MM-tider (``tid_fran`` <= ``tid_till``), ``relativ``
+    kräver ``relation`` med riktning, närhet och ett ankare som finns som händelse
+    (eller ``None``), ``saknas`` nollar all tid. Fält som inte hör till typen
+    nollas, så läsvägen aldrig ser en blandning.
+    """
+    if tid_typ not in TIDSTYPER:
+        raise ValueError(f"Tidstyp måste vara en av {', '.join(TIDSTYPER)}")
+    riktning = narhet = ankare = None
+    if tid_typ == "klockslag":
+        _tid(tid_fran)
+        _tid(tid_till)
+        if tid_fran is None:
+            raise ValueError("Ett klockslag kräver tid_fran")
+        if tid_till is not None and tid_fran > tid_till:
+            raise ValueError("tid_fran får inte vara senare än tid_till")
+    else:
+        tid_fran = tid_till = None
+        if tid_typ == "relativ":
+            riktning, narhet, ankare = _relation(relation)
 
     def skriv(tx):
         row = _observation(tx, observation_id)
-        for label, id in (("Händelse", handelse_id), ("Kartplats", kartplats_id)):
+        for label, id in (("Händelse", handelse_id), ("Kartplats", kartplats_id),
+                          ("Händelse", ankare)):
             if id is not None:
                 _finns(tx, label, id)
         _original(tx, observation_id, row)
-        tx.run("MATCH (o:Observation {id:$id}) SET o.tid_fran=$fran, o.tid_till=$till",
-               id=observation_id, fran=tid_fran, till=tid_till).consume()
+        tx.run("""MATCH (o:Observation {id:$id})
+                  SET o.tid_typ=$typ, o.tid_fran=$fran, o.tid_till=$till,
+                      o.relation_riktning=$riktning, o.relation_narhet=$narhet,
+                      o.relation_ankare=$ankare""",
+               id=observation_id, typ=tid_typ, fran=tid_fran, till=tid_till,
+               riktning=riktning, narhet=narhet, ankare=ankare).consume()
         _koppla(tx, observation_id, "AVSER", "Händelse", handelse_id)
         _koppla(tx, observation_id, "PLATS", "Kartplats", kartplats_id)
         _reviewed(tx, observation_id, "rättad")
-        _LOG.debug("Observation %s: rättad tid %s–%s -> %s–%s, händelse %s -> %s, plats %s -> %s",
-                   observation_id, row["o"].get("tid_fran"), row["o"].get("tid_till"),
-                   tid_fran, tid_till, row["handelse_id"], handelse_id,
-                   row["kartplats_id"], kartplats_id)
+        _LOG.debug("Observation %s: rättad tidstyp %s -> %s, tid %s–%s -> %s–%s, relation %s/%s/%s "
+                   "-> %s/%s/%s, händelse %s -> %s, plats %s -> %s",
+                   observation_id, row["o"].get("tid_typ"), tid_typ,
+                   row["o"].get("tid_fran"), row["o"].get("tid_till"), tid_fran, tid_till,
+                   row["o"].get("relation_riktning"), row["o"].get("relation_narhet"),
+                   row["o"].get("relation_ankare"), riktning, narhet, ankare,
+                   row["handelse_id"], handelse_id, row["kartplats_id"], kartplats_id)
 
     session.execute_write(skriv)
 

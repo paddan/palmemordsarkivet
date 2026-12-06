@@ -166,14 +166,26 @@ webbläsarens PDF-visare kan hoppa till rätt sida.
 
 ### Mordnatten
 
-**Mordnatten** visar observationer med källutdrag och PDF-länkar på en
-tidslinje och karta. Välj en händelse eller ett vittne för att avgränsa urvalet.
+**Mordnatten** öppnar i vyn **Händelser**: mordnattens ankarhändelser med
+sina belägg, där varje beläggs källtext visas direkt med citatet markerat. Där
+rättar du tider, lägger till belägg (sök eller ange sidan, klistra in citatet)
+och lägger till eller tar bort händelser. Övriga vyer visar observationer med
+källutdrag och PDF-länkar på en tidslinje och karta. Välj en händelse eller ett vittne för att avgränsa urvalet.
 Vyn visar möjliga motsägelser i tid, plats och signalement. Du kan godkänna,
 avvisa och rätta observationer direkt i vyn.
 
+I alla granskningsvyer visas citatet markerat mitt i sidans text (hela sidan går
+att fälla ut), och **Öppna PDF** öppnar OCR-PDF:en på rätt sida med citatet
+gulmarkerat. **Identiteter** samlar vittnesposter med samma eller liknande namn
+("Engström" och "Stig Engström"); varje post godkänns eller avvisas för sig mot en
+referenspost, och listan visar hur många beslut som återstår per grupp.
+**Granskningskön** visar vad som är kvar att granska och vad som är klart.
+
 `./extract_mordnatten.sh` läser utvalda arkivsidor och lägger in observationerna
 som **ogranskade** uppgifter. Kör med `--dry-run` för att se urval och beräknad
-kostnad. Urvalet och utkastet till ankarhändelser ligger i `data/ontologi/`.
+kostnad. Urvalet och ankarhändelserna ligger i `data/ontologi/`.
+Tider som bara anges relativt ("strax efter att filmen slutat") räknas fram ur händelsen och är märkta som härledda;
+vittnets namn tas från dokumenttiteln när sidan stöder det.
 Använd PDF-länken för att kontrollera uppgiften mot källsidan.
 
 ### Graf

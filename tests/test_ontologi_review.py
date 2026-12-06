@@ -25,7 +25,8 @@ def test_invalid_status_never_reaches_database(status):
                                        ("23:60", None), ("23:22", "23:21")])
 def test_invalid_time_never_reaches_database(fran, till):
     with pytest.raises(ValueError):
-        review.correct_observation(NoDatabase(), "o", tid_fran=fran, tid_till=till,
+        review.correct_observation(NoDatabase(), "o", tid_typ="klockslag", tid_fran=fran,
+                                   tid_till=till, relation=None,
                                    handelse_id=None, kartplats_id=None)
 
 
@@ -71,7 +72,8 @@ def _node(session, label="Observation", id="o"):
 
 
 def _correction(session, **changes):
-    values = dict(tid_fran="23:23", tid_till="23:24", handelse_id="h2", kartplats_id="k2")
+    values = dict(tid_typ="klockslag", tid_fran="23:23", tid_till="23:24", relation=None,
+                  handelse_id="h2", kartplats_id="k2")
     values.update(changes)
     review.correct_observation(session, "o", **values)
 
@@ -102,7 +104,8 @@ def test_missing_and_stale_observations_cannot_be_reviewed(graph):
 @pytest.mark.neo4j
 def test_correction_keeps_first_original_including_null_and_replaces_links(graph):
     _correction(graph)
-    _correction(graph, tid_fran=None, tid_till=None, handelse_id=None, kartplats_id=None)
+    _correction(graph, tid_typ="saknas", tid_fran=None, tid_till=None, handelse_id=None,
+                kartplats_id=None)
     node = _node(graph)
     assert node["original_sparat"] is True
     assert node["original_tid_fran"] == "23:21"
@@ -268,7 +271,7 @@ def test_unknown_place_completes_existing_missing_coordinates(graph):
 def test_corrections_leave_no_lock_property(graph):
     _correction(graph)
     assert set(_node(graph)) == {
-        "id", "status", "tid_fran", "tid_till", "granskad_at", "original_sparat",
+        "id", "status", "tid_typ", "tid_fran", "tid_till", "granskad_at", "original_sparat",
         "original_tid_fran", "original_handelse_id", "original_kartplats_id",
     }
 
@@ -309,3 +312,48 @@ def test_correction_waits_for_lock_before_reading_first_original(graph, monkeypa
                 held.commit()
             result.result(timeout=10)
     assert _node(graph)["original_tid_fran"] == "23:25"
+
+
+@pytest.mark.neo4j
+def test_correct_to_relative_keeps_original(graph):
+    graph.run("""MATCH (o:Observation {id:'o'})
+                 SET o.tid_typ='klockslag', o.tid_till='23:22'""").consume()
+    _correction(graph, tid_typ="relativ", tid_fran=None, tid_till=None,
+                relation={"riktning": "efter", "narhet": "strax", "ankare": "h"})
+    node = _node(graph)
+    assert node["tid_typ"] == "relativ"
+    assert node.get("tid_fran") is None and node.get("tid_till") is None
+    assert (node["relation_riktning"], node["relation_narhet"],
+            node["relation_ankare"]) == ("efter", "strax", "h")
+    assert node["original_tid_typ"] == "klockslag"
+    assert node["original_tid_fran"] == "23:21" and node["original_tid_till"] == "23:22"
+    assert node.get("original_relation_riktning") is None
+    # Tillbaka till klockslag: relationen nollas, första originalet står kvar.
+    _correction(graph)
+    node = _node(graph)
+    assert node["tid_typ"] == "klockslag" and node["tid_fran"] == "23:23"
+    assert all(node.get(k) is None for k in ("relation_riktning", "relation_narhet",
+                                             "relation_ankare"))
+    assert node["original_tid_typ"] == "klockslag"
+    # En relativ rättning efter en relativ sparar den första relationen som original.
+    _correction(graph, tid_typ="relativ", relation={"riktning": "före", "narhet": "en stund",
+                                                    "ankare": None})
+    _correction(graph, tid_typ="relativ", relation={"riktning": "under", "narhet": "obestämd",
+                                                    "ankare": "h"})
+    assert _node(graph)["original_tid_typ"] == "klockslag"
+
+
+@pytest.mark.neo4j
+@pytest.mark.parametrize("changes", [
+    {"tid_typ": "relativ", "relation": {"riktning": "snett", "narhet": "strax", "ankare": "h"}},
+    {"tid_typ": "relativ", "relation": {"riktning": "efter", "narhet": "mycket", "ankare": "h"}},
+    {"tid_typ": "relativ", "relation": {"riktning": "efter", "narhet": "strax", "ankare": "saknas"}},
+    {"tid_typ": "relativ", "relation": None},
+    {"tid_typ": "klockslag", "tid_fran": None},
+    {"tid_typ": "okänd"},
+])
+def test_correct_validation_rejects_bad_relation(graph, changes):
+    before = _node(graph)
+    with pytest.raises(ValueError):
+        _correction(graph, **changes)
+    assert _node(graph) == before

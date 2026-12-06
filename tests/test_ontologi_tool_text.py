@@ -46,6 +46,29 @@ def test_contradictions_show_both_sources_and_statuses():
     assert sources_from_tool_output(text) == {'A — "T".txt', "B.txt"}
 
 
+def test_tool_text_marks_derived_and_name_source():
+    from ontologi.config import load_config
+    from ontologi.queries import with_effective_times
+
+    relativ = _rad(tid_typ="relativ", tid_text="strax efter att filmen slutat",
+                   tid_fran=None, tid_till=None,
+                   relation={"riktning": "efter", "narhet": "strax", "ankare": "grand-slut"},
+                   vittne={"typ": "vittne", "namn": "Anna Berg", "namn_kalla": "sida"})
+    klocka = _rad(id="k", tid_typ="klockslag", tid_fran="23:20", tid_till="23:21",
+                  relation=None,
+                  vittne={"typ": "vittne", "namn": "Bo Ek", "namn_kalla": "titel"})
+    rows = with_effective_times([relativ, klocka], load_config())
+    text = format_timeline(rows, rubrik="Tidslinje")
+    assert "tid: 23:12–23:22 (härledd: efter Filmen på Grand slutar, strax)" in text
+    assert "vittne: Anna Berg (namn ur OCR-text, ej bekräftat av titeln)" in text
+    assert "tid: 23:20–23:21 ·" in text
+    assert "Bo Ek ·" in text and "Bo Ek (namn" not in text
+    # Utan effektiv tid visas den uttalade tidsuppgiften, aldrig en påhittad tid.
+    utan = _rad(tid_typ="relativ", tid_text="en stund senare", relation=None)
+    text = format_timeline(with_effective_times([utan], load_config()), rubrik="T")
+    assert "tid: en stund senare ·" in text and "härledd" not in text
+
+
 def test_document_context_includes_related_sources_and_status_counts():
     text = format_document_context({"document": {"stem": "A", "nr": "D1", "titel": "Protokoll"},
                                     "relations": [{"kind": "uppslag", "kod": "D1", "antal_andra": 2},

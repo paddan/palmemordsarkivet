@@ -257,6 +257,9 @@ from .pipeline import (
     clear_ocr_failures as clear_ocr_failures,
 )
 from .pipeline import (
+    clear_ontology_extractions as clear_ontology_extractions,
+)
+from .pipeline import (
     clear_ontology_failure as clear_ontology_failure,
 )
 from .pipeline import (
@@ -285,6 +288,9 @@ from .pipeline import (
 )
 from .pipeline import (
     document_scores_by_source as document_scores_by_source,
+)
+from .pipeline import (
+    extraktioner_med_handelser_fp as extraktioner_med_handelser_fp,
 )
 from .pipeline import (
     files_needing_ingest as files_needing_ingest,
@@ -618,6 +624,8 @@ __all__ = [
     "list_document_meta",
     "upsert_ontology_extraction",
     "get_ontology_extraction",
+    "extraktioner_med_handelser_fp",
+    "clear_ontology_extractions",
     "list_ontology_extractions",
     "list_ontology_failures",
     "record_ontology_failure",

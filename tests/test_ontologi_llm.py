@@ -167,3 +167,22 @@ def test_claude_truncated_answer_is_a_page_error(monkeypatch, stop_reason, avkli
         (text, usage), _ = _kor(None, cfg)
         assert text == '{"observationer": []}'
         assert usage == {"input_tokens": 10, "output_tokens": 5}
+
+
+def test_profile_sampling_is_sent_with_the_request() -> None:
+    klient = _FalskKlient([_svar()])
+    cfg = dict(_CFG, backend_name="oMLX (lokal)",
+               sampling={"temperature": 0.7, "presence_penalty": 1.5,
+                         "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}})
+    _kor(klient, cfg)
+    anrop = klient.anrop[0]
+    assert anrop["temperature"] == 0.7
+    assert anrop["presence_penalty"] == 1.5
+    assert anrop["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert anrop["max_tokens"] == 8000
+
+
+def test_no_sampling_sends_no_sampling_parameters() -> None:
+    klient = _FalskKlient([_svar()])
+    _kor(klient)
+    assert not {"temperature", "top_p", "presence_penalty", "extra_body"} & set(klient.anrop[0])

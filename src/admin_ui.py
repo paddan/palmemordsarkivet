@@ -517,13 +517,20 @@ OPERATION_HELP: dict[str, SectionHelp] = {
         "Låter en LLM läsa utvalda sidor (urvalet i data/ontologi/urval.json: serier, sökfrågor, dokument och sidor) och plocka ut iakttagelser från mordnatten. Råsvaren sparas i state.db direkt. Citatet, vittnesnamnet och kopplingen till nyckelpersoner kontrolleras mot sidan; tider, händelse, plats, signalement och beskrivningar är modellens tolkning och når grafen som ogranskade observationer. Maskerade vittnen kopplas aldrig ihop och innehållet bakom en maskering gissas aldrig. Kräver att dokumentlagret är inläst (Ladda dokumentnoder).",
         (
             ("dry_run", "Visar hur många sidor som väljs och varför, de första sidorna och en kostnadsuppskattning ur profilens priser — utan LLM-anrop och utan att något skrivs. Kör den först."),
-            ("force", "Extraherar om sidor med granskade observationer när schemaversionen ändrats; de granskade blir då inaktuella. Tar också med sidor som klippts av två gånger (upprepade fel). Sidor med oförändrad text och schemaversion väljs aldrig om, inte ens med detta val — för att köra om efter byte av modell eller prompt höjs schemaversion i data/ontologi/schema.json."),
+            ("force", "Extraherar om sidor med granskade observationer även när händelselistans namn/beskrivningar eller schemat ändrats; de granskade blir då inaktuella. Ogranskade sidor väljs om automatiskt vid en sådan ändring. Tar också med sidor som klippts av två gånger (upprepade fel). Sidor med oförändrad text, schemaversion och händelselista väljs aldrig om, inte ens med detta val — för att köra om efter byte av modell eller prompt höjs schemaversion i data/ontologi/schema.json."),
             ("load_only", "Hoppar över urval och LLM och läser in alla sparade råsvar i grafen igen — t.ex. när Neo4j var nere vid förra körningen."),
             ("profile", "Vilken LLM-konfiguration som läser sidorna; skapas under Inställningar. Sidtexten skickas till profilens tjänst, med kostnad per sida."),
             ("uri", "Adressen till instansen — tom betyder lokal Neo4j."),
             ("user", "Neo4j-användare; standard är neo4j."),
             ("max_pages", "Högst så många sidor per körning, i prioritetsordning (uttryckliga sidor före sökträffar före serier). Kostnadsbromsen; 0 använder urvalsfilens max_sidor."),
             ("jobs", "Hur många LLM-anrop som körs samtidigt."),
+        ),
+    ),
+    "reset-mordnatten": SectionHelp(
+        "Tömmer extraktionens rådata i state.db (extraktioner och felräknare) och mordnattens observationer, vittnen, maskerade uppgifter, observerade personer och egenskaper i grafen, med granskningsbeslut och kopplingar. Händelser, belägg, dokument, sidor, platser, nyckelpersoner och kunskapsgrafen rörs inte. Grafen töms först och state.db bara om det lyckades: svarar inte Neo4j avbryts körningen och ingenting tas bort. Kör Säkerhetskopiera granskning först om granskningen ska sparas — kopian är ett arkiv, besluten kan inte appliceras på en ny extraktion.",
+        (
+            ("uri", "Adressen till grafen som ska nollställas — tom betyder lokal Neo4j."),
+            ("user", "Neo4j-användaren; lösenord hämtas ur miljön eller den lokala lösenordsfilen."),
         ),
     ),
     "neo4j-backup": SectionHelp(
@@ -746,7 +753,10 @@ en sak i taget: exempelvis svarslängd, disposition eller hur jämförelser gör
   och sida, och aldrig en gissning om maskerat innehåll.
 - Om MCP-prompten använder `timeline`, `find_contradictions` eller
   `document_context`, be modellen läsa källsidan med `get_page` före citat,
-  ange granskningsstatus och lämna maskade vittnen anonyma.
+  ange granskningsstatus och lämna maskade vittnen anonyma. Be den också
+  redovisa en härledd tid som härledd (den räknas ur en händelse, källan anger
+  inget klockslag) och ange vittnesnamnets källa; motsägelser i tid gäller bara
+  uttalade klockslag.
 - En egen sparad prompt **ersätter hela standardprompten**; den läggs inte till
   efteråt. Behåll därför de grundregler du vill använda. Prompttext kan inte
   lägga till verktyg eller ge åtkomst till nya datakällor.
@@ -786,7 +796,10 @@ skriva programkod eller ange alla parametrar; modellen får verktygens schema.
   träffar, antalet verktygsomgångar och taket för webbsökningar per fråga styrs
   av operatören i gränssnittet, så modellen behöver inte ange dem.
 - `timeline`: visar tidsföljd med händelse, vittne, plats, granskningsstatus och källsida.
+  En relativ tidsuppgift får en tid härledd ur en ankarhändelse, märkt
+  `(härledd: …)`, och ett namn ur sidans OCR-text märks som obekräftat av titeln.
 - `find_contradictions`: visar par av motstridiga uppgifter och deras källsidor.
+  Tider jämförs bara mellan uttalade klockslag, aldrig mellan härledda tider.
 - `document_context`: visar ett dokuments uppslag, hänvisningar, delar och antal
   observationer per status. Använd exakt `source` från `search_archive`.
 
@@ -1358,6 +1371,71 @@ def _render_llm_avancerat(
     return base_url, api_key_env, input_price, output_price, cache_hit_price
 
 
+def _render_llm_modellinstallningar(
+    profile: dict,
+    profile_key: str,
+    backend_name: str,
+    backend: dict,
+) -> dict:
+    """Rita modellinställningarna (temperatur m.m.) för OpenAI-kompatibla tjänster.
+
+    Returnerar fältens värden som nyckelord till ``llm_profile_payload``; tomt
+    betyder modellens standard. Claude-vägen tar inga sådana parametrar, så där
+    ritas inget.
+    """
+    import json
+
+    import streamlit as st
+
+    if backend.get("kind") != "openai":
+        return {}
+    # Inställningarna hör till tjänsten (extra_body är leverantörsspecifik).
+    sparat = profile if profile.get("backend_name") == backend_name else {}
+    har_varden = any(k in sparat for k in ("temperature", "top_p", "presence_penalty",
+                                           "extra_body"))
+    with st.expander("Modellinställningar", expanded=har_varden):
+        st.caption(
+            "Valfritt. Tomt fält = modellens eller serverns standard. Gäller "
+            "mordnattsextraktionen, grafgranskningen och Utredning."
+        )
+        kolumner = st.columns(3)
+        varden: dict = {}
+        for kolumn, (falt, etikett, lagst, hogst, hjalp) in zip(kolumner, (
+            ("temperature", "Temperatur", 0.0, 2.0,
+             "Lägre = mer förutsägbart. Qwen4 utan tänkande: 0.7."),
+            ("top_p", "Top-p", 0.01, 1.0, "Andel av sannolikhetsmassan som samplas. Qwen4 utan "
+             "tänkande: 0.8."),
+            ("presence_penalty", "Presence penalty", -2.0, 2.0,
+             "Bromsar upprepningar (0–2). Qwen4 utan tänkande: 1.5."),
+        ), strict=True):
+            sparat_varde = sparat.get(falt)
+            varden[falt] = kolumn.number_input(
+                etikett,
+                min_value=lagst,
+                max_value=hogst,
+                value=float(sparat_varde) if sparat_varde is not None else None,
+                step=0.05,
+                format="%.2f",
+                placeholder="standard",
+                key=f"llm_{falt}_{profile_key}_{backend_name}",
+                help=hjalp,
+            )
+        sparad_extra = sparat.get("extra_body")
+        varden["extra_body_text"] = st.text_area(
+            "Extra parametrar (JSON)",
+            value=json.dumps(sparad_extra, ensure_ascii=False, indent=2) if sparad_extra else "",
+            key=f"llm_extra_body_{profile_key}_{backend_name}",
+            placeholder='{"chat_template_kwargs": {"enable_thinking": false}}',
+            help=(
+                "Skickas som extra fält i anropet, t.ex. för att styra tänkandet. "
+                "Formen beror på modell och tjänst: Qwen4/Gemma 4 i oMLX "
+                '`{"chat_template_kwargs": {"enable_thinking": false}}`, OpenRouter '
+                '`{"reasoning": {"effort": "low"}}`.'
+            ),
+        )
+    return varden
+
+
 def _visa_llm_nyckelstatus(
     placeholder: Any, api_key_env: str, backend: dict
 ) -> None:
@@ -1395,6 +1473,7 @@ def _render_llm_spara(
     base_url: str,
     api_key_env: str,
     prices: tuple[float, float, float],
+    sampling: dict | None = None,
 ) -> None:
     """Rita spara- och avbrytknapparna och spara formuläret när Spara trycks.
 
@@ -1410,17 +1489,18 @@ def _render_llm_spara(
     save_col, cancel_col = st.columns([3, 1])
     save_label = "Skapa konfiguration" if creating else "Spara ändringar"
     if save_col.button(save_label, key=f"llm_save_{profile_key}", type="primary"):
-        payload = llm_profile_payload(
-            backend_name=backend_name,
-            provider=backend["kind"],
-            model=model,
-            base_url=base_url,
-            api_key_env=api_key_env,
-            input_price_usd=input_price,
-            output_price_usd=output_price,
-            cache_hit_price_usd=cache_hit_price,
-        )
         try:
+            payload = llm_profile_payload(
+                backend_name=backend_name,
+                provider=backend["kind"],
+                model=model,
+                base_url=base_url,
+                api_key_env=api_key_env,
+                input_price_usd=input_price,
+                output_price_usd=output_price,
+                cache_hit_price_usd=cache_hit_price,
+                **(sampling or {}),
+            )
             updated, updated_default = apply_llm_profile_form(
                 profiles,
                 selected_name=None if creating else selected,
@@ -1511,6 +1591,7 @@ def render_llm_settings() -> None:
             fetched_price,
         )
         _visa_llm_nyckelstatus(credential_status, api_key_env, backend)
+        sampling = _render_llm_modellinstallningar(profile, profile_key, backend_name, backend)
 
         _render_llm_spara(
             conn,
@@ -1528,6 +1609,7 @@ def render_llm_settings() -> None:
             base_url,
             api_key_env,
             (input_price, output_price, cache_hit_price),
+            sampling,
         )
 
 
@@ -1658,11 +1740,19 @@ def llm_profile_payload(
     input_price_usd: float | None = 0.0,
     output_price_usd: float | None = 0.0,
     cache_hit_price_usd: float | None = 0.0,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    presence_penalty: float | None = None,
+    extra_body_text: str = "",
 ) -> dict:
     """Bygg den persistenta profilen utan hemliga API-nyckelvärden.
 
     Priser (USD per 1M token) sparas bara när de är satta; en tom ruta ska ge
-    \"kostnad okänd\" i gränssnittet, inte en nollkostnad."""
+    \"kostnad okänd\" i gränssnittet, inte en nollkostnad. Modellinställningarna
+    sparas likaså bara när de är satta (tomt = modellens standard) och kontrolleras
+    med ``config.sampling_from_profile``; ett fel värde ger ``ValueError``."""
+    import config as llm_config
+
     payload: dict = {
         "backend_name": backend_name,
         "provider": provider,
@@ -1677,6 +1767,17 @@ def llm_profile_payload(
     ):
         if value:
             payload[key] = float(value)
+    for key, sampling_value in (
+        ("temperature", temperature),
+        ("top_p", top_p),
+        ("presence_penalty", presence_penalty),
+    ):
+        if sampling_value is not None:
+            payload[key] = float(sampling_value)
+    extra_body = llm_config.extra_body_from_text(extra_body_text)
+    if extra_body:
+        payload["extra_body"] = extra_body
+    llm_config.sampling_from_profile(payload)
     return payload
 
 

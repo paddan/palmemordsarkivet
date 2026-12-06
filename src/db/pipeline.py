@@ -1096,8 +1096,8 @@ def upsert_ontology_extraction(
         INSERT INTO ontology_extractions(pdf_stem, sida, text_hash,
                                          schemaversion, profile, model, raw,
                                          parsed_json, n_observationer,
-                                         extracted_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                         extracted_at, handelser_fp)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(pdf_stem, sida) DO UPDATE SET
             text_hash       = excluded.text_hash,
             schemaversion   = excluded.schemaversion,
@@ -1106,13 +1106,14 @@ def upsert_ontology_extraction(
             raw             = excluded.raw,
             parsed_json     = excluded.parsed_json,
             n_observationer = excluded.n_observationer,
-            extracted_at    = excluded.extracted_at
+            extracted_at    = excluded.extracted_at,
+            handelser_fp    = excluded.handelser_fp
         """,
         (
             row["pdf_stem"], row["sida"], row["text_hash"],
             row["schemaversion"], row["profile"], row["model"], row["raw"],
             json.dumps(row["parsed"], ensure_ascii=False),
-            row["n_observationer"], now(),
+            row["n_observationer"], now(), row.get("handelser_fp"),
         ),
     )
     conn.commit()
@@ -1146,38 +1147,55 @@ def list_ontology_extractions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     ]
 
 
+def extraktioner_med_handelser_fp(conn: sqlite3.Connection, fp: str) -> int:
+    """Antal extraktioner gjorda med händelselistans fingeravtryck ``fp``.
+
+    Med den nuvarande listans fingeravtryck är det de sidor som en ändring av listan
+    gör inaktuella; rader som redan är inaktuella (annat avtryck eller NULL) räknas inte.
+    """
+    antal: int = conn.execute(
+        "SELECT COUNT(*) FROM ontology_extractions WHERE handelser_fp = ?",
+        (fp,),
+    ).fetchone()[0]
+    return antal
+
+
 # --- ontology_failures -------------------------------------------------
 
 def record_ontology_failure(
     conn: sqlite3.Connection, pdf_stem: str, sida: int, text_hash: str,
-    schemaversion: int, model: str, reason: str,
+    schemaversion: int, model: str, reason: str, handelser_fp: str | None = None,
 ) -> int:
     """Räkna upp ett misslyckat försök och returnera antalet försök.
 
-    Räkningen börjar om på 1 när sidans text eller schemaversionen har ändrats,
-    eftersom ett nytt underlag kan lyckas där det gamla misslyckades.
+    Räkningen börjar om på 1 när sidans text, schemaversionen eller händelselistans
+    fingeravtryck har ändrats, eftersom ett nytt underlag kan lyckas där det gamla
+    misslyckades.
     """
     row = conn.execute(
-        "SELECT text_hash, schemaversion, attempts FROM ontology_failures "
+        "SELECT text_hash, schemaversion, attempts, handelser_fp FROM ontology_failures "
         "WHERE pdf_stem=? AND sida=?",
         (pdf_stem, sida),
     ).fetchone()
-    same = row is not None and row["text_hash"] == text_hash and row["schemaversion"] == schemaversion
+    same = (row is not None and row["text_hash"] == text_hash
+            and row["schemaversion"] == schemaversion and row["handelser_fp"] == handelser_fp)
     attempts = row["attempts"] + 1 if same else 1
     conn.execute(
         """
         INSERT INTO ontology_failures(pdf_stem, sida, text_hash, schemaversion,
-                                      model, reason, attempts, last_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                                      model, reason, attempts, last_at, handelser_fp)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(pdf_stem, sida) DO UPDATE SET
             text_hash     = excluded.text_hash,
             schemaversion = excluded.schemaversion,
             model         = excluded.model,
             reason        = excluded.reason,
             attempts      = excluded.attempts,
-            last_at       = excluded.last_at
+            last_at       = excluded.last_at,
+            handelser_fp  = excluded.handelser_fp
         """,
-        (pdf_stem, sida, text_hash, schemaversion, model, reason, attempts, now()),
+        (pdf_stem, sida, text_hash, schemaversion, model, reason, attempts, now(),
+         handelser_fp),
     )
     conn.commit()
     return attempts
@@ -1187,6 +1205,14 @@ def clear_ontology_failure(conn: sqlite3.Connection, pdf_stem: str, sida: int) -
     """Ta bort felräkningen för en sida (efter ett lyckat försök)."""
     conn.execute("DELETE FROM ontology_failures WHERE pdf_stem=? AND sida=?", (pdf_stem, sida))
     conn.commit()
+
+
+def clear_ontology_extractions(conn: sqlite3.Connection) -> tuple[int, int]:
+    """Töm ontology_extractions och ontology_failures; ger (extraktioner, fel) som togs bort."""
+    extraktioner = conn.execute("DELETE FROM ontology_extractions").rowcount
+    fel = conn.execute("DELETE FROM ontology_failures").rowcount
+    conn.commit()
+    return extraktioner, fel
 
 
 def list_ontology_failures(conn: sqlite3.Connection) -> dict[tuple[str, int], dict[str, Any]]:

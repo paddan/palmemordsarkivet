@@ -4,9 +4,14 @@ from datetime import datetime
 
 
 def rad(oid="a", **values):
-    """En observation enligt läsmodulens kontrakt."""
+    """En observation enligt läsmodulens kontrakt, med effektiv tid som efter
+    ``queries.with_effective_times``."""
+    start = values.get("tid_fran", "23:21")
+    eff = {"tid_typ": "klockslag" if start else "saknas", "relation": None,
+           "tid_eff_fran": start, "tid_eff_till": values.get("tid_till") or start,
+           "tid_harledd": False, "harledning": None}
     return {
-        "id": oid, "status": "ogranskad", "tid_fran": "23:21", "tid_till": None,
+        "id": oid, "status": "ogranskad", "tid_fran": "23:21", "tid_till": None, **eff,
         "handelse": {"id": "skotten", "namn": "Skotten", "ordning": 2},
         "vittne": {"typ": "maskad", "namn": "Får inte visas", "kategori": "vittne",
                    "roll": "på plats"},
@@ -72,9 +77,53 @@ def test_witness_groups_separates_name_only_and_merges_approved_links():
     assert len({g["label"] for g in groups}) == len(groups)
 
 
+def test_old_views_handle_relative_rows():
+    from ontologi.config import load_config
+    from ontologi.queries import with_effective_times
+    from ontologi.view import geojson_features, time_window_rows, timeline_frame
+
+    relativ = rad("r", tid_typ="relativ", tid_fran=None, tid_till=None,
+                  relation={"riktning": "efter", "narhet": "strax", "ankare": "grand-slut"})
+    utan = rad("u", tid_typ="relativ", tid_fran=None, tid_till=None, relation=None)
+    rows = with_effective_times([relativ, utan], load_config())
+    frame = timeline_frame(rows)
+    assert [r["id"] for r in frame] == ["r"]
+    assert frame[0]["start"] == datetime(1986, 2, 28, 23, 12)
+    assert frame[0]["slut"] == datetime(1986, 2, 28, 23, 22)
+    assert frame[0]["harledd"] is True
+    assert frame[0]["tid_text"] == "23:12–23:22 (härledd)"
+    assert [r["id"] for r in time_window_rows(rows, "23:20", "23:30")] == ["r"]
+    assert time_window_rows(rows, "23:30", "23:40") == []
+    points = [f for f in geojson_features(rows)["features"]
+              if f["geometry"]["type"] == "Point"]
+    assert len(points) == 1
+
+
 def test_map_time_window_includes_overlapping_intervals_and_drops_timeless():
     from ontologi.view import time_window_rows
 
     rows = [rad(), rad("b", tid_fran="23:20", tid_till="23:24"),
             rad("c", tid_fran="23:25"), rad("d", tid_fran=None)]
     assert [r["id"] for r in time_window_rows(rows, "23:21", "23:22")] == ["a", "b"]
+
+
+def test_witness_text_shows_name_source():
+    from ontologi.view import witness_text
+
+    def vittne(**v):
+        return rad(vittne={"typ": "vittne", **v})
+
+    assert witness_text(vittne(namn="Gunnar Lundgren", namn_kalla="titel",
+                               namn_ocr="Gunnar Lundqren")) == (
+        "Gunnar Lundgren (ur titeln; OCR: Gunnar Lundqren)")
+    # Samma stavning på sidan eller ingen OCR-variant: ingen tilläggstext.
+    assert witness_text(vittne(namn="Gunnar Lundgren", namn_kalla="titel",
+                               namn_ocr="Gunnar Lundgren")) == "Gunnar Lundgren"
+    assert witness_text(vittne(namn="Gunnar Lundgren", namn_kalla="titel",
+                               namn_ocr=None)) == "Gunnar Lundgren"
+    assert witness_text(vittne(namn="Bo Hage", namn_kalla="sida")) == (
+        "Bo Hage (namn ur OCR-text, ej bekräftat av titeln)")
+    assert witness_text(vittne(namn=None, namn_kalla="okänd")) == "okänt vittne"
+    # Maskerade vittnen är oförändrade.
+    assert witness_text(rad(vittne={"typ": "maskad", "namn": "X", "namn_kalla": "sida",
+                                    "kategori": "vittne"})) == "maskat vittne · vittne"

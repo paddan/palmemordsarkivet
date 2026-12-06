@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_DB: Path = Path(os.environ.get("STATE_DB", str(ROOT / "generated" / "db" / "state.db")))
 
-SCHEMA_VERSION: int = 17
+SCHEMA_VERSION: int = 18
 
 LLM_USAGE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS llm_usage (
@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS ontology_extractions (
     parsed_json     TEXT NOT NULL,
     n_observationer INTEGER NOT NULL,
     extracted_at    TEXT NOT NULL,
+    handelser_fp    TEXT,
     PRIMARY KEY (pdf_stem, sida)
 )
 """
@@ -141,6 +142,7 @@ CREATE TABLE IF NOT EXISTS ontology_failures (
     reason        TEXT NOT NULL,
     attempts      INTEGER NOT NULL,
     last_at       TEXT NOT NULL,
+    handelser_fp  TEXT,
     PRIMARY KEY (pdf_stem, sida)
 )
 """
@@ -605,6 +607,12 @@ def _migration_017_remove_old_map_tables(conn: sqlite3.Connection) -> None:
         conn.execute(f"DROP TABLE IF EXISTS {table}")
 
 
+def _migration_018_handelser_fp(conn: sqlite3.Connection) -> None:
+    """Lägg till händelselistans fingeravtryck på extraktioner och felräkningar."""
+    for tabell in ("ontology_extractions", "ontology_failures"):
+        _add_column_if_missing(conn, tabell, "handelser_fp", "TEXT")
+
+
 MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(6, "pdf_files OCR-felstatus", _migration_006_pdf_file_ocr_status),
     _Migration(7, "admin_jobs jobbmodell", _migration_007_admin_jobs),
@@ -618,6 +626,7 @@ MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(15, "rå ontologi-extraktion per sida", _migration_015_ontology_extractions),
     _Migration(16, "misslyckade ontologi-försök per sida", _migration_016_ontology_failures),
     _Migration(17, "ta bort den gamla kartmodellen", _migration_017_remove_old_map_tables),
+    _Migration(18, "händelselistans fingeravtryck", _migration_018_handelser_fp),
 )
 
 

@@ -1839,3 +1839,92 @@ def test_admin_log_tab_can_show_the_web_log(tmp_path, monkeypatch) -> None:
 
     assert "avkortat id 'Pol-1986' är tvetydigt" in _shown_log(at)
     assert any("Webbsidorna" in caption.value for caption in at.caption)
+
+
+def test_llm_profile_payload_stores_sampling_and_drops_unset() -> None:
+    payload = admin_ui.llm_profile_payload(
+        backend_name="oMLX (lokal)", provider="openai", model="m", base_url="http://127.0.0.1:8000/v1",
+        api_key_env="", temperature=0.7, top_p=None, presence_penalty=1.5,
+        extra_body_text='{"chat_template_kwargs": {"enable_thinking": false}}',
+    )
+    assert payload["temperature"] == 0.7
+    assert payload["presence_penalty"] == 1.5
+    assert "top_p" not in payload
+    assert payload["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+
+    tom = admin_ui.llm_profile_payload(
+        backend_name="oMLX (lokal)", provider="openai", model="m", base_url="", api_key_env="")
+    assert not {"temperature", "top_p", "presence_penalty", "extra_body"} & set(tom)
+
+
+@pytest.mark.parametrize("kwargs, fel", [
+    ({"extra_body_text": "{trasig"}, "JSON"),
+    ({"temperature": 3.0}, "temperature"),
+])
+def test_llm_profile_payload_rejects_invalid_sampling(kwargs, fel) -> None:
+    with pytest.raises(ValueError, match=fel):
+        admin_ui.llm_profile_payload(backend_name="oMLX (lokal)", provider="openai", model="m",
+                                     base_url="", api_key_env="", **kwargs)
+
+
+def _openrouter_app(tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    import backends
+    import config
+
+    config_file = tmp_path / "llm_config.json"
+    config_file.write_text(json.dumps({}), encoding="utf-8")
+    monkeypatch.setenv("STATE_DB", str(tmp_path / "state.db"))
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(config, "CONFIG_FILE", config_file)
+    monkeypatch.setattr(backends, "fetch_models", lambda base_url, api_key: ["google/gemma-4"])
+    monkeypatch.setattr(backends, "fetch_model_pricing", lambda base_url, api_key: {})
+    app = AppTest.from_string(
+        "from pathlib import Path\n"
+        "import admin_ui, config, streamlit as st\n"
+        "st.cache_data.clear()\n"
+        f"config.CONFIG_FILE = Path({str(config_file)!r})\n"
+        "admin_ui.render_llm_settings()\n"
+    )
+    app.run(timeout=20)
+    next(item for item in app.selectbox if item.label == "Tjänst").set_value("OpenRouter")
+    app.run(timeout=20)
+    return app, config_file
+
+
+def test_llm_settings_saves_model_settings(tmp_path, monkeypatch) -> None:
+    """Modellinställningarna sparas i profilen; tomma fält sparas inte."""
+    app, config_file = _openrouter_app(tmp_path, monkeypatch)
+    next(i for i in app.number_input if i.label == "Temperatur").set_value(0.7)
+    next(i for i in app.number_input if i.label == "Presence penalty").set_value(1.5)
+    next(i for i in app.text_area if i.label == "Extra parametrar (JSON)").set_value(
+        '{"reasoning": {"effort": "low"}}')
+    next(button for button in app.button if button.label == "Spara ändringar").click()
+    app.run(timeout=20)
+
+    assert not app.exception
+    assert not app.error
+    stored = json.loads(config_file.read_text(encoding="utf-8"))["profiles"]["Standard"]
+    assert stored["temperature"] == 0.7
+    assert stored["presence_penalty"] == 1.5
+    assert "top_p" not in stored
+    assert stored["extra_body"] == {"reasoning": {"effort": "low"}}
+
+
+def test_llm_settings_invalid_extra_json_is_shown_and_not_saved(tmp_path, monkeypatch) -> None:
+    app, config_file = _openrouter_app(tmp_path, monkeypatch)
+    next(i for i in app.text_area if i.label == "Extra parametrar (JSON)").set_value("{trasig")
+    next(button for button in app.button if button.label == "Spara ändringar").click()
+    app.run(timeout=20)
+
+    assert not app.exception
+    assert any("JSON" in e.value for e in app.error)
+    stored = json.loads(config_file.read_text(encoding="utf-8")).get("profiles", {})
+    assert "extra_body" not in stored.get("Standard", {})
+
+
+def test_llm_settings_hides_model_settings_for_claude(tmp_path, monkeypatch) -> None:
+    app = _llm_settings_app(tmp_path, monkeypatch)
+    assert not [i for i in app.number_input if i.label == "Temperatur"]
+    assert not [i for i in app.text_area if i.label == "Extra parametrar (JSON)"]

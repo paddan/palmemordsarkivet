@@ -5,6 +5,7 @@ Neo4j-testerna körs bara mot en tom testdatabas (``NEO4J_TEST_URI``).
 """
 from __future__ import annotations
 
+import dataclasses
 import re
 
 import pytest
@@ -12,7 +13,7 @@ import pytest
 from graph.document_rows import build_document_rows
 from graph.load_documents import write_document_layer
 from ontologi import load_graph
-from ontologi.config import load_config
+from ontologi.config import Belagg, load_config
 from operations.context import OperationContext, ProgressSink
 
 _FORBJUDNA = ("NÄMNER", "RELATERAR", "HAR_SIDA", "INGÅR_I", "HÄNVISAR_TILL", "DEL_AV")
@@ -39,22 +40,26 @@ def cfg():
 def _obs(index: int, *, namn: str | None = "Anna Berg", maskad: bool = False,
          handelse: str | None = "skotten", kartplats: str | None = "Tunnelgatan / trapporna",
          utdrag: str = "Jag såg en man springa uppför trapporna vid Tunnelgatan.",
-         observerade: list | None = None) -> dict:
+         observerade: list | None = None, kalla: str = "sida", namn_ocr: str | None = None,
+         tid: dict | None = None) -> dict:
     return {
         "index": index,
+        "tid_typ": "klockslag",
         "tid_text": "strax efter halv tolv",
         "tid_fran": "23:21",
         "tid_till": "23:22",
+        "relation": None,
         "plats": {"namn_ra": "trapporna vid Tunnelgatan", "kartplats_namn": kartplats,
                   "lat": 59.33734 if kartplats else None,
                   "lon": 18.06519 if kartplats else None,
                   "match": "fuzzy" if kartplats else "none"},
         "handelse_id": handelse,
         "vittne": {"namn": namn, "maskad": maskad, "kategori": "namn" if maskad else "okänd",
-                   "roll": "vittne"},
+                   "roll": "vittne", "namn_kalla": kalla, "namn_ocr": namn_ocr},
         "observerade": observerade if observerade is not None else [],
         "utdrag": utdrag,
         "osakerhet": None,
+        **(tid or {}),
     }
 
 
@@ -204,7 +209,8 @@ def test_fake_write_page_rows(cfg) -> None:
     assert obs_rows[1]["plats_ra"] == "trapporna vid Tunnelgatan"
     vittnen = next(p["rows"] for q, p in session.calls if "MERGE (v:Vittne" in q)
     assert vittnen == [{"obs_id": ids[0], "id": f"{_STAM}#anna berg", "namn": "Anna Berg",
-                        "namn_norm": "anna berg", "stem": _STAM}]
+                        "namn_norm": "anna berg", "stem": _STAM, "namn_kalla": "sida",
+                        "namn_ocr": None, "initialer": False}]
     maskade = next(p["rows"] for q, p in session.calls if "MERGE (m:MaskadUppgift" in q)
     assert [m["id"] for m in maskade] == [f"{ids[1]}#m"]
     assert maskade[0]["lokalt_id"] == "2-1" and maskade[0]["kategori"] == "namn"
@@ -215,6 +221,52 @@ def test_fake_write_page_rows(cfg) -> None:
     egenskaper = next(p["rows"] for q, p in session.calls if "MERGE (e:Egenskap" in q)
     assert egenskaper[0]["id"] == f"{ids[0]}#p0#s0" and egenskaper[0]["min"] == 180
     assert any("sid" in p for p in params)
+
+
+def test_observation_rows_carry_time_model(cfg) -> None:
+    relativ = {"tid_typ": "relativ", "tid_text": "strax efter att filmen slutat",
+               "tid_fran": None, "tid_till": None,
+               "relation": {"riktning": "efter", "narhet": "strax", "ankare": "grand-slut"}}
+    ext = _ext(_STAM, 2, "a" * 64, [_obs(0), _obs(1, tid=relativ)])
+    session = FakeSession()
+    load_graph.write_page(session, ext)
+    rows = next(p["rows"] for q, p in session.calls if "MERGE (o:Observation" in q)
+    assert rows[0]["tid_typ"] == "klockslag"
+    assert (rows[0]["tid_fran"], rows[0]["tid_till"]) == ("23:21", "23:22")
+    assert rows[0]["relation_riktning"] is None and rows[0]["relation_ankare"] is None
+    assert rows[1]["tid_typ"] == "relativ" and rows[1]["tid_fran"] is None
+    assert (rows[1]["relation_riktning"], rows[1]["relation_narhet"],
+            rows[1]["relation_ankare"]) == ("efter", "strax", "grand-slut")
+    query = next(q for q, _p in session.calls if "MERGE (o:Observation" in q)
+    for falt in ("tid_typ", "relation_riktning", "relation_narhet", "relation_ankare"):
+        assert f"o.{falt} = row.{falt}" in query
+
+
+def test_vittne_rows_carry_name_source(cfg) -> None:
+    ext = _ext(_STAM, 2, "a" * 64, [
+        _obs(0, namn="Anna Hage", kalla="titel", namn_ocr="Anna Hagc", utdrag="Första utdraget här."),
+        _obs(1, namn="AA", kalla="titel", utdrag="Andra utdraget om initialer."),
+        _obs(2, namn="Bo Ek", kalla="sida", utdrag="Tredje utdraget om Bo."),
+    ])
+    session = FakeSession()
+    load_graph.write_page(session, ext)
+    rows = next(p["rows"] for q, p in session.calls if "MERGE (v:Vittne" in q)
+    per_namn = {r["namn"]: r for r in rows}
+    assert per_namn["Anna Hage"]["namn_kalla"] == "titel"
+    assert per_namn["Anna Hage"]["namn_ocr"] == "Anna Hagc"
+    assert per_namn["Anna Hage"]["initialer"] is False
+    assert per_namn["AA"]["initialer"] is True
+    assert per_namn["Bo Ek"]["namn_kalla"] == "sida" and per_namn["Bo Ek"]["namn_ocr"] is None
+    assert per_namn["Anna Hage"]["id"] == f"{_STAM}#anna hage"
+
+
+def test_samma_person_only_for_title_names(cfg) -> None:
+    session = FakeSession()
+    load_graph.propose_links(session)
+    query = next(q for q, _p in session.calls if "SAMMA_PERSON" in q)
+    assert "namn_kalla = 'titel'" in query
+    assert "initialer = false" in query
+    assert "skal: 'titelnamn'" in query
 
 
 def test_fake_missing_page_raises(cfg) -> None:
@@ -252,6 +304,139 @@ def test_samma_uppgift_pairs_only_across_documents() -> None:
     assert ("A#1#0#x", "A#2#0#z") not in pairs
     assert all(a < b for a, b in pairs)
     assert not any("C#1#0#w" in p for p in pairs)
+
+
+# ── BELÄGG-kanter ────────────────────────────────────────────────────────────
+
+def _med_belagg(cfg, *belagg: Belagg):
+    """cfg där händelsen ``skotten`` bär de givna beläggen."""
+    handelser = tuple(dataclasses.replace(h, belagg=tuple(belagg)) if h.id == "skotten" else h
+                      for h in cfg.handelser)
+    return dataclasses.replace(cfg, handelser=handelser)
+
+
+def _belagg_anrop(session, nyckel: str) -> list[dict]:
+    return [p for q, p in session.calls if "BELÄGG" in q and nyckel in p]
+
+
+def test_sync_writes_belagg_rows(cfg) -> None:
+    session = FakeSession()
+    c = _med_belagg(cfg, Belagg(_STAM, 2, "Skotten föll.", None))
+    load_graph.sync_reference_nodes(session, c)
+    skriv = _belagg_anrop(session, "rows")
+    assert skriv == [{"rows": [{"handelse": "skotten", "sida_id": f"{_STAM}#2",
+                                "citat": "Skotten föll.", "anteckning": None}]}]
+
+
+def test_sync_removes_belagg_no_longer_in_file(cfg) -> None:
+    session = FakeSession()
+    c = _med_belagg(cfg, Belagg("A", 1, "ett", "n"), Belagg("B", 3, "två", None))
+    load_graph.sync_reference_nodes(session, c)
+    ta_bort = _belagg_anrop(session, "behall")
+    assert ta_bort == [{"behall": [["skotten", "A#1", "ett"], ["skotten", "B#3", "två"]]}]
+    (fraga,) = [q for q, p in session.calls if "behall" in p]
+    # Bara BELÄGG-kanter får tas bort.
+    assert "DELETE r" in fraga and "-[r:BELÄGG]->" in fraga and "DETACH" not in fraga
+
+
+def test_sync_without_belagg_deletes_every_belagg_edge(cfg) -> None:
+    session = FakeSession()
+    load_graph.sync_reference_nodes(session, cfg)
+    assert _belagg_anrop(session, "behall") == [{"behall": []}]
+    assert _belagg_anrop(session, "rows") == []
+
+
+def test_sync_returns_number_of_belagg_without_edge(cfg) -> None:
+    class _Sida(FakeSession):
+        def run(self, query, **params):
+            if "BELÄGG" in query and "rows" in params:
+                self.calls.append((query, params))
+                self.tx_of.append(self._tx)
+                return _Result([{"n": 1}])
+            return super().run(query, **params)
+
+    c = _med_belagg(cfg, Belagg("A", 1, "ett", None), Belagg("B", 3, "två", None))
+    assert load_graph.sync_reference_nodes(_Sida(), c) == 1
+    assert load_graph.sync_reference_nodes(FakeSession(), cfg) == 0
+
+
+def test_sync_handles_events_removed_from_file_in_same_transaction(cfg) -> None:
+    session = FakeSession()
+    load_graph.sync_reference_nodes(session, cfg)
+    (fraga,) = [q for q, p in session.calls if "ids" in p]
+    (params,) = [p for q, p in session.calls if "ids" in p]
+    assert params == {"ids": [h.id for h in cfg.handelser]}
+    # Utan AVSER-kanter tas noden bort, annars märks den borttagen.
+    assert "NOT h.id IN $ids" in fraga and "AVSER" in fraga
+    assert "DETACH DELETE h" in fraga and "SET h.borttagen = true" in fraga
+    # Allt i en transaktion.
+    assert set(session.tx_of) == {1}
+    # En händelse som finns i filen igen är inte längre borttagen.
+    (merge,) = [q for q, p in session.calls if "MERGE (h:Händelse" in q]
+    assert "REMOVE h.borttagen" in merge
+
+
+def test_load_ontology_warns_when_belagg_page_missing(cfg) -> None:
+    class _Saknas(FakeSession):
+        def run(self, query, **params):
+            if "BELÄGG" in query and "rows" in params:
+                return _Result([{"n": 0}])
+            return super().run(query, **params)
+
+    sink = _Sink()
+    c = _med_belagg(cfg, Belagg("A", 1, "ett", None))
+    load_graph.load_ontology(_Saknas(), [], c, ctx=_ctx(sink))
+    varningar = [m for lvl, m in sink.lines if lvl == "warning"]
+    assert varningar == ["1 belägg pekar på sidor som saknas i grafen — kör load-documents."]
+
+
+@pytest.mark.neo4j
+def test_belagg_edges_roundtrip(neo4j_session, cfg) -> None:
+    _documents(neo4j_session, "S", sidor=2)
+    c = _med_belagg(cfg, Belagg("S", 2, "Skotten föll.", "första belägget"))
+    assert load_graph.sync_reference_nodes(neo4j_session, c) == 0
+    rec = _one(neo4j_session, "MATCH (h:Händelse {id: 'skotten'})-[r:BELÄGG]->(s:Sida) "
+               "RETURN count(r) AS n, s.id AS sida, r.citat AS citat, r.anteckning AS a")
+    assert (rec["n"], rec["sida"], rec["citat"], rec["a"]) == (
+        1, "S#2", "Skotten föll.", "första belägget")
+    # Samma synk igen ger fortfarande en kant.
+    load_graph.sync_reference_nodes(neo4j_session, c)
+    assert _one(neo4j_session, "MATCH ()-[r:BELÄGG]->() RETURN count(r) AS n")["n"] == 1
+    # Andra relationer rörs inte vid borttagning.
+    neo4j_session.run("MATCH (h:Händelse {id: 'skotten'}), (s:Sida {id: 'S#2'}) "
+                      "CREATE (h)-[:ANNAN]->(s)").consume()
+    load_graph.sync_reference_nodes(neo4j_session, cfg)
+    assert _one(neo4j_session, "MATCH ()-[r:BELÄGG]->() RETURN count(r) AS n")["n"] == 0
+    assert _one(neo4j_session, "MATCH ()-[r:ANNAN]->() RETURN count(r) AS n")["n"] == 1
+
+
+@pytest.mark.neo4j
+def test_belagg_to_missing_page_counts_and_creates_no_page(neo4j_session, cfg) -> None:
+    c = _med_belagg(cfg, Belagg("Saknas", 7, "x", None))
+    assert load_graph.sync_reference_nodes(neo4j_session, c) == 1
+    assert _one(neo4j_session, "MATCH ()-[r:BELÄGG]->() RETURN count(r) AS n")["n"] == 0
+    assert _one(neo4j_session, "MATCH (s:Sida) RETURN count(s) AS n")["n"] == 0
+
+
+@pytest.mark.neo4j
+def test_removed_event_is_deleted_or_marked(neo4j_session, cfg) -> None:
+    _documents(neo4j_session, "A")
+    load_graph.load_ontology(neo4j_session, [_ext("A", 1, "1" * 64, [_obs(0)])], cfg,
+                             ctx=_ctx())
+    utan = dataclasses.replace(cfg, handelser=tuple(
+        h for h in cfg.handelser if h.id not in ("skotten", "ambulans")))
+    load_graph.sync_reference_nodes(neo4j_session, utan)
+    # ambulans saknar observationer och tas bort; skotten har AVSER och märks.
+    assert _one(neo4j_session, "MATCH (h:Händelse {id: 'ambulans'}) RETURN count(h) AS n")["n"] == 0
+    rec = _one(neo4j_session, "MATCH (h:Händelse {id: 'skotten'}) RETURN h.borttagen AS b")
+    assert rec["b"] is True
+    assert _one(neo4j_session, "MATCH ()-[r:AVSER]->() RETURN count(r) AS n")["n"] == 1
+    assert _one(neo4j_session, "MATCH (h:Händelse) WHERE h.borttagen "
+                "RETURN count(h) AS n")["n"] == 1
+    # Tillbaka i filen → inte längre borttagen.
+    load_graph.sync_reference_nodes(neo4j_session, cfg)
+    rec = _one(neo4j_session, "MATCH (h:Händelse {id: 'skotten'}) RETURN h.borttagen AS b")
+    assert rec["b"] is None
 
 
 # ── Neo4j ────────────────────────────────────────────────────────────────────
@@ -392,8 +577,9 @@ def test_changed_text_replaces_unreviewed_and_marks_reviewed_stale(neo4j_session
 def test_same_person_proposed_but_never_for_masked(neo4j_session, cfg) -> None:
     _documents(neo4j_session, "A", "B", "C")
     exts = [
-        _ext("A", 1, "1" * 64, [_obs(0, namn="Anna Berg")]),
-        _ext("B", 1, "2" * 64, [_obs(0, namn="anna  berg", utdrag="Annat utdrag om en bil.")]),
+        _ext("A", 1, "1" * 64, [_obs(0, namn="Anna Berg", kalla="titel")]),
+        _ext("B", 1, "2" * 64, [_obs(0, namn="anna  berg", kalla="titel",
+                                     utdrag="Annat utdrag om en bil.")]),
         _ext("C", 1, "3" * 64, [_obs(0, namn=None, maskad=True, utdrag="Maskerat vittne såg.")]),
     ]
     res = load_graph.load_ontology(neo4j_session, exts, cfg, ctx=_ctx())
@@ -401,6 +587,8 @@ def test_same_person_proposed_but_never_for_masked(neo4j_session, cfg) -> None:
     rec = _one(neo4j_session, "MATCH (a:Vittne)-[r:SAMMA_PERSON]->(b:Vittne) "
                "RETURN a.stem AS a, b.stem AS b, r.status AS s, count(r) AS n")
     assert (rec["a"], rec["b"], rec["s"], rec["n"]) == ("A", "B", "ogranskad", 1)
+    assert _one(neo4j_session, "MATCH ()-[r:SAMMA_PERSON]->() RETURN r.skal AS s")["s"] == (
+        "titelnamn")
     assert _one(neo4j_session, "MATCH (m:MaskadUppgift)-[r]-() WHERE type(r) <> 'LÄMNAD_AV' "
                 "RETURN count(r) AS n")["n"] == 0
     c_id = load_graph.observation_id("C", 1, 0, load_graph.extraction_hash(exts[2]))
@@ -520,3 +708,51 @@ def test_missing_page_node_is_skipped_with_warning(neo4j_session, cfg) -> None:
     info = [m for lvl, m in sink.lines if lvl == "info" and m.startswith("Ontologi:")]
     assert info == ["Ontologi: 1 sidor, 1 observationer (1 nya, 0 inaktuella, "
                     "0 borttagna), 0 SAMMA_PERSON, 0 SAMMA_UPPGIFT"]
+
+
+@pytest.mark.neo4j
+def test_samma_person_roundtrip_titelnamn(neo4j_session, cfg) -> None:
+    _documents(neo4j_session, "A", "B", "C", "D", "E", "F")
+    exts = [
+        _ext("A", 1, "1" * 64, [_obs(0, namn="Anna Hage", kalla="titel")]),
+        _ext("B", 1, "2" * 64, [_obs(0, namn="Anna Hage", kalla="titel", namn_ocr="Anna Hagc",
+                                     utdrag="Annat utdrag i B om en bil.")]),
+        # Initialer i två dokument ger aldrig förslag.
+        _ext("C", 1, "3" * 64, [_obs(0, namn="AA", kalla="titel", utdrag="Utdrag i C om AA.")]),
+        _ext("D", 1, "4" * 64, [_obs(0, namn="AA", kalla="titel", utdrag="Utdrag i D om AA.")]),
+        # Sidnamn i två dokument ger aldrig förslag.
+        _ext("E", 1, "5" * 64, [_obs(0, namn="Bo Ek", kalla="sida", utdrag="Utdrag i E om Bo.")]),
+        _ext("F", 1, "6" * 64, [_obs(0, namn="Bo Ek", kalla="sida", utdrag="Utdrag i F om Bo.")]),
+    ]
+    res = load_graph.load_ontology(neo4j_session, exts, cfg, ctx=_ctx())
+    assert res["samma_person"] == 1
+    rec = _one(neo4j_session, "MATCH (a:Vittne)-[r:SAMMA_PERSON]->(b:Vittne) "
+               "RETURN a.stem AS a, b.stem AS b, r.skal AS skal, count(r) AS n")
+    assert (rec["a"], rec["b"], rec["skal"], rec["n"]) == ("A", "B", "titelnamn", 1)
+    v = _one(neo4j_session, "MATCH (v:Vittne {id: 'B#anna hage'}) "
+             "RETURN v.namn_kalla AS k, v.namn_ocr AS o, v.initialer AS i")
+    assert (v["k"], v["o"], v["i"]) == ("titel", "Anna Hagc", False)
+    assert _one(neo4j_session, "MATCH (v:Vittne {id: 'C#aa'}) RETURN v.initialer AS i")["i"] is True
+    o = _one(neo4j_session, "MATCH (o:Observation) WHERE o.stem = 'A' "
+             "RETURN o.tid_typ AS t, o.relation_ankare AS a")
+    assert (o["t"], o["a"]) == ("klockslag", None)
+
+
+@pytest.mark.neo4j
+def test_name_source_title_wins_in_same_document(neo4j_session, cfg) -> None:
+    _documents(neo4j_session, "A", sidor=2)
+    exts = [
+        _ext("A", 1, "1" * 64, [_obs(0, namn="Anna Hage", kalla="sida", namn_ocr="Anna Hagc")]),
+        _ext("A", 2, "2" * 64, [_obs(0, namn="Anna Hage", kalla="titel", namn_ocr="Anna Hagx",
+                                     utdrag="Annat utdrag på sida två.")]),
+    ]
+    load_graph.load_ontology(neo4j_session, exts, cfg, ctx=_ctx())
+    # Titel går före sida; första icke-tomma namn_ocr behålls.
+    v = _one(neo4j_session, "MATCH (v:Vittne {id: 'A#anna hage'}) "
+             "RETURN v.namn_kalla AS k, v.namn_ocr AS o")
+    assert (v["k"], v["o"]) == ("titel", "Anna Hagc")
+    # Omvänd ordning ger samma resultat.
+    load_graph.load_ontology(neo4j_session, exts[::-1], cfg, ctx=_ctx())
+    v = _one(neo4j_session, "MATCH (v:Vittne {id: 'A#anna hage'}) "
+             "RETURN v.namn_kalla AS k, v.namn_ocr AS o")
+    assert v["k"] == "titel" and v["o"] == "Anna Hagc"

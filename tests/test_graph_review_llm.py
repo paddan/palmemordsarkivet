@@ -184,6 +184,26 @@ def test_run_llm_review_rejects_missing_cloud_key_before_database_work(monkeypat
         review_llm.run_llm_review(profile="Moln")
 
 
+def test_run_llm_review_allows_local_endpoint_without_key(monkeypatch) -> None:
+    from graph import review_llm
+
+    monkeypatch.setattr(
+        review_llm._llm_config,
+        "load_profile",
+        lambda _name: {"backend_name": "oMLX (lokal)", "model": "lokal",
+                       "base_url": "http://localhost:8000/v1", "api_key_env": ""},
+    )
+    monkeypatch.delenv("OMLX_API_KEY", raising=False)
+    monkeypatch.setattr(
+        review_llm.state_db,
+        "connect",
+        lambda: (_ for _ in ()).throw(RuntimeError("nådde databasen")),
+    )
+    # Nyckelkontrollen ska släppa igenom; nästa steg (databasen) nås.
+    with pytest.raises(RuntimeError, match="nådde databasen"):
+        review_llm.run_llm_review(profile="Lokal")
+
+
 def test_run_llm_review_rejects_negative_limit_before_database_work(monkeypatch) -> None:
     from graph import review_llm
 

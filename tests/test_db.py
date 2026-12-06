@@ -120,8 +120,8 @@ def test_migration_017_drops_empty_map_tables_and_keeps_places(tmp_path):
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
         assert not tables & _OLD_MAP_TABLES
         assert conn.execute("SELECT name FROM map_places").fetchone()[0] == "Grand"
-        assert schema_version(conn) == 17
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 17
+        assert schema_version(conn) == 18
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 18
 
 
 @pytest.mark.parametrize("table,columns,values", [
@@ -171,7 +171,7 @@ def test_migration_017_rolls_back_ddl_when_recording_version_fails(tmp_path):
         conn.execute("DROP TRIGGER fail_version")
         conn.commit()
         init_schema(conn)
-        assert schema_version(conn) == 17
+        assert schema_version(conn) == 18
     finally:
         conn.close()
 
@@ -310,7 +310,7 @@ def test_init_schema_migrates_legacy_v4_fixture(tmp_path):
                 "SELECT version FROM schema_version ORDER BY version"
             )
         ]
-        assert versions == [4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, SCHEMA_VERSION]
+        assert versions == [4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, SCHEMA_VERSION]
     finally:
         conn.close()
 
@@ -1016,7 +1016,7 @@ def test_migration_012_creates_readings(tmp_path):
     migrated = connect(legacy)
     try:
         init_schema(migrated)
-        assert SCHEMA_VERSION == 17
+        assert SCHEMA_VERSION == 18
         assert migrated.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert _readings_cols(migrated) == _readings_cols(fresh)
         assert "reason" in _readings_cols(fresh)

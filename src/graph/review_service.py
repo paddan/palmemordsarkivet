@@ -80,13 +80,14 @@ def run_review(context=None) -> int:
 
 def connect_graph(*, uri: str, user: str):
     """Anslut med befintlig lösenordshantering, utan hemligheter i rapporter."""
+    from graph.driver_options import DRIVER_OPTIONS  # noqa: PLC0415
     from graph.viz import resolve_password
     from neo4j import GraphDatabase
 
     password = resolve_password()
     if not password:
         raise OperationFailed("Neo4j-lösenord saknas. Starta Neo4j först.")
-    return GraphDatabase.driver(uri, auth=(user, password))
+    return GraphDatabase.driver(uri, auth=(user, password), **DRIVER_OPTIONS)
 
 
 def _mention_key(row: dict) -> tuple:

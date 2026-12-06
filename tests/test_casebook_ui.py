@@ -163,9 +163,21 @@ def test_open_pdf_in_browser_uses_new_browser_tab(tmp_path, monkeypatch) -> None
         lambda url, new=0: calls.append((url, new)) or True,
     )
 
-    casebook_ui.open_pdf_in_browser(pdf, page=12)
+    monkeypatch.setattr(casebook_ui, "REDIRECT_DIR", tmp_path / "redir")
+    redirect = casebook_ui.page_redirect.__defaults__
+    monkeypatch.setattr(casebook_ui.page_redirect, "__defaults__", (tmp_path / "redir",))
 
-    assert calls == [(f"{pdf.resolve().as_uri()}#page=12", 2)]
+    casebook_ui.open_pdf_in_browser(pdf, page=12)
+    casebook_ui.open_pdf_in_browser(pdf)
+
+    # Med sida: en HTML-omdirigering (macOS open tappar #page på file://-adresser).
+    (url, new), (plain, _) = calls
+    assert new == 2 and url.startswith("file://") and url.endswith(".html")
+    page = Path(url.removeprefix("file://")).read_text(encoding="utf-8")
+    target = f"{pdf.resolve().as_uri()}#page=12"
+    assert f'location.replace("{target}")' in page and "http-equiv=\"refresh\"" in page
+    assert plain == pdf.resolve().as_uri()
+    assert redirect is not None
 
 
 def test_shared_css_sizes_the_usage_panel_below_body_text() -> None:
@@ -175,3 +187,38 @@ def test_shared_css_sizes_the_usage_panel_below_body_text() -> None:
     )
 
     assert ".palme-usage { font-size: 0.78rem;" in text
+
+
+def test_cite_roundtrips_and_bad_value_is_ignored():
+    from casebook_ui import resolve_cite
+    from citations import encode_cite
+
+    assert resolve_cite(encode_cite("Paret  gick\nmot")) == "Paret gick mot"
+    assert resolve_cite("%%%") is None and resolve_cite(None) is None
+    long = " ".join(["ord"] * 300)
+    assert len(resolve_cite(encode_cite(long))) <= 400
+
+
+def test_pdf_anchor_carries_cite_only_with_page(tmp_path):
+    from citations import pdf_anchor
+
+    pdf = tmp_path / "a.pdf"
+    assert "&cite=" in pdf_anchor(pdf, "x", page=2, cite="text")
+    assert "cite=" not in pdf_anchor(pdf, "x", cite="text")
+    assert "cite=" not in pdf_anchor(pdf, "x", page=2, cite=" ")
+
+
+def test_highlight_failure_falls_back_to_original(tmp_path, monkeypatch):
+    from casebook_ui import highlighted_pdf
+    from ontologi import pdf_markering
+
+    pdf = tmp_path / "a.pdf"
+    def boom(*_a, **_k):
+        raise RuntimeError("trasig")
+    monkeypatch.setattr(pdf_markering, "markera_pdf", boom)
+    assert highlighted_pdf(pdf, 2, "text") == pdf
+    monkeypatch.setattr(pdf_markering, "markera_pdf", lambda *_a: None)
+    assert highlighted_pdf(pdf, 2, "text") == pdf
+    monkeypatch.setattr(pdf_markering, "markera_pdf", lambda *_a: tmp_path / "m.pdf")
+    assert highlighted_pdf(pdf, 2, "text") == tmp_path / "m.pdf"
+    assert highlighted_pdf(pdf, None, "text") == pdf

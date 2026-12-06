@@ -17,14 +17,16 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 import casebook_ui  # noqa: E402
-import citations  # noqa: E402
 from graph import viz  # noqa: E402
-from ontologi import queries, review  # noqa: E402
+from ontologi import handelser_ui, queries, review  # noqa: E402
 from ontologi.config import SIGNALEMENT_TYPER, load_config  # noqa: E402
+from ontologi.source_view import markdown_text, render_source  # noqa: E402
+from ontologi.tider import NARHETER, RIKTNINGAR  # noqa: E402
 from ontologi.view import (  # noqa: E402
     AKTIVA_STATUS,
     contradiction_cards,
     geojson_features,
+    time_text,
     time_window_rows,
     timeline_frame,
     witness_groups,
@@ -34,21 +36,20 @@ from web_log import get_logger  # noqa: E402
 
 LOG = get_logger("mordnatten")
 OFFLINE = "Kunskapsgrafen svarar inte — starta den i Admin → Extraktion och graf."
+VYER = ["Händelser", "Översikt", "Identiteter", "Granskningskö", "Stickprov"]
 
 
-def _source(row: dict) -> None:
-    """Visa källans utdrag och en sidlänk utan att öppna någon state-databas."""
-    st.markdown(row.get("utdrag") or "Utdrag saknas.")
-    st.caption(f"Nr {row.get('nr') or row.get('stem')} · sida {row.get('sida')} · {row['status']}")
-    stem = row.get("stem") or ""
-    # Bara exakt filstam: ett gissat dokument är ingen källa.
-    for folder in ("files", "wpu_files"):
-        pdf = ROOT / "downloaded" / folder / f"{stem}.pdf"
-        if pdf.is_file() and pdf.resolve().parent == (ROOT / "downloaded" / folder).resolve():
-            st.markdown(citations.pdf_anchor(pdf, "Öppna PDF", page=row.get("sida")),
-                        unsafe_allow_html=True)
-            return
-    st.caption("Källans PDF finns inte lokalt.")
+def _source(row: dict, namn: str = "") -> None:
+    """Visa citatet i sidans sammanhang, med hela sidan hopfälld under.
+
+    Utdraget markeras i texten och — via PDF-länken — i en markerad kopia av
+    OCR-PDF:en. ``namn`` (bara identitetsgranskningen) understryker namnets ord;
+    ett maskerat vittnes namn får aldrig skickas hit.
+    """
+    sida = row.get("sida")
+    render_source(row.get("stem") or "", int(sida) if sida else 0, row.get("utdrag") or "",
+                  rubrik=f"Nr {row.get('nr') or row.get('stem')} · {row['status']}", root=ROOT,
+                  hojd=420, namn=[namn] if namn else [], kontext_rader=8)
 
 
 def _decide(session, operation, *args, **kwargs) -> None:
@@ -100,8 +101,7 @@ def _timeline(rows: list[dict]) -> str | None:
         x=alt.X("start:T", title="Klockslag", axis=alt.Axis(format="%H:%M"),
                 scale=alt.Scale(domain=[datetime(1986, 2, 28, 23), datetime(1986, 2, 28, 23, 40)])),
         y=alt.Y("handelse:N", title="Händelse", sort=order),
-        tooltip=["id:N", "vittne_text:N", "status:N",
-                 alt.Tooltip("start:T", format="%H:%M"), alt.Tooltip("slut:T", format="%H:%M")],
+        tooltip=["id:N", "vittne_text:N", "status:N", alt.Tooltip("tid_text:N", title="Tid")],
     )
     selection = alt.selection_point(name="observation", fields=["id"], nearest=True)
     intervals = chart.mark_rule(color="#6688aa").encode(x2="slut:T")
@@ -146,7 +146,7 @@ def _details(session, row: dict, all_rows: dict, cfg, places: list[dict]) -> Non
     """Granska vald aktiv observation och visa kopplade källor utan vittnesantaganden."""
     oid = row["id"]
     st.subheader("Vald observation")
-    st.write(witness_text(row))
+    st.write(markdown_text(witness_text(row)))
     place = row.get("plats") or {}
     event = row.get("handelse") or {}
     st.write(f"Händelse: {event.get('namn') or 'okänd'} · Plats: "
@@ -154,6 +154,10 @@ def _details(session, row: dict, all_rows: dict, cfg, places: list[dict]) -> Non
     current_time = _time_label(row)
     st.caption(f"Aktuell tid: {current_time} · "
                f"Osäkerhet: {row.get('osakerhet') or 'ej angiven'}")
+    if row.get("tid_harledd") and (h := row.get("harledning")) is not None:
+        st.caption(markdown_text(
+            f"Tiden är härledd ({h.riktning} {h.ankare_namn}, {h.narhet}; händelsen "
+            f"{h.ankare_fran}–{h.ankare_till}) — källan anger inget klockslag."))
     if row.get("tid_text"):
         st.caption(f"Ursprunglig tidsuppgift: {row['tid_text']}")
     _source(row)
@@ -179,17 +183,46 @@ def _details(session, row: dict, all_rows: dict, cfg, places: list[dict]) -> Non
         if place.get("id"):
             locations.setdefault(place["id"], place["namn"])
         event_ids, place_ids = [None, *events], [None, *locations]
+        # Tidstypen styr vilka fält som visas och ligger därför utanför formuläret
+        # (en radio i ett formulär ritar inte om förrän formuläret skickas).
+        current_type = row.get("tid_typ") or ("klockslag" if row.get("tid_fran") else "saknas")
+        tid_typ = st.radio("Tidstyp", TIDSTYPER, index=TIDSTYPER.index(current_type)
+                           if current_type in TIDSTYPER else 2, key=f"tidstyp_{oid}",
+                           format_func=TIDSTYP_ETIKETT.get, horizontal=True)
+        relation_now = row.get("relation") or {}
         with st.form(f"correct_{oid}"):
-            start = st.text_input("Tid från (HH:MM)", value=row.get("tid_fran") or "")
-            end = st.text_input("Tid till (HH:MM)", value=row.get("tid_till") or "")
+            start = end = ""
+            direction, closeness, anchor = RIKTNINGAR[1], NARHETER[0], None
+            if tid_typ == "klockslag":
+                start = st.text_input("Tid från (HH:MM)", value=row.get("tid_fran") or "")
+                end = st.text_input("Tid till (HH:MM)", value=row.get("tid_till") or "")
+            elif tid_typ == "relativ":
+                direction = st.selectbox(
+                    "Riktning", RIKTNINGAR, index=RIKTNINGAR.index(relation_now["riktning"])
+                    if relation_now.get("riktning") in RIKTNINGAR else 1)
+                closeness = st.selectbox(
+                    "Närhet", NARHETER, index=NARHETER.index(relation_now["narhet"])
+                    if relation_now.get("narhet") in NARHETER else 0)
+                anchor_ids = [None, *events]
+                anchor = st.selectbox(
+                    "Ankarhändelse", anchor_ids, format_func=lambda i: events.get(i, "Inget ankare"),
+                    index=anchor_ids.index(relation_now.get("ankare"))
+                    if relation_now.get("ankare") in anchor_ids else 0)
             hid = st.selectbox("Händelse", event_ids, index=event_ids.index(event.get("id")),
                                format_func=lambda i: events.get(i, "Ingen händelse"))
             pid = st.selectbox("Plats", place_ids, index=place_ids.index(place.get("id")),
                                format_func=lambda i: locations.get(i, "Ingen plats"))
             save = st.form_submit_button("Rätta")
+        if (original := row.get("original")) is not None:
+            st.caption(markdown_text(f"rättad från: {_original_label(original, events)} (LLM)"))
         if save:
-            _decide(session, review.correct_observation, oid, tid_fran=start.strip() or None,
-                    tid_till=end.strip() or None, handelse_id=hid, kartplats_id=pid)
+            klock = tid_typ == "klockslag"
+            _decide(session, review.correct_observation, oid, tid_typ=tid_typ,
+                    tid_fran=(start.strip() or None) if klock else None,
+                    tid_till=(end.strip() or None) if klock else None,
+                    relation={"riktning": direction, "narhet": closeness, "ankare": anchor}
+                    if tid_typ == "relativ" else None,
+                    handelse_id=hid, kartplats_id=pid)
     if place.get("lat") is None or place.get("lon") is None:
         with st.expander("Ange koordinater"):
             with st.form(f"place_{oid}"):
@@ -222,99 +255,204 @@ def _details(session, row: dict, all_rows: dict, cfg, places: list[dict]) -> Non
                 _decide(session, review.add_kan_vara, person["id"], key_person)
 
 
+TIDSTYPER = ("klockslag", "relativ", "saknas")
+TIDSTYP_ETIKETT = {"klockslag": "Klockslag", "relativ": "Relativ (före/efter en händelse)",
+                   "saknas": "Tid saknas"}
+
+
+def _original_label(original: dict, events: dict[str, str]) -> str:
+    """Den ursprungliga (LLM-lästa) tidsuppgiften som kort text.
+
+    Ankaret visas med händelsens namn; ett okänt id visas som det är.
+    """
+    typ = original.get("tid_typ")
+    if typ == "relativ" or original.get("relation_riktning"):
+        ankare = original.get("relation_ankare")
+        delar = [original.get("relation_narhet"), original.get("relation_riktning"),
+                 events.get(ankare, ankare) if ankare else None]
+        return "relativ: " + " ".join(d for d in delar if d)
+    if original.get("tid_fran"):
+        till = original.get("tid_till")
+        return f"{original['tid_fran']}–{till}" if till else original["tid_fran"]
+    return "tid saknas"
+
+
 def _time_label(row: dict) -> str:
-    """Visa aktuellt tidsintervall, även efter en rättning."""
-    start, end = row.get("tid_fran"), row.get("tid_till")
-    return f"{start}–{end}" if start and end and start != end else start or "utan tid"
+    """Visa effektivt tidsintervall, även efter en rättning; härledd tid märks."""
+    label: str = time_text(row)
+    return label
 
 
-def _identity_decision(session, group: dict, rows_by_id: dict[str, dict], service) -> None:
-    """Visa beläggen för en vald namn- eller identitetsgrupp."""
+STATUS_ETIKETT = {"godkänd": "✓ samma person (godkänd)", "avvisad": "✗ inte samma person (avvisad)",
+                  "obeslutad": "○ inget beslut"}
+BLOCKED_KEY = "mordnatten_identity_blocked"
+
+
+def _approve_identity(session, service, anchor: str, ids: list[str], evidence: dict,
+                      label) -> None:
+    """Godkänn en eller flera kopplingar i ett klick.
+
+    Förhandsvisningen körs fortfarande — den är spärren mot avvisningar via
+    mellanled och mot att underlaget ändrats — men som ett internt steg. Blockerade
+    poster hoppas över och skälet visas efter sparandet.
+    """
+    def plan_for(member_ids):
+        return service.preview_identity_group(
+            session, anchor_id=anchor, member_ids=member_ids,
+            evidence={k: v for k, v in evidence.items() if k in member_ids})
+
+    try:
+        first = plan_for(ids)
+        ok = [i for i in ids if i not in first["blocked"]]
+        plan = plan_for(ok) if ok and len(ok) != len(ids) else first
+    except ValueError as exc:
+        st.error(f"Kan inte godkänna: {exc}")
+        return
+    except Exception as exc:  # noqa: BLE001 — frånkopplad graf
+        LOG.error("Identitetsförhandsvisning misslyckades: feltyp=%s", type(exc).__name__)
+        st.error(OFFLINE)
+        return
+    blocked = [f"{label(wid)} · {reason}" for wid, reason in first["blocked"].items()]
+    LOG.debug("Identitetsgodkännande %s: valda=%s godkänns=%s blockerade=%d",
+              anchor, ids, ok, len(ids) - len(ok))
+    if not ok:
+        for text in blocked:
+            st.warning(text)
+        return
+    if not (plan["add"] or plan["approve"]):
+        st.info("Kopplingen är redan godkänd.")
+        return
+    st.session_state[BLOCKED_KEY] = blocked
+    _decide(session, service.apply_identity_group, anchor_id=anchor, member_ids=ok,
+            evidence={k: v for k, v in evidence.items() if k in ok}, expected=plan["token"])
+
+
+def _identity_decision(session, group: dict, rows_by_id: dict[str, dict], service,
+                       others: list[dict] | None = None) -> None:
+    """Granska en namngrupp post för post mot en referenspost.
+
+    Varje post har egna knappar (samma person / inte samma person) och en status
+    mot referensposten. Poster med liknande namn (``group["similar"]``, t.ex.
+    "Engström" till "Stig Engström") ingår, och andra namngivna poster kan läggas
+    till via sökning — annars blev samma person två poster.
+    """
     members = {row["id"]: row for row in group["members"]}
-    st.caption(f"{len(members)} vittnesposter · {len(group['approved_pairs'])} godkända · "
-               f"{len(group['rejected_pairs'])} avvisade kopplingar")
+    similar = {row["id"]: row for row in group.get("similar", []) if row["id"] not in members}
+    rest = {row["id"]: row for row in sorted(others or [], key=lambda w: (w["namn"], w["id"]))
+            if row["id"] not in members and row["id"] not in similar}
+    st.caption(f"{len(members)} vittnesposter · {len(similar)} med liknande namn · "
+               f"{len(group['approved_pairs'])} godkända · "
+               f"{len(group['rejected_pairs'])} avvisade kopplingar · "
+               f"{group.get('pending', 0)} beslut kvar")
     if group["conflict"]:
         st.warning("Gruppen innehåller motstridiga identitetsbeslut.")
-    for a, b in group["rejected_pairs"]:
-        st.caption(f"Avvisad koppling: {a} ↔ {b}")
-    if len(members) < 2:
+    for text in st.session_state.pop(BLOCKED_KEY, []):
+        st.warning(f"Inte godkänd: {text}")
+    if len(members) + len(similar) < 2:
         return
     group_key = group["name_key"]
+    every = {**members, **similar, **rest}
 
     def label(witness_id: str) -> str:
-        member = members[witness_id]
-        return f"{member['namn']} · {member.get('stem') or witness_id}"
+        member = every[witness_id]
+        mark = " · liknande namn" if witness_id in similar else (
+            " · annat namn" if witness_id in rest else "")
+        return f"{member['namn']} · {member.get('stem') or witness_id}{mark}"
 
     anchor = st.selectbox("Referenspost", list(members), format_func=label,
-                          key=f"identity_anchor_{group_key}")
-    available = [wid for wid in members if wid != anchor]
-    members_key = f"identity_members_{group_key}_{anchor}"
-    if st.button("Välj alla vittnesposter", key=f"identity_all_{group_key}_{anchor}"):
-        st.session_state[members_key] = available
-    selected = st.multiselect("Vittnesposter att jämföra", available, format_func=label, key=members_key)
+                          key=f"identity_anchor_{group_key}",
+                          help="Posten de andra jämförs med. Ett godkännande kopplar posten "
+                               "till referenspostens identitet.")
+    suggested = [wid for wid in [*members, *similar] if wid != anchor]
+    extra = st.multiselect("Lägg till annan vittnespost", list(rest), format_func=label,
+                           key=f"identity_extra_{group_key}_{anchor}",
+                           help="Skriv för att söka bland alla andra namngivna vittnesposter, "
+                                "t.ex. en OCR-felstavning av namnet.")
+    if similar:
+        LOG.debug("Identitetsgrupp %s: liknande namn %s", group_key,
+                  sorted({row["namn"] for row in similar.values()}))
+    status = {wid: service.decision_status(group, anchor, wid) for wid in [*suggested, *extra]}
+    undecided = [wid for wid in suggested if status[wid] == "obeslutad"]
     evidence: dict[str, dict] = {}
-    for wid in [anchor, *selected]:
-        with st.expander(label(wid)):
-            ids = [oid for oid in members[wid]["observation_ids"] if oid in rows_by_id
+    for wid in [anchor, *suggested, *extra]:
+        head = label(wid) if wid == anchor else f"{label(wid)} — {STATUS_ETIKETT[status[wid]]}"
+        with st.expander(("Referenspost: " if wid == anchor else "") + head,
+                         expanded=wid == anchor or status[wid] == "obeslutad"):
+            ids = [oid for oid in every[wid]["observation_ids"] if oid in rows_by_id
                    and rows_by_id[oid].get("status") in AKTIVA_STATUS]
             if not ids:
                 st.caption("Ingen aktiv källobservation för den här posten.")
                 continue
             oid = st.selectbox("Källobservation", ids, key=f"identity_source_{group_key}_{wid}")
             row = rows_by_id[oid]
-            _source(row)
-            if wid != anchor and st.checkbox("Källan hänvisar uttryckligen till referensposten",
-                                             key=f"identity_evidence_{group_key}_{anchor}_{oid}"):
+            _source(row, every[wid].get("namn") or "")
+            if wid == anchor:
+                continue
+            if st.checkbox("Källan hänvisar uttryckligen till referensposten",
+                           key=f"identity_evidence_{group_key}_{anchor}_{oid}"):
                 evidence[wid] = {"stem": row["stem"], "sida": row["sida"], "observation_id": oid}
-    preview_key = "mordnatten_identity_preview"
-    selection = (anchor, tuple(sorted(selected)), evidence)
-    if st.button("Förhandsvisa gruppbeslut", disabled=not selected):
-        st.session_state.pop(preview_key, None)
-        try:
-            preview = service.preview_identity_group(session, anchor_id=anchor,
-                                                     member_ids=selected, evidence=evidence)
-        except ValueError as exc:
-            st.error(f"Kan inte förhandsvisa: {exc}")
-        else:
-            st.session_state[preview_key] = (selection, preview)
-    saved = st.session_state.get(preview_key)
-    if saved and saved[0] == selection:
-        preview = saved[1]
-        st.write(f"{len(preview['add'])} nya · {len(preview['approve'])} att godkänna · "
-                 f"{len(preview['already_approved'])} redan godkända")
-        strong = [wid for wid, proof in preview["evidence"].items()
-                  if proof["regel"] == "namn_och_hänvisning"]
-        if strong:
-            st.caption(f"{len(strong)} av posterna har både exakt namn och uttrycklig källhänvisning.")
-        for wid, reason in preview["blocked"].items():
-            st.warning(f"{label(wid)} · {reason}")
-        if st.button("Godkänn gruppbeslut", disabled=bool(preview["blocked"])
-                     or not (preview["add"] or preview["approve"])):
-            st.session_state.pop(preview_key, None)
-            _decide(session, service.apply_identity_group, anchor_id=anchor, member_ids=selected,
-                    evidence=evidence, expected=preview["token"])
-    if len(selected) == 1 and st.button("Avvisa koppling", key=f"identity_reject_{anchor}_{selected[0]}"):
-        st.session_state.pop(preview_key, None)
-        _decide(session, service.reject_identity_pair, anchor, selected[0])
+            yes, no = st.columns(2)
+            if yes.button("Samma person", key=f"identity_ok_{anchor}_{wid}", type="primary",
+                          disabled=status[wid] == "godkänd"):
+                _approve_identity(session, service, anchor, [wid], evidence, label)
+            if no.button("Inte samma person", key=f"identity_no_{anchor}_{wid}",
+                         disabled=status[wid] == "avvisad"):
+                _decide(session, service.reject_identity_pair, anchor, wid)
+    if len(undecided) > 1 and st.button(
+            f"Samma person: alla {len(undecided)} obeslutade",
+            key=f"identity_all_{group_key}_{anchor}",
+            help="Godkänner varje obeslutad post med samma eller liknande namn mot "
+                 "referensposten. Poster som en tidigare avvisning spärrar hoppas över."):
+        _approve_identity(session, service, anchor, undecided, evidence, label)
 
 
 def _render_identities(session, rows: list[dict]) -> None:
-    """Rita en identitetsgrupp i taget från grafens fullständiga länkar."""
+    """Rita en identitetsgrupp i taget; grupper med beslut kvar först."""
     from ontologi import identity_review
 
     st.subheader("Identiteter")
-    st.caption("Granska beläggen för ett namn tillsammans. Likadana namn är ett identitetsförslag.")
+    st.caption("Granska beläggen för ett namn tillsammans. Likadana och liknande namn är "
+               "identitetsförslag; varje post godkänns eller avvisas mot en referenspost.")
     rows_by_id = {row["id"]: row for row in rows}
-    groups = {group["name_key"]: group for group in
-              identity_review.plan_groups(identity_review.load_witnesses(session))
-              if len(group["members"]) > 1}
+    witnesses = identity_review.load_witnesses(session)
+    plan = identity_review.plan_groups(witnesses)
+    named = [w for group in plan for w in group["members"] if w.get("observation_ids")]
+    named = list({w["id"]: w for w in named}.values())
+    # Även en ensam post visas när ett liknande namn finns ("Engström" → "Stig Engström").
+    groups = {group["name_key"]: group for group in plan
+              if len(group["members"]) > 1 or group.get("similar")}
+    pending = sum(1 for g in groups.values() if g.get("pending"))
+    LOG.debug("Identitetsgrupper: %d (varav %d med liknande namn, %d med beslut kvar)",
+              len(groups), sum(1 for g in groups.values() if g.get("similar")), pending)
     if not groups:
         st.info("Inga identitetsgrupper att granska.")
         return
-    name = st.selectbox("Identitetsgrupp", list(groups), index=None,
-                        format_func=lambda key: groups[key]["members"][0]["namn"])
+    only_open = st.toggle(f"Bara grupper med beslut kvar ({pending} av {len(groups)})",
+                          value=True, key="identity_only_open")
+    keys = sorted(groups, key=lambda k: (not groups[k].get("pending"), k))
+    if only_open:
+        keys = [k for k in keys if groups[k].get("pending")]
+    if not keys:
+        st.success("Alla identitetsgrupper har beslut.")
+        return
+
+    def group_label(key: str) -> str:
+        group = groups[key]
+        left = group.get("pending", 0)
+        text = (f"⚠ {left} beslut kvar · " if left else "✓ ") + \
+            f"{group['members'][0]['namn']} ({len(group['members'])})"
+        if group.get("similar"):
+            names = sorted({w["namn"] for w in group["similar"]})
+            text += " · liknande: " + ", ".join(names)
+        return text
+
+    name = st.selectbox("Identitetsgrupp", keys, index=None, format_func=group_label)
     if name is not None:
-        _identity_decision(session, groups[name], rows_by_id, identity_review)
+        _identity_decision(session, groups[name], rows_by_id, identity_review, others=named)
+
+
+QUEUE_STATUS = {"ogranskad": "○ att granska", "godkänd": "✓ godkänd", "rättad": "✓ rättad",
+                "avvisad": "✗ avvisad"}
 
 
 def _render_queue(session, rows: list[dict], places: list[dict], cfg) -> None:
@@ -326,21 +464,35 @@ def _render_queue(session, rows: list[dict], places: list[dict], cfg) -> None:
     event = st.selectbox("Händelse i kön", list(events), index=None, format_func=events.__getitem__)
     active = [row for row in rows if row.get("status") in AKTIVA_STATUS]
     active_by_id = {row["id"]: row for row in active}
+    # Avvisade ligger utanför de aktiva men visas som klara när växeln är på.
+    all_by_id = {**{row["id"]: row for row in rows if row.get("status") == "avvisad"},
+                 **active_by_id}
     cited_ids, cited_groups = resolve_cited_rows(active, st.session_state.get(CITED_PAGES_KEY, set()))
     contradictions = queries.find_contradictions(active)
-    entries = build_queue(active, contradictions, cited_ids=cited_ids)
-    visible = [entry for entry in entries if event is None or
-               (active_by_id[entry["observation_id"]].get("handelse") or {}).get("id") == event]
+    entries = build_queue(list(all_by_id.values()), contradictions, cited_ids=cited_ids,
+                          include_reviewed=True)
+    in_event = [entry for entry in entries if event is None or
+                (all_by_id[entry["observation_id"]].get("handelse") or {}).get("id") == event]
     reason = st.selectbox("Anledning", ["motsägelse", "osäkerhet", "oklar attribution", "citerad"],
                           index=None, key="mordnatten_queue_reason")
-    visible = [entry for entry in visible if reason is None or reason in entry["reasons"]]
-    st.caption(f"{len(visible)} observationer i urvalet")
+    in_event = [entry for entry in in_event if reason is None or reason in entry["reasons"]]
+    todo = sum(1 for entry in in_event if not entry["klar"])
+    done = len(in_event) - todo
+    show_done = st.toggle(f"Visa även granskade ({done})", key="mordnatten_queue_show_done")
+    visible = [entry for entry in in_event if show_done or not entry["klar"]]
+    st.caption(f"{todo} att granska · {done} klara i urvalet")
+    if in_event:
+        st.progress(done / len(in_event))
+    LOG.debug("Granskningskö: att granska=%d klara=%d visade=%d händelse=%s skäl=%s",
+              todo, done, len(visible), event, reason)
     if visible:
         by_id = {entry["observation_id"]: entry for entry in visible}
 
         def queue_label(oid: str) -> str:
-            row = active_by_id[oid]
-            return f"{row.get('nr') or row.get('stem')} · sida {row.get('sida')} · " + ", ".join(by_id[oid]["reasons"])
+            row = all_by_id[oid]
+            mark = QUEUE_STATUS.get(str(row.get("status")), str(row.get("status")))
+            return (f"{mark} · {row.get('nr') or row.get('stem')} · sida {row.get('sida')} · "
+                    + ", ".join(by_id[oid]["reasons"]))
 
         pages = (len(visible) + 19) // 20
         if st.session_state.get("mordnatten_queue_page", 1) > pages:
@@ -349,13 +501,16 @@ def _render_queue(session, rows: list[dict], places: list[dict], cfg) -> None:
                                    key="mordnatten_queue_page")) if pages > 1 else 1
         ids = [entry["observation_id"] for entry in visible[(page - 1) * 20:page * 20]]
         oid = st.selectbox("Observation i kön", ids, format_func=queue_label)
+        st.markdown(f"**Status:** {QUEUE_STATUS.get(str(all_by_id[oid].get('status')), '')}")
         for other in by_id[oid]["counterpart_ids"]:
             with st.expander(f"Motpart · {other}"):
                 for conflict in by_id[oid]["contradictions"]:
                     if other in (conflict["a"], conflict["b"]):
                         st.write(f"{conflict['slag']} · {conflict['skal']}")
                 _source(active_by_id[other])
-        _details(session, active_by_id[oid], active_by_id, cfg, places)
+        _details(session, all_by_id[oid], all_by_id, cfg, places)
+    elif done:
+        st.success("Alla observationer i urvalet är granskade.")
     else:
         st.info("Inga ogranskade observationer matchar kön.")
     cited_groups = {key: ids for key, ids in cited_groups.items() if any(
@@ -373,10 +528,28 @@ def _render_queue(session, rows: list[dict], places: list[dict], cfg) -> None:
                 _details(session, active_by_id[selected], active_by_id, cfg, places)
 
 
-def _render(session, rows: list[dict], places: list[dict], cfg) -> None:
+def _spegla_vy() -> None:
+    """``on_change``: spegla vyvalet så det överlever en körning där kontrollen saknas."""
+    if st.session_state.get("mordnatten_vy"):
+        st.session_state["mordnatten_vy_sparad"] = st.session_state["mordnatten_vy"]
+
+
+def _vyval() -> str:
+    """Rita vyvalet; en avmarkerad kontroll ger Händelser.
+
+    Startvärdet sätts via session state i stället för ``default`` — båda samtidigt
+    ger Streamlits varning om dubbla startvärden.
+    """
+    if "mordnatten_vy" not in st.session_state:
+        st.session_state["mordnatten_vy"] = st.session_state.get("mordnatten_vy_sparad", VYER[0])
+    mode = st.segmented_control("Vy", VYER, key="mordnatten_vy", on_change=_spegla_vy,
+                                label_visibility="collapsed") or VYER[0]
+    LOG.debug("Vald vy: %s", mode)
+    return mode
+
+
+def _render(session, rows: list[dict], places: list[dict], cfg, mode: str) -> None:
     """Rita den valda vyn över observationer och granskning."""
-    mode = st.segmented_control("Vy", ["Översikt", "Identiteter", "Granskningskö", "Stickprov"],
-                                default="Översikt", key="mordnatten_mode", label_visibility="collapsed")
     if mode == "Identiteter":
         _render_identities(session, rows)
         return
@@ -429,7 +602,8 @@ def _render(session, rows: list[dict], places: list[dict], cfg) -> None:
     if selected in {r["id"] for r in visible}:
         selected_row = all_rows[selected]
         st.session_state["mordnatten_time_window"] = (
-            selected_row["tid_fran"], selected_row.get("tid_till") or selected_row["tid_fran"])
+            selected_row["tid_eff_fran"],
+            selected_row.get("tid_eff_till") or selected_row["tid_eff_fran"])
     window = st.session_state.get("mordnatten_time_window")
     map_column, conflict_column = st.columns(2)
     with map_column:
@@ -506,10 +680,17 @@ def _render(session, rows: list[dict], places: list[dict], cfg) -> None:
 def main() -> None:
     """Anslut bara till Neo4j i sidkörningen och stäng sessionen vid varje rerun."""
     st.set_page_config(page_title="Palmemordsarkivet — Mordnatten", layout="wide")
-    casebook_ui.render_page_header("Mordnatten", "Observationer 23.00–23.40 med källa och granskningsstatus")
+    casebook_ui.render_page_header("Mordnatten", "Händelser med belägg och observationer kring mordnatten")
     casebook_ui.render_pdf_opener(ROOT)
     if notice := st.session_state.pop("mordnatten_notice", None):
         st.toast(notice)
+    mode = _vyval()
+    if mode == "Händelser":
+        # Händelsefilen är sanningen; vyn fungerar även när grafen är nere och läser
+        # själv konfigurationen (efter filens hash).
+        handelser_ui.render_handelser(root=handelser_ui.ROOT, text_dir=handelser_ui.TEXT_DIR,
+                                      graf=handelser_ui.graf_session)
+        return
     try:
         cfg = load_config()
     except ValueError as exc:
@@ -524,13 +705,15 @@ def main() -> None:
         driver = viz.connect(password)
         with driver.session() as session:
             try:
-                rows = queries.fetch_observations(session, med_inaktuella=True)
+                # Härledda tider räknas vid varje läsning ur aktuella händelsefönster.
+                rows = queries.with_effective_times(
+                    queries.fetch_observations(session, med_inaktuella=True), cfg)
                 places = session.run("MATCH (p:Kartplats) RETURN p.id AS id, p.namn AS namn ORDER BY namn").data()
             except Exception as exc:  # noqa: BLE001 — läsfel får inte tömma hela sidan
                 LOG.warning("Kunde inte läsa mordnatten: feltyp=%s", type(exc).__name__)
                 st.error(OFFLINE)
                 return
-            _render(session, rows, places, cfg)
+            _render(session, rows, places, cfg, mode)
     except Exception as exc:  # noqa: BLE001 — frånkopplad Neo4j eller saknad drivrutin
         LOG.error("Mordnatten kunde inte visas: feltyp=%s", type(exc).__name__)
         st.error(OFFLINE)

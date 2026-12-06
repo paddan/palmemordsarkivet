@@ -419,3 +419,36 @@ def test_resolve_runtime_profile_rejects_unknown_backend_name() -> None:
 
     with pytest.raises(ValueError, match="Borttagen backend"):
         config.resolve_runtime_profile(profile, catalog, environ={})
+
+
+@pytest.mark.parametrize("url, lokal", [
+    ("http://127.0.0.1:8000/v1", True),
+    ("http://localhost:1234/v1", True),
+    ("http://LOCALHOST:1234/v1", True),
+    ("http://[::1]:8000/v1", True),
+    ("https://openrouter.ai/api/v1", False),
+    ("http://192.168.1.10:8000/v1", False),
+    ("", False),
+])
+def test_is_local_endpoint(url, lokal) -> None:
+    assert config.is_local_endpoint(url) is lokal
+
+
+@pytest.mark.parametrize("cfg, saknas", [
+    # Lokal endpoint: nyckeln behövs inte även om katalogen anger en variabel.
+    ({"kind": "openai", "api_key_env": "OMLX_API_KEY", "api_key": "",
+      "base_url": "http://127.0.0.1:8000/v1"}, False),
+    # Fjärr-endpoint utan nyckel avvisas.
+    ({"kind": "openai", "api_key_env": "OMLX_API_KEY", "api_key": "",
+      "base_url": "http://192.168.1.10:8000/v1"}, True),
+    ({"kind": "openai", "api_key_env": "OPENAI_API_KEY", "api_key": "",
+      "base_url": ""}, True),
+    ({"kind": "openai", "api_key_env": "OPENAI_API_KEY", "api_key": "x",
+      "base_url": ""}, False),
+    ({"kind": "openai", "api_key_env": "", "api_key": "", "base_url": ""}, False),
+    # Claude-vägen har egen nyckelhantering.
+    ({"kind": "claude", "api_key_env": "ANTHROPIC_API_KEY", "api_key": "",
+      "base_url": ""}, False),
+])
+def test_missing_api_key(cfg, saknas) -> None:
+    assert config.missing_api_key(cfg) is saknas

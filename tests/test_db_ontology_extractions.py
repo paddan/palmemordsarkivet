@@ -80,3 +80,41 @@ def test_list_is_sorted_by_stem_and_page(conn):
     assert [(r["pdf_stem"], r["sida"]) for r in db.list_ontology_extractions(conn)] == [
         ("a", 1), ("a", 2), ("b", 1),
     ]
+
+
+def test_migration_18_adds_fingerprint_columns(tmp_path):
+    path = tmp_path / "v17.db"
+    c = connect(path)
+    init_schema(c)
+    for tabell in ("ontology_extractions", "ontology_failures"):
+        c.execute(f"ALTER TABLE {tabell} DROP COLUMN handelser_fp")
+    c.execute("DELETE FROM schema_version WHERE version >= 18")
+    c.execute("PRAGMA user_version = 17")
+    c.commit()
+    c.close()
+    c = connect(path)
+    try:
+        init_schema(c)
+        assert schema_version(c) == SCHEMA_VERSION
+        for tabell in ("ontology_extractions", "ontology_failures"):
+            kolumner = {r[1] for r in c.execute(f"PRAGMA table_info({tabell})")}
+            assert "handelser_fp" in kolumner
+    finally:
+        c.close()
+
+
+def test_upsert_and_list_keep_fingerprint(conn):
+    db.upsert_ontology_extraction(conn, _row(handelser_fp="fp1"))
+    assert db.list_ontology_extractions(conn)[0]["handelser_fp"] == "fp1"
+    db.upsert_ontology_extraction(conn, _row())
+    assert db.list_ontology_extractions(conn)[0]["handelser_fp"] is None
+
+
+def test_extraktioner_med_handelser_fp_counts(conn):
+    db.upsert_ontology_extraction(conn, _row(sida=1, handelser_fp="nytt"))
+    db.upsert_ontology_extraction(conn, _row(sida=2, handelser_fp="gammalt"))
+    db.upsert_ontology_extraction(conn, _row(sida=3, handelser_fp="gammalt"))
+    db.upsert_ontology_extraction(conn, _row(sida=4))  # NULL är redan inaktuell
+    assert db.extraktioner_med_handelser_fp(conn, "nytt") == 1
+    assert db.extraktioner_med_handelser_fp(conn, "gammalt") == 2
+    assert db.extraktioner_med_handelser_fp(conn, "okänt") == 0

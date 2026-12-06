@@ -30,7 +30,8 @@ def test_timeline_applies_arguments_and_overlapping_window(monkeypatch):
         assert session == "session"
         assert kwargs == {"handelse_id": "skotten", "nyckelperson_id": "garningsmannen",
                           "bara_granskade": True}
-        base = {"sida": 1, "status": "godkänd", "vittne": {"typ": "vittne", "namn": "Anna Berg"}}
+        base = {"sida": 1, "status": "godkänd", "tid_typ": "klockslag",
+                "vittne": {"typ": "vittne", "namn": "Anna Berg"}}
         return [dict(base, id="a", stem="A", tid_fran="23:20", tid_till="23:22"),
                 dict(base, id="b", stem="B", tid_fran="23:30"),
                 dict(base, id="c", stem="C", tid_fran="23:21", vittne={"typ": "maskad", "namn": "Anna Berg"})]
@@ -41,6 +42,34 @@ def test_timeline_applies_arguments_and_overlapping_window(monkeypatch):
                                fran="23:21", till="23:25", bara_granskade=True)
     assert 'source: "A.txt"' in text
     assert 'source: "B.txt"' not in text and 'source: "C.txt"' not in text
+
+
+def test_tool_timeline_window_uses_effective_time(monkeypatch):
+    @contextmanager
+    def opened():
+        yield "session"
+
+    def rows(session, **kwargs):
+        base = {"sida": 1, "status": "ogranskad", "vittne": {"typ": "vittne", "namn": "Anna"}}
+        efter_filmen = {"riktning": "efter", "narhet": "strax", "ankare": "grand-slut"}
+        return [
+            # Härledd 23:12–23:22 överlappar fönstret trots att tid_fran saknas.
+            dict(base, id="r", stem="R", tid_typ="relativ", tid_fran=None, tid_till=None,
+                 tid_text="strax efter filmen", relation=efter_filmen),
+            dict(base, id="k", stem="K", tid_typ="klockslag", tid_fran="23:00",
+                 tid_till="23:01", relation=None),
+            # En relativ uppgift utan ankare har ingen effektiv tid och faller bort.
+            dict(base, id="u", stem="U", tid_typ="relativ", tid_fran=None, tid_till=None,
+                 tid_text="en stund senare", relation=None),
+        ]
+
+    monkeypatch.setattr(tools, "open_session", opened)
+    monkeypatch.setattr(tools, "fetch_observations", rows)
+    text = tools.tool_timeline(fran="23:20", till="23:25")
+    assert 'source: "R.txt"' in text
+    assert 'source: "K.txt"' not in text and 'source: "U.txt"' not in text
+    assert "(härledd: efter Filmen på Grand slutar, strax)" in text
+    assert 'source: "R.txt"' not in tools.tool_timeline(fran="23:30", till="23:40")
 
 
 def test_invalid_arguments_return_guidance():
@@ -112,11 +141,13 @@ def test_tools_read_real_graph_and_exact_document_sources(neo4j_session, monkeyp
     neo4j_session.run("MATCH (d:Dokument {stem: $stem}) "
                       "CREATE (d)-[:INGÅR_I]->(u:Uppslag {kod:'D-4991'}) "
                       "CREATE (:Dokument {stem:'Annat'})-[:INGÅR_I]->(u)", stem=stem).consume()
-    observation = {"index": 0, "tid_text": "23.21", "tid_fran": "23:21", "tid_till": "23:22",
+    observation = {"index": 0, "tid_typ": "klockslag", "tid_text": "23.21",
+                   "tid_fran": "23:21", "tid_till": "23:22", "relation": None,
                    "plats": {"namn_ra": "Tunnelgatan", "kartplats_namn": "Tunnelgatan / trapporna",
                              "lat": 59.33734, "lon": 18.06519, "match": "exact"},
                    "handelse_id": "skotten", "vittne": {"namn": None, "maskad": True,
-                   "kategori": "namn", "roll": "vittne"}, "observerade": [],
+                   "kategori": "namn", "roll": "vittne", "namn_kalla": "okänd",
+                   "namn_ocr": None}, "observerade": [],
                    "utdrag": "Jag såg något hända.", "osakerhet": None}
     ext = {"pdf_stem": stem, "sida": 1, "text_hash": "f" * 64, "schemaversion": 1,
            "profile": "test", "model": "test", "raw": "{}", "parsed": {"observationer": [observation]},
@@ -127,3 +158,17 @@ def test_tools_read_real_graph_and_exact_document_sources(neo4j_session, monkeyp
     doc = tools.tool_document_context(source=f"{stem}.txt")
     assert "Testtitel" in doc and "D-4991 (1 andra dokument)" in doc and "ogranskad: 1" in doc
     assert tools.stems_for_filter(handelse="skotten", uppslag="d4991") == {stem}
+
+
+@pytest.mark.parametrize("anrop", [tools.tool_timeline, tools.tool_contradictions])
+def test_broken_config_gives_notice_not_exception(monkeypatch, anrop):
+    def trasig():
+        raise ValueError("ankarhandelser.json: dubblett-id skotten")
+
+    def aldrig():
+        raise AssertionError("grafen ska inte öppnas när konfigurationen är trasig")
+
+    monkeypatch.setattr(tools, "load_config", trasig)
+    monkeypatch.setattr(tools, "open_session", aldrig)
+    text = anrop()
+    assert "Ontologins konfiguration kan inte läsas: ankarhandelser.json: dubblett-id skotten" in text

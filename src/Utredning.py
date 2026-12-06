@@ -844,7 +844,7 @@ OPENAI_TOOLS: list[Any] = [
         "type": "function",
         "function": {
             "name": "timeline",
-            "description": "Hämta observationer om ett tidsförlopp. Läs källsidan med get_page före citat.",
+            "description": "Hämta observationer om ett tidsförlopp. Härledda tider (ur relativa uppgifter) märks som härledda och namnets källa anges när namnet kommer ur sidans OCR-text. Läs källsidan med get_page före citat.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -863,7 +863,7 @@ OPENAI_TOOLS: list[Any] = [
         "type": "function",
         "function": {
             "name": "find_contradictions",
-            "description": "Hitta motstridiga uppgifter. Läs båda källsidorna med get_page före citat.",
+            "description": "Hitta motstridiga uppgifter. Tider jämförs bara mellan uttalade klockslag, aldrig härledda tider. Läs båda källsidorna med get_page före citat.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1376,6 +1376,8 @@ async def stream_openai(user_msg: str, placeholder, parts: list[str], cfg) -> No
                 # Be om tokenräkningen i ett eget slut-chunk (stöds av
                 # OpenAI-kompatibla servrar).
                 stream_options={"include_usage": True},
+                # Profilens modellinställningar (Admin → LLM-konfiguration).
+                **_llm_config.sampling_kwargs(cfg),
             )
         except NotFoundError as exc:
             hint = ""
@@ -1544,6 +1546,7 @@ async def _answer_without_tools(client: Any, cfg: dict, messages: list[Any]) -> 
             },
         ],
         tool_choice="none",
+        **_llm_config.sampling_kwargs(cfg),
     )
     return response.choices[0].message.content or ""
 
@@ -1614,6 +1617,7 @@ async def stream_openai_mcp(
                     tools=_leads_only_tools()
                     if reserverad
                     else active_tools(web_search_on and web_searches < web_search_budget),
+                    **_llm_config.sampling_kwargs(cfg),
                 )
                 # Icke-strömmande svar: usage per tur, summeras över turerna.
                 _llm_usage.add_usage(

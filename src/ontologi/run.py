@@ -29,7 +29,7 @@ from __future__ import annotations
 import asyncio
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -43,10 +43,12 @@ import errors_log
 from backends import BACKENDS
 from graph import viz
 from ontologi import llm as _llm
-from ontologi.config import OntologiConfig, load_config
+from ontologi.config import OntologiConfig, handelser_fingeravtryck, load_config
 from ontologi.extraction import SYSTEM_PROMPT, build_prompt, parse_response, text_hash
+from ontologi.handelser_store import check_belagg
 from ontologi.load_graph import load_ontology
 from ontologi.selection import PageRef, select_pages, series_of
+from ontologi.sidtext import split_pages
 from operations.exceptions import OperationCancelled, OperationFailed
 
 SOK_TOPP = 20
@@ -101,9 +103,10 @@ def _default_search(fragor: list[str], top_k: int) -> list[tuple[str, int]]:
 
 
 def _default_driver(uri: str, auth: tuple[str, str]) -> Any:
+    from graph.driver_options import DRIVER_OPTIONS  # noqa: PLC0415
     from neo4j import GraphDatabase  # noqa: PLC0415 — kräver extras [graph]
 
-    return GraphDatabase.driver(uri, auth=auth)
+    return GraphDatabase.driver(uri, auth=auth, **DRIVER_OPTIONS)
 
 
 @dataclass
@@ -163,18 +166,10 @@ def _resolve_profile(profile: str) -> tuple[str, dict]:
         raise OperationFailed(f"LLM-profilen kunde inte läsas: {exc}") from exc
     if cfg.get("kind") not in {"claude", "openai"}:
         raise OperationFailed(f"LLM-backenden {cfg.get('kind')!r} stöds inte.")
-    if cfg["kind"] == "openai" and cfg.get("api_key_env") and not cfg.get("api_key"):
+    if _llm_config.missing_api_key(cfg):
         raise OperationFailed(
             f"Miljövariabeln {cfg['api_key_env']} saknas för LLM-profilen {namn!r}.")
     return namn, cfg
-
-
-def _split_pages(text: str) -> list[str]:
-    """Sidindelning som ingest: ``\\f``, utan ett tomt sista segment."""
-    sidor = text.split("\f")
-    if len(sidor) > 1 and not sidor[-1].strip():
-        sidor.pop()
-    return sidor
 
 
 def _page_texts(stems: set[str], text_dir: Path, ctx) -> dict[str, list[str]]:
@@ -183,7 +178,7 @@ def _page_texts(stems: set[str], text_dir: Path, ctx) -> dict[str, list[str]]:
     for stem in sorted(stems):
         path = text_dir / f"{stem}.txt"
         if path.is_file():
-            texter[stem] = _split_pages(path.read_text(encoding="utf-8"))
+            texter[stem] = split_pages(path.read_text(encoding="utf-8"))
         else:
             saknas.append(stem)
     ctx.log(f"Sidtexter: {len(texter)} dokument lästa, {len(saknas)} saknar textfil "
@@ -210,7 +205,8 @@ def _reviewed(deps: Deps, uri: str, user: str, ctx) -> set[tuple[str, int]] | st
 
 def _select(cfg: OntologiConfig, deps: Deps, *, max_pages: int, force: bool, uri: str,
             user: str, text_dir: Path, ctx) -> tuple[list[PageRef], dict[str, int],
-                                                     dict[str, list[str]]]:
+                                                     dict[str, list[str]],
+                                                     dict[str, tuple[str, str]]]:
     with closing(state_db.connect()) as conn:
         state_db.init_schema(conn)
         metas = state_db.list_document_meta(conn)
@@ -235,17 +231,25 @@ def _select(cfg: OntologiConfig, deps: Deps, *, max_pages: int, force: bool, uri
         granskade = set(extraktioner)
         ctx.log(f"Granskade sidor kan inte läsas: {granskade_eller_orsak} — alla "
                 f"{len(granskade)} redan extraherade sidor behandlas som granskade "
-                "(--force väljer ändå om dem vid ny schemaversion).", level="warning")
+                "(--force väljer ändå om dem vid ny schemaversion eller ändrad "
+                "händelselista).", level="warning")
     else:
         granskade = granskade_eller_orsak
     tak = max_pages if max_pages > 0 else urval.max_sidor
+    fp = handelser_fingeravtryck(cfg)
+    skilda = [k for k, r in extraktioner.items() if r.get("handelser_fp") != fp]
+    if skilda:
+        ctx.log(f"Händelselistan har ändrats sedan {len(skilda)} sidor extraherades "
+                f"(varav {len(set(skilda) & granskade)} granskade): ogranskade väljs om, "
+                "granskade bara med --force.", level="debug")
     valda, stats = select_pages(
         metas, texter, urval, extraktioner, schemaversion=cfg.schemaversion,
-        reviewed=granskade, search_hits=sokträffar, max_pages=tak, force=force,
+        handelser_fp=fp, reviewed=granskade, search_hits=sokträffar, max_pages=tak, force=force,
         failures=fel,
     )
     ctx.log("Urval: " + ", ".join(f"{k} {v}" for k, v in stats.items()), level="debug")
-    return valda, stats, texter
+    titlar = {m["pdf_stem"]: (m["titel"], m["arkiv"]) for m in metas}
+    return valda, stats, texter, titlar
 
 
 def _estimate(valda: list[PageRef], texter: dict[str, list[str]], prices: dict) -> str:
@@ -277,8 +281,11 @@ def _dry_run(profile: str, valda: list[PageRef], stats: dict[str, int],
 
 async def _extract(valda: list[PageRef], texter: dict[str, list[str]],
                    cfg: OntologiConfig, llm_cfg: dict, profile_name: str,
-                   deps: Deps, jobs: int, conn, ctx) -> _Resultat:
+                   deps: Deps, jobs: int, conn, ctx,
+                   titlar: Mapping[str, tuple[str, str]] | None = None) -> _Resultat:
     res = _Resultat()
+    titlar = titlar or {}
+    fp = handelser_fingeravtryck(cfg)
     sem = asyncio.Semaphore(max(1, jobs))
     totalt = len(valda)
     behandlade = 0
@@ -297,9 +304,11 @@ async def _extract(valda: list[PageRef], texter: dict[str, list[str]],
                 return
             text = texter[ref.pdf_stem][ref.sida - 1]
             item = f"{ref.pdf_stem} s{ref.sida}"
+            titel, arkiv = titlar.get(ref.pdf_stem, (None, "palme"))
             try:
-                raw, usage = await deps.llm(build_prompt(text, cfg), SYSTEM_PROMPT, llm_cfg)
-                parsed = parse_response(raw, text, cfg)
+                raw, usage = await deps.llm(
+                    build_prompt(text, cfg, titel=titel), SYSTEM_PROMPT, llm_cfg)
+                parsed = parse_response(raw, text, cfg, titel=titel, arkiv=arkiv)
                 ogiltiga = [v for v in parsed.varningar if v.startswith("ogiltigt svar")]
                 if ogiltiga:
                     # Ett svar som inte går att tolka är ett misslyckat anrop, inte en
@@ -312,6 +321,7 @@ async def _extract(valda: list[PageRef], texter: dict[str, list[str]],
                     "parsed": {"observationer": parsed.observationer,
                                "varningar": parsed.varningar},
                     "n_observationer": len(parsed.observationer),
+                    "handelser_fp": fp,
                 })
                 state_db.clear_ontology_failure(conn, ref.pdf_stem, ref.sida)
             except _llm.LlmFatal as exc:
@@ -328,7 +338,7 @@ async def _extract(valda: list[PageRef], texter: dict[str, list[str]],
                     # (selection.MAX_FORSOK) i stället för att betalas om varje körning.
                     forsok = state_db.record_ontology_failure(
                         conn, ref.pdf_stem, ref.sida, text_hash(text), cfg.schemaversion,
-                        llm_cfg.get("model") or "", str(exc))
+                        llm_cfg.get("model") or "", str(exc), handelser_fp=fp)
                     ctx.log(f"{ref.pdf_stem} sida {ref.sida}: avklippt försök {forsok}",
                             level="debug")
                 errors_log.log_error("extract-mordnatten", item, str(exc))
@@ -407,6 +417,19 @@ def _rows_for(keys: list[tuple[str, int]] | None) -> list[dict]:
     return [r for r in rader if (r["pdf_stem"], r["sida"]) in onskade]
 
 
+def _warn_stale_belagg(cfg: OntologiConfig, text_dir: Path, ctx) -> None:
+    """En varning när belägg inte längre stämmer mot sidtexten (aldrig tyst)."""
+    fel = [(h.id, b, status) for h in cfg.handelser for b in h.belagg
+           if (status := check_belagg(b, text_dir)) != "ok"]
+    if not fel:
+        return
+    hid, b, status = fel[0]
+    ctx.log(f"Första belägget som inte stämmer: {hid} {b.stem} s. {b.sida} ({status}).",
+            level="debug")
+    ctx.log(f"{len(fel)} belägg stämmer inte längre mot sidtexten "
+            f"(första: {b.stem} s. {b.sida}, {hid}).", level="warning")
+
+
 def run_extract_mordnatten(
     *, profile: str, max_pages: int, dry_run: bool, force: bool, load_only: bool,
     jobs: int, uri: str, user: str, text_dir: Path, context=None,
@@ -423,9 +446,11 @@ def run_extract_mordnatten(
         cfg = deps.load_config()
     except ValueError as exc:
         raise OperationFailed(f"Ontologins konfiguration är ogiltig: {exc}") from exc
-    if cfg.handelser_utkast:
-        ctx.log("Ankarhändelserna är ett utkast — rätta data/ontologi/ankarhandelser.json "
-                'och ta bort "utkast".', level="warning")
+    obelagda = cfg.obelagda
+    if obelagda:
+        ctx.log(f"{len(obelagda)} händelser saknar belägg ({obelagda[0]}) — lägg till belägg "
+                "på sidan Mordnatten → Händelser.", level="warning")
+    _warn_stale_belagg(cfg, Path(text_dir), ctx)
 
     if load_only:
         rader = _rows_for(None)
@@ -439,7 +464,7 @@ def run_extract_mordnatten(
     if not dry_run and not profile:
         ctx.log(f"Ingen LLM-profil angiven — standardprofilen {profile_name!r} används.",
                 level="warning")
-    valda, stats, texter = _select(cfg, deps, max_pages=max_pages, force=force, uri=uri,
+    valda, stats, texter, titlar = _select(cfg, deps, max_pages=max_pages, force=force, uri=uri,
                                    user=user, text_dir=Path(text_dir), ctx=ctx)
     if dry_run:
         _dry_run(profile, valda, stats, texter, ctx)
@@ -450,7 +475,7 @@ def run_extract_mordnatten(
     with closing(state_db.connect()) as conn:
         state_db.init_schema(conn)
         res = asyncio.run(_extract(valda, texter, cfg, llm_cfg, profile_name, deps,
-                                   jobs, conn, ctx))
+                                   jobs, conn, ctx, titlar))
 
     _log_warnings(res.varningar, ctx)
     load_ctx = ctx.without_cancellation() if res.avbruten else ctx

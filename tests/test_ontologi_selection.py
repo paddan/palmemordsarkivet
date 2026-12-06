@@ -18,7 +18,7 @@ def _meta(stem, *uppslag):
 
 def _select(metas, texts, urval=None, **over):
     kw = {
-        "extractions": {}, "schemaversion": 1, "reviewed": set(),
+        "extractions": {}, "schemaversion": 1, "handelser_fp": "fp", "reviewed": set(),
         "search_hits": [], "max_pages": 100, "force": False,
     }
     kw.update(over)
@@ -52,7 +52,7 @@ def test_short_pages_are_skipped():
 
 
 def test_same_text_and_version_is_not_reselected():
-    ex = {("a", 1): {"text_hash": text_hash(LONG), "schemaversion": 1}}
+    ex = {("a", 1): {"text_hash": text_hash(LONG), "schemaversion": 1, "handelser_fp": "fp"}}
     refs, stats = _select([_meta("a", "EAE1-00")], {"a": [LONG]}, extractions=ex)
     assert refs == []
     assert stats["oförändrad"] == 1
@@ -104,7 +104,8 @@ def test_explicit_stems_and_out_of_range():
 
 
 def _fail(text, attempts, schemaversion=1):
-    return {"text_hash": text_hash(text), "schemaversion": schemaversion, "attempts": attempts}
+    return {"text_hash": text_hash(text), "schemaversion": schemaversion,
+            "attempts": attempts, "handelser_fp": "fp"}
 
 
 def test_page_truncated_twice_is_skipped_unless_force():
@@ -122,3 +123,28 @@ def test_one_failure_or_changed_text_or_version_is_retried():
     for fel in (_fail(LONG, 1), _fail("annan text " * 20, 5), _fail(LONG, 5, schemaversion=0)):
         refs, stats = _select(metas, texts, failures={("a", 1): fel})
         assert refs == [PageRef("a", 1, "serie")] and stats["upprepade_fel"] == 0
+
+
+def test_changed_fingerprint_reselects_unreviewed_only():
+    ex = {("a", 1): {"text_hash": text_hash(LONG), "schemaversion": 1, "handelser_fp": "gammalt"}}
+    metas, texts = [_meta("a", "EAE1-00")], {"a": [LONG]}
+    kw = {"extractions": ex, "handelser_fp": "nytt"}
+    refs, _ = _select(metas, texts, **kw)
+    assert refs == [PageRef("a", 1, "serie")]
+    refs, stats = _select(metas, texts, reviewed={("a", 1)}, **kw)
+    assert refs == [] and stats["granskad"] == 1
+    refs, _ = _select(metas, texts, reviewed={("a", 1)}, force=True, **kw)
+    assert refs == [PageRef("a", 1, "serie")]
+    # Samma fingeravtryck: oförändrad även med force.
+    ex2 = {("a", 1): {"text_hash": text_hash(LONG), "schemaversion": 1, "handelser_fp": "nytt"}}
+    refs, stats = _select(metas, texts, extractions=ex2, handelser_fp="nytt", force=True)
+    assert refs == [] and stats["oförändrad"] == 1
+
+
+def test_failures_need_same_fingerprint_to_count():
+    metas, texts = [_meta("a", "EAE621-00")], {"a": [LONG]}
+    fel = {**_fail(LONG, 2), "handelser_fp": "gammalt"}
+    refs, _ = _select(metas, texts, failures={("a", 1): fel}, handelser_fp="nytt")
+    assert refs == [PageRef("a", 1, "serie")]
+    refs, stats = _select(metas, texts, failures={("a", 1): fel}, handelser_fp="gammalt")
+    assert refs == [] and stats["upprepade_fel"] == 1

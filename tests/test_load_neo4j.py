@@ -217,7 +217,7 @@ def test_run_load_graph_reads_password_file(tmp_path, monkeypatch) -> None:
 
     class FakeGraphDatabase:
         @staticmethod
-        def driver(uri, auth):
+        def driver(uri, auth, **_options):
             captured["uri"] = uri
             captured["auth"] = auth
             return FakeDriver()

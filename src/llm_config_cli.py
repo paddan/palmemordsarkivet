@@ -131,7 +131,8 @@ def _run_menu(read, out) -> int:
     if backend_name == cfg.get("backend_name"):
         # Menyn skriver om hela profilen; priserna hör till tjänsten och får
         # inte tappas när samma tjänst behålls.
-        new_cfg.update({key: cfg[key] for key in PROFILE_PRICE_KEYS if key in cfg})
+        new_cfg.update({key: cfg[key] for key in (*PROFILE_PRICE_KEYS, *config.PROFILE_SAMPLING_KEYS)
+                        if key in cfg})
         if cfg.get("api_key_env"):
             new_cfg["api_key_env"] = cfg["api_key_env"]
     config.save(new_cfg)
@@ -189,7 +190,8 @@ def run_llm_config(
         if cfg.get("provider") != provider:
             # Priserna gäller den gamla tjänstens modeller; att ärva dem för en
             # ny tjänst skulle ge en felaktig kostnadsräkning.
-            for key in PROFILE_PRICE_KEYS:
+            # Samma för modellinställningarna: extra_body är leverantörsspecifik.
+            for key in (*PROFILE_PRICE_KEYS, *config.PROFILE_SAMPLING_KEYS):
                 cfg.pop(key, None)
         cfg["provider"] = provider
         cfg["backend_name"] = PROVIDER_BACKEND_NAMES[provider]

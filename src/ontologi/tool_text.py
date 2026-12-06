@@ -13,17 +13,40 @@ def _en_rad(text: str) -> str:
     return " ".join(text.split())
 
 
-def _observation(row: dict) -> str:
-    """En uppgift med granskningsstatus och en exakt, maskningssäker källa."""
-    start, end = row.get("tid_fran"), row.get("tid_till")
-    tid = "–".join(t for t in (start, end) if t) or row.get("tid_text") or "okänd"
+def _tid(row: dict) -> str:
+    """Effektiv tid; en härledd tid märks alltid med sin härledning."""
+    if "tid_eff_fran" in row:
+        start, end = row.get("tid_eff_fran"), row.get("tid_eff_till")
+    else:
+        start, end = row.get("tid_fran"), row.get("tid_till")
+    tid = "–".join(dict.fromkeys(t for t in (start, end) if t))
+    if not tid:
+        return row.get("tid_text") or "okänd"
+    if row.get("tid_harledd") and (h := row.get("harledning")) is not None:
+        tid += f" (härledd: {h.riktning} {h.ankare_namn}, {h.narhet})"
+    return tid
+
+
+def _vittne(row: dict) -> str:
+    """Maskade vittnen förblir anonyma; ett namn ur sidans OCR-text märks."""
     vittne = row.get("vittne") or {}
     if vittne.get("typ") == "maskad":
         namn = "maskat vittne"
         if kategori := vittne.get("kategori"):
             namn += f" ({kategori})"
-    else:
-        namn = vittne.get("namn") or "okänt vittne"
+        return namn
+    uppgivet: str | None = vittne.get("namn")
+    if not uppgivet:
+        return "okänt vittne"
+    if vittne.get("namn_kalla") == "sida":
+        return f"{uppgivet} (namn ur OCR-text, ej bekräftat av titeln)"
+    return uppgivet
+
+
+def _observation(row: dict) -> str:
+    """En uppgift med granskningsstatus och en exakt, maskningssäker källa."""
+    tid = _tid(row)
+    namn = _vittne(row)
     handelse = (row.get("handelse") or {}).get("namn") or "okänd"
     plats = (row.get("plats") or {}).get("namn") or row.get("plats_ra") or "okänd"
     utdrag = _en_rad(row.get("utdrag") or "")[:300]

@@ -16,6 +16,7 @@ from ontologi.extraction import (
     parse_response,
     text_hash,
 )
+from ontologi.tider import NARHETER, RIKTNINGAR
 
 PAGE = (
     "Vittnet Anna Berg såg kl 23.21 en man i mörk rock, ca 180-185 cm, springa in på "
@@ -28,14 +29,28 @@ def cfg():
     return load_config()
 
 
+def klockslag(text, fran, till):
+    return {"typ": "klockslag", "text": text, "klockslag_fran": fran, "klockslag_till": till,
+            "relation": None}
+
+
+def relativ(text, riktning, narhet, ankare):
+    return {"typ": "relativ", "text": text, "klockslag_fran": None, "klockslag_till": None,
+            "relation": {"riktning": riktning, "narhet": narhet, "ankare": ankare}}
+
+
+def vittne(namn, *, maskad=False, talande=False, roll=None):
+    return {"namn": namn, "maskad": maskad, "kategori": "namn", "roll": roll,
+            "talande_ar_forhord": talande}
+
+
 def obs(**over):
     o = {
-        "tid_text": "kl 23.21",
-        "tid_fran": "23:21",
-        "tid_till": "23:21",
+        "tid": klockslag("kl 23.21", "23:21", "23:21"),
         "plats": "Tunnelgatan",
         "handelse_id": "skotten",
-        "vittne": {"namn": "Anna Berg", "maskad": False, "kategori": "namn", "roll": "vittne"},
+        "vittne": {"namn": "Anna Berg", "maskad": False, "kategori": "namn", "roll": "Vittnet",
+                   "talande_ar_forhord": False},
         "observerade": [
             {
                 "beskrivning": "man i mörk rock",
@@ -52,8 +67,8 @@ def obs(**over):
     return o
 
 
-def parse(cfg, *observationer, page=PAGE):
-    return parse_response(json.dumps({"observationer": list(observationer)}), page, cfg)
+def parse(cfg, *observationer, page=PAGE, titel=None):
+    return parse_response(json.dumps({"observationer": list(observationer)}), page, cfg, titel=titel)
 
 
 def test_valid_observation_is_kept_with_index(cfg):
@@ -61,7 +76,9 @@ def test_valid_observation_is_kept_with_index(cfg):
     assert len(r.observationer) == 1
     o = r.observationer[0]
     assert o["index"] == 0
+    assert o["tid_typ"] == "klockslag" and o["tid_text"] == "kl 23.21"
     assert (o["tid_fran"], o["tid_till"]) == ("23:21", "23:21")
+    assert o["relation"] is None
     assert o["vittne"]["namn"] == "Anna Berg"
     assert o["handelse_id"] == "skotten"
 
@@ -134,7 +151,7 @@ def test_height_interval_and_reversed_interval(cfg):
         observerade=[
             {
                 "beskrivning": "x",
-                "signalement": [{"typ": "längd", "varde_text": "t", "min": 190, "max": 180, "enhet": None}],
+                "signalement": [{"typ": "längd", "varde_text": "ca 180-185 cm", "min": 185, "max": 180, "enhet": None}],
                 "kan_vara": [],
             }
         ]
@@ -153,33 +170,36 @@ def test_signalement_type_and_non_numeric(cfg):
                 "signalement": [
                     {"typ": "skor", "varde_text": "stövlar", "min": 5, "max": 6, "enhet": "m"},
                     {"typ": "hår", "varde_text": "mörkt", "min": 1, "max": 2, "enhet": "cm"},
-                    {"typ": "ålder", "varde_text": "40", "min": "40", "max": 40.5, "enhet": None},
+                    {"typ": "ålder", "varde_text": "40,5 år", "min": "40", "max": 40.5, "enhet": None},
                 ],
                 "kan_vara": [],
             }
         ]
     )
-    sig = parse(cfg, o).observationer[0]["observerade"][0]["signalement"]
+    page = PAGE + " stövlar, mörkt hår, 40,5 år"
+    sig = parse(cfg, o, page=page).observationer[0]["observerade"][0]["signalement"]
     assert sig[0]["typ"] == "övrigt" and sig[0]["min"] is None and sig[0]["enhet"] is None
     assert sig[1]["min"] is None and sig[1]["max"] is None and sig[1]["enhet"] is None
     assert sig[2]["min"] is None and sig[2]["max"] == 40.5 and sig[2]["enhet"] == "år"
 
 
 def test_unknown_event_and_bad_time(cfg):
-    r = parse(cfg, obs(handelse_id="påhittad", tid_fran="kvart över", tid_till="kvart över"))
+    r = parse(cfg, obs(handelse_id="påhittad", tid=klockslag("kl 23.21", "kvart över", "kvart över")))
     o = r.observationer[0]
     assert o["handelse_id"] is None
-    assert o["tid_fran"] is None and o["tid_till"] is None
+    assert o["tid_typ"] == "saknas" and o["tid_fran"] is None and o["tid_till"] is None
     assert any(w.startswith("okänd händelse:") for w in r.varningar)
     assert any(w.startswith("ogiltig tid:") for w in r.varningar)
 
 
 def test_single_time_fills_other_and_reversed_order(cfg):
-    o = parse(cfg, obs(tid_fran="23:21", tid_till=None)).observationer[0]
+    o = parse(cfg, obs(tid=klockslag("kl 23.21", "23:21", None))).observationer[0]
     assert (o["tid_fran"], o["tid_till"]) == ("23:21", "23:21")
-    r = parse(cfg, obs(tid_fran="23:30", tid_till="23:10"))
+    o = parse(cfg, obs(tid=klockslag("kl 23.21", None, "23:21"))).observationer[0]
+    assert (o["tid_fran"], o["tid_till"]) == ("23:21", "23:21")
+    r = parse(cfg, obs(tid=klockslag("kl 23.21", "23:30", "23:10")))
     o = r.observationer[0]
-    assert o["tid_fran"] is None and o["tid_till"] is None
+    assert o["tid_typ"] == "saknas" and o["tid_fran"] is None and o["tid_till"] is None
     assert any(w.startswith("omvänd tid:") for w in r.varningar)
 
 
@@ -215,7 +235,7 @@ def test_text_hash_ignores_whitespace():
 
 def test_prompt_lists_events_and_key_persons(cfg):
     p = build_prompt(PAGE, cfg)
-    assert "skotten" in p and "23:21" in p and "olof-palme" in p and PAGE in p
+    assert "skotten" in p and "olof-palme" in p and PAGE in p
     assert p.index("skotten") < p.index(PAGE)
     assert "[MASKAD]" in SYSTEM_PROMPT and "300" in SYSTEM_PROMPT
 
@@ -289,9 +309,10 @@ def test_inflected_aliases_in_config(cfg):
 
 
 _SCHEMANYCKLAR = (
-    "observationer", "tid_text", "tid_fran", "tid_till", "plats", "handelse_id", "vittne",
-    "namn", "maskad", "kategori", "roll", "observerade", "beskrivning", "signalement", "typ",
-    "varde_text", "min", "max", "enhet", "kan_vara", "utdrag", "osakerhet",
+    "observationer", "tid", "text", "klockslag_fran", "klockslag_till", "relation",
+    "riktning", "narhet", "ankare", "plats", "handelse_id", "vittne",
+    "namn", "maskad", "kategori", "roll", "talande_ar_forhord", "observerade", "beskrivning",
+    "signalement", "typ", "varde_text", "min", "max", "enhet", "kan_vara", "utdrag", "osakerhet",
 )
 
 
@@ -311,6 +332,11 @@ def test_schema_enums_match_code(cfg):
     kategori = obs_schema["vittne"]["properties"]["kategori"]["enum"]
     assert tuple(typ) == SIGNALEMENT_TYPER
     assert tuple(kategori) == VITTNESKATEGORIER
+    tid = obs_schema["tid"]["properties"]
+    relation = tid["relation"]["properties"]
+    assert tuple(tid["typ"]["enum"]) == ("klockslag", "relativ", "saknas")
+    assert tuple(relation["riktning"]["enum"]) == RIKTNINGAR
+    assert tuple(relation["narhet"]["enum"]) == NARHETER
 
 
 def test_masked_witness_role_must_stand_on_page(cfg):
@@ -328,3 +354,286 @@ def test_masked_witness_role_on_page_is_kept(cfg):
     r = parse(cfg, obs(vittne={"namn": "[MASKAD]", "maskad": True, "kategori": "namn",
                                "roll": "vitt"}))
     assert r.observationer[0]["vittne"]["roll"] is None
+
+
+# --- Schema v2: bara det som står på sidan --------------------------------------------
+
+
+def test_schema_v2_has_tid_object(cfg):
+    assert cfg.schemaversion == 2
+    obs_schema = cfg.schema["properties"]["observationer"]["items"]
+    props = obs_schema["properties"]
+    assert not {"tid_text", "tid_fran", "tid_till"} & set(props)
+    assert "tid" in obs_schema["required"]
+    tid = props["tid"]
+    assert set(tid["required"]) == {"typ", "text", "klockslag_fran", "klockslag_till", "relation"}
+    assert tid["additionalProperties"] is False
+    relation = tid["properties"]["relation"]
+    assert "null" in relation["type"] and "object" in relation["type"]
+    assert set(relation["required"]) == {"riktning", "narhet", "ankare"}
+    vittne_ = props["vittne"]
+    assert vittne_["properties"]["talande_ar_forhord"] == {"type": "boolean"}
+    assert "talande_ar_forhord" in vittne_["required"]
+
+
+def test_prompt_has_no_event_times_and_has_title(cfg):
+    p = build_prompt(PAGE, cfg, titel="Förhör med Anna Berg")
+    h = next(h for h in cfg.handelser if h.id == "skotten")
+    assert f"- skotten: {h.namn} — {h.beskrivning}" in p
+    for handelse in cfg.handelser:
+        assert handelse.tid_fran not in p and handelse.tid_till not in p
+    assert "Dokumentets titel: Förhör med Anna Berg" in p
+    assert p.index("Dokumentets titel:") < p.index("Sidtext:")
+    assert "Dokumentets titel" not in build_prompt(PAGE, cfg)
+    assert "Fyll aldrig i det som inte står" in SYSTEM_PROMPT
+    assert "talande_ar_forhord" in SYSTEM_PROMPT and "siffror" in SYSTEM_PROMPT
+
+
+def _ingen_tid(o):
+    return (o["tid_typ"], o["tid_text"], o["tid_fran"], o["tid_till"], o["relation"]) == (
+        "saknas", None, None, None, None)
+
+
+def test_clock_requires_digits_in_text(cfg):
+    page = PAGE + " Det var kvart över elva."
+    r = parse(cfg, obs(tid=klockslag("kvart över elva", "23:15", "23:15")), page=page)
+    assert _ingen_tid(r.observationer[0])
+    assert any(w.startswith("klockslag utan siffror:") for w in r.varningar)
+
+
+def test_clock_accepted_with_digits(cfg):
+    page = PAGE + " Hon gick hemifrån vid 23.20-tiden."
+    r = parse(cfg, obs(tid=klockslag("vid 23.20-tiden", "23:20", "23:20")), page=page)
+    o = r.observationer[0]
+    assert o["tid_typ"] == "klockslag" and o["tid_text"] == "vid 23.20-tiden"
+    assert (o["tid_fran"], o["tid_till"]) == ("23:20", "23:20")
+    assert o["relation"] is None
+
+
+def test_relative_time_kept_without_clock(cfg):
+    page = PAGE + " Det var strax efter att filmen slutat."
+    tid = relativ("strax efter att filmen slutat", "efter", "strax", "grand-slut")
+    tid["klockslag_fran"] = tid["klockslag_till"] = "23:15"  # uträknat: ska bort
+    o = parse(cfg, obs(tid=tid), page=page).observationer[0]
+    assert o["tid_typ"] == "relativ" and o["tid_text"] == "strax efter att filmen slutat"
+    assert o["tid_fran"] is None and o["tid_till"] is None
+    assert o["relation"] == {"riktning": "efter", "narhet": "strax", "ankare": "grand-slut"}
+    for fel in (relativ("strax efter att filmen slutat", "bredvid", "strax", None),
+                relativ("strax efter att filmen slutat", "efter", "snart", None)):
+        assert _ingen_tid(parse(cfg, obs(tid=fel), page=page).observationer[0])
+
+
+def test_unknown_anchor_keeps_relative_without_anchor(cfg):
+    page = PAGE + " Det var strax efter att filmen slutat."
+    tid = relativ("strax efter att filmen slutat", "efter", "strax", "påhittad")
+    r = parse(cfg, obs(tid=tid), page=page)
+    o = r.observationer[0]
+    assert o["tid_typ"] == "relativ"
+    assert o["relation"] == {"riktning": "efter", "narhet": "strax", "ankare": None}
+    assert o["tid_fran"] is None and o["tid_till"] is None
+    assert any(w.startswith("okänt ankare:") for w in r.varningar)
+
+
+def test_time_text_must_be_on_page(cfg):
+    r = parse(cfg, obs(tid=klockslag("kl 23.45", "23:45", "23:45")))
+    assert _ingen_tid(r.observationer[0])
+    assert any(w.startswith("tid saknas på sidan:") for w in r.varningar)
+    r = parse(cfg, obs(tid=relativ("strax före skotten", "före", "strax", "skotten")))
+    assert _ingen_tid(r.observationer[0])
+
+
+LUNDGREN = "Förhör med Gunnar Lundgren"
+
+
+def test_name_from_title_when_ocr_similar(cfg):
+    page = "Gunnar Lundqren såg kl 23.21 en man i mörk rock springa förbi."
+    r = parse(cfg, obs(vittne=vittne("Gunnar Lundqren")), page=page, titel=LUNDGREN)
+    v = r.observationer[0]["vittne"]
+    assert v["namn"] == "Gunnar Lundgren" and v["namn_kalla"] == "titel"
+    assert v["namn_ocr"] == "Gunnar Lundqren"
+    v = parse(cfg, obs(vittne=vittne("Gunnar Lundqren")), page=page).observationer[0]["vittne"]
+    assert (v["namn"], v["namn_kalla"], v["namn_ocr"]) == ("Gunnar Lundqren", "sida", None)
+
+
+def test_other_person_keeps_page_name(cfg):
+    for talande in (False, True):
+        r = parse(cfg, obs(vittne=vittne("Anna Berg", talande=talande)), titel=LUNDGREN)
+        v = r.observationer[0]["vittne"]
+        assert (v["namn"], v["namn_kalla"], v["namn_ocr"]) == ("Anna Berg", "sida", None)
+
+
+def test_speaker_is_interviewee(cfg):
+    page = "Lundgren berättar: Jag såg kl 23.21 en man i mörk rock springa förbi."
+    r = parse(cfg, obs(vittne=vittne(None, talande=True)), page=page, titel=LUNDGREN)
+    v = r.observationer[0]["vittne"]
+    assert (v["namn"], v["namn_kalla"], v["namn_ocr"]) == ("Gunnar Lundgren", "titel", None)
+    r = parse(cfg, obs(vittne=vittne(None, talande=True)), page=page)
+    v = r.observationer[0]["vittne"]
+    assert (v["namn"], v["namn_kalla"]) == (None, "okänd")
+    assert any(w.startswith("talande utan titelnamn:") for w in r.varningar)
+    # Utan "talande" används inte titeln.
+    v = parse(cfg, obs(vittne=vittne(None)), page=page, titel=LUNDGREN).observationer[0]["vittne"]
+    assert v["namn"] is None
+
+
+def test_place_signalement_uncertainty_must_be_on_page(cfg):
+    o = obs(
+        plats="Sveavägen",
+        observerade=[{
+            "beskrivning": "man",
+            "signalement": [
+                {"typ": "klädsel", "varde_text": "blå jacka", "min": None, "max": None, "enhet": None},
+                {"typ": "klädsel", "varde_text": "mörk rock", "min": None, "max": None, "enhet": None},
+            ],
+            "kan_vara": [],
+        }],
+        osakerhet="minns inte säkert",
+    )
+    r = parse(cfg, o)
+    ut = r.observationer[0]
+    assert ut["plats"]["namn_ra"] is None and ut["plats"]["match"] == "none"
+    assert [s["varde_text"] for s in ut["observerade"][0]["signalement"]] == ["mörk rock"]
+    assert ut["osakerhet"] is None
+    for prefix in ("plats saknas på sidan:", "signalement saknas på sidan:",
+                   "osäkerhet saknas på sidan:"):
+        assert any(w.startswith(prefix) for w in r.varningar), prefix
+    ut = parse(cfg, obs(osakerhet="cirka 40 år")).observationer[0]
+    assert ut["osakerhet"] == "cirka 40 år" and ut["plats"]["namn_ra"] == "Tunnelgatan"
+
+
+def test_masked_witness_never_gets_title_name(cfg):
+    page = "Lundgren [MASKAD] såg kl 23.21 en man i mörk rock springa förbi."
+    for namn in ("[MASKAD]", "Gunnar Lundgren"):
+        r = parse(cfg, obs(vittne=vittne(namn, maskad=True, talande=True)), page=page, titel=LUNDGREN)
+        v = r.observationer[0]["vittne"]
+        assert v["maskad"] is True and v["namn"] is None
+        assert v["namn_kalla"] == "okänd" and v["namn_ocr"] is None
+
+
+def test_clock_values_must_stand_in_text(cfg):
+    page = PAGE + " Han kom vid 23-tiden. Hon gick kl 11 på kvällen. Klockan var 2320."
+    r = parse(cfg, obs(tid=klockslag("vid 23-tiden", "23:45", "23:45")), page=page)
+    assert _ingen_tid(r.observationer[0])
+    assert any(w.startswith("klockslag står inte i texten:") for w in r.varningar)
+    o = parse(cfg, obs(tid=klockslag("vid 23-tiden", "23:00", None)), page=page).observationer[0]
+    assert (o["tid_typ"], o["tid_fran"], o["tid_till"]) == ("klockslag", "23:00", "23:00")
+    o = parse(cfg, obs(tid=klockslag("kl 11 på kvällen", "23:00", "23:00")), page=page).observationer[0]
+    assert o["tid_typ"] == "klockslag"
+    o = parse(cfg, obs(tid=klockslag("Klockan var 2320", "23:20", "23:20")), page=page).observationer[0]
+    assert o["tid_typ"] == "klockslag"
+    o = parse(cfg, obs(tid=klockslag("kl 23.21", "23:21", "23:25")), page=page).observationer[0]
+    assert _ingen_tid(o)
+
+
+def test_invalid_clock_side_voids_time(cfg):
+    page = PAGE + " Det var 23.45."
+    r = parse(cfg, obs(tid=klockslag("Det var 23.45", "kvart", "23:45")), page=page)
+    assert _ingen_tid(r.observationer[0])
+    assert any(w.startswith("ogiltig tid:") for w in r.varningar)
+
+
+def test_role_must_stand_on_page_for_every_witness(cfg):
+    r = parse(cfg, obs(vittne=vittne("Anna Berg", roll="granne")))
+    assert r.observationer[0]["vittne"]["roll"] is None
+    assert any(w.startswith("roll saknas på sidan:") for w in r.varningar)
+    r = parse(cfg, obs(vittne=vittne("Anna Berg", roll="Vittnet")))
+    assert r.observationer[0]["vittne"]["roll"] == "Vittnet"
+
+
+def test_interval_must_stand_in_value_text(cfg):
+    o = obs(observerade=[{
+        "beskrivning": "x",
+        "signalement": [{"typ": "längd", "varde_text": "ca 180-185 cm", "min": 150, "max": 185, "enhet": None}],
+        "kan_vara": [],
+    }])
+    r = parse(cfg, o)
+    s = r.observationer[0]["observerade"][0]["signalement"][0]
+    assert s["varde_text"] == "ca 180-185 cm"
+    assert s["min"] is None and s["max"] is None
+    assert any(w.startswith("intervall står inte i texten:") for w in r.varningar)
+
+
+def test_speaker_warning_when_title_name_not_adopted(cfg):
+    page = "Han berättar: Jag såg kl 23.21 en man i mörk rock springa förbi."
+    r = parse(cfg, obs(vittne=vittne(None, talande=True)), page=page, titel=LUNDGREN)
+    v = r.observationer[0]["vittne"]
+    assert v["namn"] is None
+    assert any(w.startswith("talande utan titelnamn:") for w in r.varningar)
+
+
+def test_clock_text_must_be_whole_words_on_page(cfg):
+    page = PAGE + " Det hände den 28 februari 1986."
+    r = parse(cfg, obs(tid=klockslag("2", "02:00", "02:00")), page=page)
+    assert _ingen_tid(r.observationer[0])
+    assert any(w.startswith("tid saknas på sidan:") for w in r.varningar)
+
+
+def test_clock_hour_never_taken_from_date(cfg):
+    page = PAGE + " Datum 1986-02-28 23:20 enligt rapporten."
+    r = parse(cfg, obs(tid=klockslag("1986-02-28", "02:00", "02:00")), page=page)
+    assert _ingen_tid(r.observationer[0])
+    r = parse(cfg, obs(tid=klockslag("1986-02-28 23:20", "23:28", "23:28")), page=page)
+    assert _ingen_tid(r.observationer[0])
+    o = parse(cfg, obs(tid=klockslag("1986-02-28 23:20", "23:20", "23:20")), page=page).observationer[0]
+    assert o["tid_typ"] == "klockslag"
+
+
+def test_clock_accepted_as_time_expression(cfg):
+    page = PAGE + " Hon stod vid 23.20 i porten. Han gick kl. 11 på kvällen."
+    o = parse(cfg, obs(tid=klockslag("vid 23.20", "23:20", "23:20")), page=page).observationer[0]
+    assert o["tid_typ"] == "klockslag"
+    o = parse(cfg, obs(tid=klockslag("kl. 11 på kvällen", "23:00", "23:00")), page=page).observationer[0]
+    assert o["tid_typ"] == "klockslag"
+
+
+# --- Citat mot OCR-text (ontologi.citat) ------------------------------------------------
+
+OCR_PAGE = (
+    "VT: Ja, det är svårt att ge en exakt tidangivelse, men jag skulle tippa att jag "
+    "ser honom där ett par tre minu-\nter innan skotten kommer. Han hade en mössa ®& "
+    "som var brett uppvikt."
+)
+
+
+def test_quote_with_ocr_noise_is_kept_as_page_text(cfg):
+    res = parse(cfg, obs(utdrag="jag skulle tippa att jag ser honom där ett par tre "
+                              "minuter innan skotten kommer. Han hade en mössa som var "
+                              "brett uppvikt."), page=OCR_PAGE)
+    assert len(res.observationer) == 1, res.varningar
+    # Sidans egen text sparas, så att citatet alltid står ordagrant på sidan.
+    assert res.observationer[0]["utdrag"] == (
+        "jag skulle tippa att jag ser honom där ett par tre minu- ter innan skotten "
+        "kommer. Han hade en mössa ®& som var brett uppvikt.")
+    assert not any(v.startswith("citat saknas") for v in res.varningar)
+
+
+def test_spliced_quote_is_still_dropped(cfg):
+    res = parse(cfg, obs(utdrag="jag skulle tippa att jag ser honom ... som var brett "
+                              "uppvikt."), page=OCR_PAGE)
+    assert res.observationer == []
+    assert any(v.startswith("citat saknas på sidan") for v in res.varningar)
+
+
+@pytest.mark.parametrize(("klocka", "text"), [
+    ("23:20", "kl.23.20"),
+    ("23:20", "klockan23.20"),
+    ("23:20", "kl.23.20-23.25"),
+    ("23:25", "kl.23.20-23.25"),
+    ("23:25", "23.20-23.25"),
+    ("23:25", "23.20 - 23.25"),
+])
+def test_clock_after_kl_dot_and_in_hyphen_range_is_found(klocka, text):
+    from ontologi.extraction import _klockslag_i_text
+
+    assert _klockslag_i_text(klocka, text)
+
+
+@pytest.mark.parametrize(("klocka", "text"), [
+    ("13:00", "E-63-13"),        # dokumentkod, ingen tid
+    ("13:00", "uppslag 63-13"),  # vänstersidan är inget klockslag
+    ("23:00", "1986-02-28-23"),  # datum
+])
+def test_codes_and_dates_still_give_no_clock(klocka, text):
+    from ontologi.extraction import _klockslag_i_text
+
+    assert not _klockslag_i_text(klocka, text)

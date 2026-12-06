@@ -125,3 +125,38 @@ def test_group_and_single_decision_cannot_race_past_rejection(neo4j_session):
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(worker, [False, True])) == [False, True]
     assert s.run("MATCH ()-[r:SAMMA_PERSON {status:'godkänd'}]->() RETURN count(r) AS n").single()["n"] == 1
+
+
+def test_similar_names_share_surname_and_compatible_given_names():
+    from ontologi.identity_review import liknande_namn
+
+    assert liknande_namn("Engström", "Stig Engström")
+    assert liknande_namn("S. Engström", "stig engström")
+    assert liknande_namn("Stig Engström", "S Engström")
+    assert not liknande_namn("Anna Engström", "Stig Engström")
+    assert not liknande_namn("Stig Engström", "Stig  ENGSTRÖM")  # samma namn, ingen likhet
+    assert not liknande_namn("Engström", "Engströms")
+    assert not liknande_namn("Bo", "Anna Bo")  # för kort efternamn
+
+
+def test_plan_groups_proposes_similar_names_without_linking_them():
+    rows = [_w("a", "Engström"), _w("b"), _w("c"), _w("x", "Anna Engström")]
+    groups = {g["name_key"]: g for g in plan_groups(rows)}
+    # Ett ensamt efternamn liknar alla med samma efternamn; olika förnamn gör det inte.
+    assert [w["id"] for w in groups["engström"]["similar"]] == ["x", "b", "c"]
+    assert [w["id"] for w in groups["stig engström"]["similar"]] == ["a"]
+    assert [w["id"] for w in groups["anna engström"]["similar"]] == ["a"]
+    assert groups["stig engström"]["approved_pairs"] == []
+
+
+def test_decision_status_and_pending_count():
+    from ontologi.identity_review import decision_status, pending_decisions
+
+    rows = [_w("a", links=[("b", "godkänd")]), _w("b"), _w("c", links=[("a", "avvisad")]),
+            _w("d"), _w("e", "Engström")]
+    group = next(g for g in plan_groups(rows) if g["name_key"] == "stig engström")
+    assert decision_status(group, "a", "b") == "godkänd"
+    assert decision_status(group, "b", "c") == "avvisad"  # via godkänt mellanled
+    assert decision_status(group, "a", "d") == "obeslutad"
+    # Komponenter {a,b}, {c}, {d}, {e}: {a,b}–{c} är avvisad, övriga fem par återstår.
+    assert pending_decisions(group) == group["pending"] == 5

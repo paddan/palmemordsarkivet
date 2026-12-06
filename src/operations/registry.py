@@ -455,6 +455,27 @@ def _register_graph_operations() -> None:
     ))
 
     _registry.register(OperationDefinition(
+        id="reset-mordnatten", label="Nollställ mordnattens extraktion",
+        group="Extraktion och graf",
+        description="Töm de extraherade observationerna för mordnatten i state.db och "
+                    "grafen, så att en ny extraktion börjar från noll.",
+        parameters=(
+            _p("uri", "--uri", "str", "bolt://localhost:7687", "Neo4j-URI"),
+            _p("user", "--user", "str", "neo4j", "Användare"),
+        ),
+        admin_visible=True, mutating=True,
+        confirmation=(
+            "Tar bort alla extraherade observationer, vittnen och granskningsbeslut för "
+            "mordnatten i state.db och grafen. Händelser, belägg, dokument och "
+            "kunskapsgrafen påverkas inte. Det går inte att ångra — kör neo4j-backup "
+            "först om du vill spara granskningen. Kopian är ett arkiv: besluten kan inte "
+            "appliceras på en ny extraktion, eftersom observationernas id bär "
+            "extraktionens hash."
+        ),
+        run=adapters.reset_mordnatten_adapter,
+    ))
+
+    _registry.register(OperationDefinition(
         id="graph-review", label="Kontrollera grafkvalitet", group="Extraktion och graf",
         description="Kontrollera grafunderlag och spara rapport utan att ändra Neo4j.",
         parameters=(), admin_visible=True, mutating=True, confirmation=None,

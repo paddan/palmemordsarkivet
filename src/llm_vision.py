@@ -47,7 +47,6 @@ FATAL_STATUS = frozenset({401, 402, 403})
 RATE_LIMIT_STATUS = 429
 MAX_OUTPUT_TOKENS = 8192
 REQUEST_TIMEOUT_SECONDS = 180.0
-LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MASK = "[MASKAD]"
 CHECK_TEXT = "PALME 1986"
 
@@ -122,7 +121,7 @@ def load_profile(name: str) -> VisionProfile:
         model=model,
         base_url=base_url,
         api_key=str(resolved.get("api_key") or ""),
-        external=_host(base_url) not in LOCAL_HOSTS,
+        external=not _llm_config.is_local_endpoint(base_url),
     )
 
 

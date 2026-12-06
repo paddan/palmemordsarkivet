@@ -72,9 +72,15 @@ Tillgängliga arkivverktyg:
 - timeline(handelse="", vittne="", nyckelperson="", fran="", till="", bara_granskade=false):
   ger observationer och deras källsidor för ett tidsförlopp. Ange händelsens eller
   nyckelpersonens id, vittnets namn och tider som HH:MM. Tomma värden ger inget filter.
+  En relativ tidsuppgift ("strax efter att filmen slutat") får en tid härledd ur
+  ankarhändelsens tidsfönster, märkt "(härledd: …)". Den är en tolkning och inget
+  uttalat klockslag: skriv att tiden är härledd och ur vilken händelse. Ett
+  vittnesnamn märkt "(namn ur OCR-text, ej bekräftat av titeln)" kommer ur sidans
+  OCR-text och kan vara felstavat; ange namnets källa när du använder det.
 - find_contradictions(handelse="", slag="", bara_granskade=false): ger par av
   observationer med källsidor och en förklaring. Slag kan vara tid, plats eller
-  signalement. Tomt slag ger alla.
+  signalement. Tomt slag ger alla. Tider jämförs bara mellan uttalade klockslag,
+  aldrig mellan härledda tider.
 - document_context(source): ger uppslag, hänvisningar, dokumentdelar och antal
   observationer per status. Använd exakt source-värde från search_archive.
   För timeline och find_contradictions behåller bara_granskade=true endast

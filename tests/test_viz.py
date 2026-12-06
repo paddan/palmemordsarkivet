@@ -474,3 +474,31 @@ def test_fetch_document_ego_returns_all_kinds(neo4j_session) -> None:
     assert fetch_document_ego(neo4j_session, "saknas") == (None, [])
     docs = fetch_uppslag_ego(neo4j_session, "U1")
     assert {r["stem"] for r in docs} == {"1 — A", "2 — B"}
+
+
+def test_event_ego_labels_derived_time_and_keeps_stated_text() -> None:
+    """Grafvyn räknar härledd tid vid läsningen och märker den; en relativ
+    uppgift utan ankare visar bara sin egen tidsuppgift."""
+    base = {"status": None, "page": 1, "stem": "A", "nr": "A", "titel": "T",
+            "event_id": "skotten", "event_name": "Skotten"}
+    data = [
+        {**base, "id": "k", "tid_typ": "klockslag", "tid_fran": "23:21", "tid_till": "23:22",
+         "tid_text": "kl 23.21", "relation_riktning": None, "relation_narhet": None,
+         "relation_ankare": None},
+        {**base, "id": "r", "tid_typ": "relativ", "tid_fran": None, "tid_till": None,
+         "tid_text": "strax efter filmen", "relation_riktning": "efter",
+         "relation_narhet": "strax", "relation_ankare": "grand-slut"},
+        {**base, "id": "u", "tid_typ": "relativ", "tid_fran": None, "tid_till": None,
+         "tid_text": "en stund senare", "relation_riktning": None,
+         "relation_narhet": None, "relation_ankare": None},
+    ]
+
+    class Session:
+        def run(self, query, **params):
+            assert "o.tid_typ AS tid_typ" in query
+            return data
+
+    labels = {r["id"]: r["namn"] for r in fetch_event_ego(Session(), "skotten")}
+    assert labels == {"k": "23:21 Skotten (ogranskad)",
+                      "r": "23:12 (härledd) Skotten (ogranskad)",
+                      "u": "en stund senare Skotten (ogranskad)"}

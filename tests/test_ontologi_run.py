@@ -14,7 +14,7 @@ from neo4j.exceptions import ServiceUnavailable
 
 import db
 from ontologi import run as orun
-from ontologi.config import Urval, load_config
+from ontologi.config import Belagg, Urval, load_config
 from ontologi.llm import LlmFatal
 from operations.context import OperationContext, ProgressSink
 from operations.exceptions import OperationCancelled, OperationFailed
@@ -188,6 +188,15 @@ def test_missing_api_key_fails_before_any_call(miljo, monkeypatch) -> None:
         _kor(miljo)
     assert miljo["spy"].prompter == []
 
+
+def test_local_endpoint_without_api_key_is_allowed(monkeypatch) -> None:
+    # oMLX och andra lokala servrar svarar utan nyckel; klienten skickar då "local".
+    monkeypatch.setattr(orun._llm_config, "load_profile", lambda _name: {
+        "backend_name": "oMLX (lokal)", "model": "lokal-modell",
+        "base_url": "http://127.0.0.1:8000/v1", "api_key_env": ""})
+    monkeypatch.delenv("OMLX_API_KEY", raising=False)
+    namn, cfg = orun._resolve_profile("Lokal")
+    assert namn == "Lokal" and cfg["api_key"] == ""
 
 def test_unknown_profile_fails_before_any_call(miljo, monkeypatch) -> None:
     def saknas(name):
@@ -425,15 +434,48 @@ def test_unreadable_graph_protects_extracted_pages(miljo, nere, dry_run) -> None
         assert all("Sida 1." not in p for p in miljo["spy"].prompter)
 
 
-def test_draft_events_warn(miljo) -> None:
+def test_unevidenced_events_warn(miljo) -> None:
+    cfg = miljo["deps"].load_config()
+    forsta = cfg.handelser[0].id
+    kopia = dataclasses.replace(
+        cfg, handelser=tuple(dataclasses.replace(h, belagg=()) for h in cfg.handelser[:2])
+    )
+    miljo["deps"].load_config = lambda: kopia
     for dry in (True, False):
         _, sink = _kor(miljo, dry_run=dry)
-        assert any(lvl == "warning" and "Ankarhändelserna är ett utkast" in m
-                   for lvl, m in sink.rader)
-    cfg = dataclasses.replace(miljo["deps"].load_config(), handelser_utkast=False)
-    miljo["deps"].load_config = lambda: cfg
+        rader = [m for lvl, m in sink.rader if lvl == "warning" and "saknar belägg" in m]
+        assert len(rader) == 1
+        assert "2 händelser saknar belägg" in rader[0] and forsta in rader[0]
+    ok = tuple(
+        dataclasses.replace(h, belagg=(Belagg("S", 1, "x", None),)) for h in cfg.handelser
+    )
+    full = dataclasses.replace(cfg, handelser=ok)
+    miljo["deps"].load_config = lambda: full
     _, sink = _kor(miljo, dry_run=True)
-    assert not any("utkast" in m for _, m in sink.rader)
+    assert not any("saknar belägg" in m for _, m in sink.rader)
+
+
+def test_stale_evidence_warns_once(miljo) -> None:
+    cfg = miljo["deps"].load_config()
+    ratt = Belagg(STAM, 2, "två skott", None)
+    fel = Belagg(STAM, 1, "detta står inte på sidan", None)
+    saknad = Belagg("Finns inte", 1, "x", None)
+    handelser = list(cfg.handelser)
+    handelser[0] = dataclasses.replace(handelser[0], belagg=(ratt, fel))
+    handelser[1] = dataclasses.replace(handelser[1], belagg=(saknad,))
+    handelser = [handelser[0], handelser[1]] + [
+        dataclasses.replace(h, belagg=(ratt,)) for h in handelser[2:]]
+    miljo["deps"].load_config = lambda: dataclasses.replace(cfg, handelser=tuple(handelser))
+    _, sink = _kor(miljo, dry_run=True)
+    rader = [m for lvl, m in sink.rader if lvl == "warning" and "stämmer inte längre" in m]
+    assert len(rader) == 1
+    assert rader[0].startswith("2 belägg stämmer inte längre mot sidtexten")
+    assert f"{STAM} s. 1" in rader[0] and cfg.handelser[0].id in rader[0]
+
+    alla_ok = tuple(dataclasses.replace(h, belagg=(ratt,)) for h in cfg.handelser)
+    miljo["deps"].load_config = lambda: dataclasses.replace(cfg, handelser=alla_ok)
+    _, sink = _kor(miljo, dry_run=True)
+    assert not any("stämmer inte längre" in m for _, m in sink.rader)
 
 
 def test_default_profile_is_named_in_a_warning(miljo, monkeypatch) -> None:
@@ -511,3 +553,32 @@ def test_success_clears_earlier_failure(miljo, fellogg) -> None:
     klipper.sidtext = "finns inte på någon sida"
     _kor(miljo, jobs=1)
     assert _fel() == {}
+
+
+def test_run_sends_title_and_stores_fingerprint(miljo) -> None:
+    from ontologi.config import handelser_fingeravtryck
+
+    with closing(db.connect()) as conn:
+        db.init_schema(conn)
+        db.upsert_document_meta(conn, [{"pdf_stem": STAM, "arkiv": "palme", "nr": "1",
+                                        "titel": "Förhör med Lisbeth Östlund"}])
+    rc, _ = _kor(miljo)
+    assert rc == 0
+    assert all("Dokumentets titel: Förhör med Lisbeth Östlund" in p
+               for p in miljo["spy"].prompter)
+    fp = handelser_fingeravtryck(miljo["deps"].load_config())
+    assert {r["handelser_fp"] for r in _rader()} == {fp}
+
+
+def test_changed_event_list_reextracts_unreviewed_pages(miljo) -> None:
+    import dataclasses
+
+    _kor(miljo)
+    cfg = miljo["deps"].load_config()
+    forsta, *resten = cfg.handelser
+    ny = dataclasses.replace(forsta, namn=forsta.namn + " (omdöpt)")
+    miljo["deps"].load_config = lambda: dataclasses.replace(cfg, handelser=(ny, *resten))
+    miljo["spy"].prompter.clear()
+    rc, _ = _kor(miljo)
+    assert rc == 0
+    assert len(miljo["spy"].prompter) == 3

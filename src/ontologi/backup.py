@@ -17,11 +17,18 @@ from typing import Any, TypeGuard
 import errors_log
 from graph.review_service import connect_graph
 from ontologi.identity_review import approval_conflicts, lock_witnesses, rejection_conflicts
+from ontologi.tider import NARHETER, RIKTNINGAR
 from operations.context import ensure_terminal_context
 from operations.exceptions import OperationFailed
 
 _STATUS = ("godkänd", "avvisad", "rättad")
-_OBS_FIELDS = ("tid_fran", "tid_till", "handelse_id", "kartplats_id")
+VERSION = 2
+# Tidsmodellen (uppgift 5): typ, klockslag och relativ tid; versionen höjdes till 2
+# när fälten tillkom, eftersom en version 1-kopia saknar dem och inte kan återställa dem.
+_TID_FIELDS = ("tid_fran", "tid_till", "tid_typ",
+               "relation_riktning", "relation_narhet", "relation_ankare")
+_LINK_FIELDS = ("handelse_id", "kartplats_id")
+_OBS_FIELDS = (*_TID_FIELDS[:2], *_LINK_FIELDS, *_TID_FIELDS[2:])
 _SIG_FIELDS = ("typ", "varde_text", "min", "max", "enhet")
 _GROUPS = ("observationer", "signalement", "kan_vara", "samma_person", "kartplatser")
 _IDENTITY_FIELDS = ("beslutsorsak", "belagg_stem", "belagg_sida", "belagg_observation_id")
@@ -59,7 +66,7 @@ def _properties(props: dict, fields: tuple[str, ...]) -> dict:
 def export_review(session) -> dict:
     """Läs granskningsbeslut, original och manuella platser i en lästransaktion."""
     def _read(tx):
-        data: dict[str, Any] = {"version": 1, "exporterad": datetime.now(UTC).isoformat()}
+        data: dict[str, Any] = {"version": VERSION, "exporterad": datetime.now(UTC).isoformat()}
         observationer = []
         for row in tx.run(_EXPORT_OBS, status=list(_STATUS)).data():
             p = row["props"]
@@ -97,8 +104,9 @@ def export_review(session) -> dict:
 
 def _validate(data: dict) -> None:
     """Avvisa fel version, status och struktur innan en skrivtransaktion öppnas."""
-    if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
-        raise ValueError("Okänd version av granskningskopian (version 1 krävs).")
+    if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != VERSION:
+        raise ValueError(f"Okänd version av granskningskopian (version {VERSION} krävs; äldre kopior "
+                         "saknar tidsmodellen och måste tas om).")
     _timestamp(data.get("exporterad"))
     for group in _GROUPS:
         rows = data.get(group, [])
@@ -129,10 +137,20 @@ def _validate(data: dict) -> None:
                             raise ValueError("Tid måste anges som HH:MM eller null.")
                     if start is not None and end is not None and start > end:
                         raise ValueError("Sluttiden får inte vara före starttiden.")
-                    for key in _OBS_FIELDS[2:]:
+                    for key in _LINK_FIELDS:
                         value = row.get(f"{prefix}{key}")
                         if value is not None and (not isinstance(value, str) or not value):
                             raise ValueError("Händelse och plats måste vara id eller null.")
+                    for key, tillatna, namn in (
+                            ("tid_typ", ("klockslag", "relativ", "saknas"), "tidstyp"),
+                            ("relation_riktning", RIKTNINGAR, "riktning"),
+                            ("relation_narhet", NARHETER, "närhet")):
+                        value = row.get(f"{prefix}{key}")
+                        if value is not None and value not in tillatna:
+                            raise ValueError(f"Ogiltig {namn} {value!r}; tillåtna: {', '.join(tillatna)}.")
+                    ankare = row.get(f"{prefix}relation_ankare")
+                    if ankare is not None and (not isinstance(ankare, str) or not ankare):
+                        raise ValueError("Ankaret måste vara ett händelse-id eller null.")
             if group == "kartplatser":
                 for key, limit in (("lat", 90), ("lon", 180)):
                     value = row.get(key)
@@ -235,9 +253,9 @@ def restore_review(session, data: dict) -> dict[str, int]:
             if not found:
                 counts["saknas"] += 1
                 continue
-            props = _restore_properties(row, _OBS_FIELDS[:2])
+            props = _restore_properties(row, _TID_FIELDS)
             props.update({f"original_{key}": row.get(f"original_{key}")
-                          for key in _OBS_FIELDS[2:]})
+                          for key in _LINK_FIELDS})
             props.update(status=row["status"], granskad_at=row.get("granskad_at"))
             tx.run("MATCH (o:Observation {id:$id}) SET o += $props",
                    id=row["id"], props=props).consume()

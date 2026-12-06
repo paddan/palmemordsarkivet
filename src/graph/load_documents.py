@@ -263,10 +263,11 @@ def run_load_documents(
     if batch < 1:
         raise OperationFailed("Batchstorleken måste vara minst 1.")
 
+    from graph.driver_options import DRIVER_OPTIONS  # noqa: PLC0415
     from neo4j import GraphDatabase  # noqa: PLC0415 — kräver extras [graph]
 
     write = writer or write_document_layer
-    with GraphDatabase.driver(uri, auth=(user, password)) as driver:
+    with GraphDatabase.driver(uri, auth=(user, password), **DRIVER_OPTIONS) as driver:
         # Misslyckas direkt om Neo4j är nere, före allt läsarbete.
         driver.verify_connectivity()
         conn = state_db.connect()

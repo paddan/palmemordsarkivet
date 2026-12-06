@@ -51,8 +51,9 @@ def resolve_password() -> str | None:
 
 def connect(password: str, uri: str = "bolt://localhost:7687", user: str = "neo4j"):
     """Öppna en Neo4j-driver. Kastar om paketet saknas eller servern är nere."""
+    from graph.driver_options import DRIVER_OPTIONS  # noqa: PLC0415
     from neo4j import GraphDatabase  # noqa: PLC0415 — kräver extras [graph]
-    driver = GraphDatabase.driver(uri, auth=(user, password))
+    driver = GraphDatabase.driver(uri, auth=(user, password), **DRIVER_OPTIONS)
     driver.verify_connectivity()
     return driver
 
@@ -203,7 +204,10 @@ _DOC_OBSERVATIONS_CYPHER = """
 MATCH (d:Dokument {stem: $stem})-[:HAR_SIDA]->(s:Sida)<-[:KÄLLA]-(o:Observation)
 WHERE NOT coalesce(o.status, 'ogranskad') IN ['avvisad', 'inaktuell']
 OPTIONAL MATCH (o)-[:AVSER]->(h:Händelse)
-RETURN DISTINCT o.id AS id, o.tid_fran AS tid_fran, o.tid_text AS tid_text,
+RETURN DISTINCT o.id AS id, o.tid_typ AS tid_typ, o.tid_fran AS tid_fran,
+       o.tid_till AS tid_till, o.tid_text AS tid_text,
+       o.relation_riktning AS relation_riktning, o.relation_narhet AS relation_narhet,
+       o.relation_ankare AS relation_ankare,
        o.status AS status, s.sida AS page, h.id AS event_id, h.namn AS event_name
 ORDER BY page, tid_fran, id LIMIT $limit
 """
@@ -211,7 +215,10 @@ ORDER BY page, tid_fran, id LIMIT $limit
 _EVENT_EGO_CYPHER = """
 MATCH (h:Händelse {id: $id})<-[:AVSER]-(o:Observation)-[:KÄLLA]->(s:Sida)<-[:HAR_SIDA]-(d:Dokument)
 WHERE NOT coalesce(o.status, 'ogranskad') IN ['avvisad', 'inaktuell']
-RETURN o.id AS id, o.tid_fran AS tid_fran, o.tid_text AS tid_text,
+RETURN o.id AS id, o.tid_typ AS tid_typ, o.tid_fran AS tid_fran,
+       o.tid_till AS tid_till, o.tid_text AS tid_text,
+       o.relation_riktning AS relation_riktning, o.relation_narhet AS relation_narhet,
+       o.relation_ankare AS relation_ankare,
        o.status AS status, s.sida AS page, d.stem AS stem, d.nr AS nr, d.titel AS titel,
        h.id AS event_id, h.namn AS event_name
 ORDER BY tid_fran, d.nr, page, id LIMIT $limit
@@ -222,6 +229,40 @@ MATCH (d:Dokument)-[:INGÅR_I]->(:Uppslag {kod: $kod})
 RETURN d.stem AS stem, d.nr AS nr, d.titel AS titel
 ORDER BY d.nr LIMIT $limit
 """
+
+
+def _observation_time_labels(rows: list[dict]) -> list[str]:
+    """Tidsetikett per observation: uttalat klockslag, härledd tid märkt
+    ``(härledd)`` eller tidsuppgiftens egen text.
+
+    Härledda tider räknas vid läsningen ur aktuella händelsefönster och sparas
+    aldrig; kan konfigurationen inte läsas visas bara tidsuppgiftens text.
+    """
+    try:
+        from ontologi.config import load_config
+        from ontologi.queries import with_effective_times
+
+        cfg = load_config()
+    except (ImportError, OSError, ValueError) as exc:
+        from web_log import get_logger
+
+        get_logger("graf").debug("Tidsetiketter utan härledning: ontologins "
+                                 "konfiguration kunde inte läsas (%s)", type(exc).__name__)
+        return [d.get("tid_text") or "Tid saknas" for d in rows]
+    shaped = []
+    for d in rows:
+        relation = {k: d.get(f"relation_{k}") for k in ("riktning", "narhet", "ankare")}
+        shaped.append({"tid_typ": d.get("tid_typ"), "tid_fran": d.get("tid_fran"),
+                       "tid_till": d.get("tid_till"),
+                       "relation": relation if any(relation.values()) else None})
+    labels = []
+    for d, eff in zip(rows, with_effective_times(shaped, cfg), strict=True):
+        start = eff["tid_eff_fran"]
+        if start and eff["tid_harledd"]:
+            labels.append(f"{start} (härledd)")
+        else:
+            labels.append(start or d.get("tid_text") or "Tid saknas")
+    return labels
 
 
 def normalize_uppslag_query(query: str) -> str:
@@ -273,9 +314,9 @@ def fetch_document_ego(
     for r in session.run(_DOC_MENTIONS_CYPHER, stem=stem, limit=limit):
         rows.append({"kind": "nämner", "norm": r["norm"], "namn": r["namn"],
                      "label": r["label"]})
-    for r in session.run(_DOC_OBSERVATIONS_CYPHER, stem=stem, limit=limit):
-        d = dict(r)
-        tid = d.get("tid_fran") or d.get("tid_text") or "Tid saknas"
+    observations = [dict(r) for r in session.run(_DOC_OBSERVATIONS_CYPHER, stem=stem,
+                                                 limit=limit)]
+    for d, tid in zip(observations, _observation_time_labels(observations), strict=True):
         event = d.get("event_name") or "Händelse saknas"
         status = d.get("status") or "ogranskad"
         rows.append({"kind": "observation", **d,
@@ -285,10 +326,12 @@ def fetch_document_ego(
 
 def fetch_event_ego(session, handelse_id: str, limit: int = 60) -> list[dict]:
     """Hämta händelsens aktuella observationer och deras dokument."""
-    return [{"kind": "observation", **dict(r),
-             "namn": f"{r['tid_fran'] or r['tid_text'] or 'Tid saknas'} "
-                     f"{r['event_name']} ({r['status'] or 'ogranskad'})"}
-            for r in session.run(_EVENT_EGO_CYPHER, id=handelse_id, limit=limit)]
+    observations = [dict(r) for r in session.run(_EVENT_EGO_CYPHER, id=handelse_id,
+                                                 limit=limit)]
+    return [{"kind": "observation", **d,
+             "namn": f"{tid} {d['event_name']} ({d['status'] or 'ogranskad'})"}
+            for d, tid in zip(observations, _observation_time_labels(observations),
+                              strict=True)]
 
 
 def fetch_uppslag_ego(session, kod: str, limit: int = 60) -> list[dict]:

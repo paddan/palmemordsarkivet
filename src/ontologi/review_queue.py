@@ -20,11 +20,23 @@ def resolve_cited_rows(
     return unique_ids, groups
 
 
+REVIEWED_STATES = frozenset({"godkänd", "rättad", "avvisad"})
+
+
 def build_queue(
     rows: list[dict], contradictions: list[dict], *, cited_ids: set[str] | None = None,
+    include_reviewed: bool = False,
 ) -> list[dict]:
-    """Prioritera ogranskade observationer och ge varje rad sina granskningsskäl."""
+    """Prioritera ogranskade observationer och ge varje rad sina granskningsskäl.
+
+    Med ``include_reviewed`` tas även redan granskade observationer (godkända,
+    rättade, avvisade) med samma skäl med, efter de ogranskade och märkta
+    ``klar`` — så att det syns vad som är gjort i stället för att posten bara
+    försvinner ur kön.
+    """
     active = {r["id"]: r for r in rows if r["status"] in _ACTIVE_STATES}
+    considered = {r["id"]: r for r in rows if r["status"] == "ogranskad"
+                  or (include_reviewed and r["status"] in REVIEWED_STATES)}
     by_observation: dict[str, list[dict]] = defaultdict(list)
     for pair in contradictions:
         a, b = pair["a"], pair["b"]
@@ -34,9 +46,7 @@ def build_queue(
 
     cited = cited_ids or set()
     queue: list[dict] = []
-    for oid, row in active.items():
-        if row["status"] != "ogranskad":
-            continue
+    for oid, row in considered.items():
         witness = row.get("vittne") or {}
         unclear_witness = witness.get("typ") not in {"vittne", "maskad"} or (
             witness.get("typ") == "vittne" and not witness.get("namn")
@@ -53,9 +63,10 @@ def build_queue(
             counterpart_ids = {p["b"] if p["a"] == oid else p["a"] for p in pairs}
             queue.append({"observation_id": oid, "reasons": [reason for _, reason in ranked],
                           "priority": ranked[0][0], "counterpart_ids": sorted(counterpart_ids),
-                          "contradictions": pairs})
+                          "contradictions": pairs, "status": row["status"],
+                          "klar": row["status"] != "ogranskad"})
 
     return sorted(queue, key=lambda item: (
-        item["priority"], active[item["observation_id"]]["stem"],
-        active[item["observation_id"]]["sida"], item["observation_id"],
+        item["klar"], item["priority"], considered[item["observation_id"]]["stem"],
+        considered[item["observation_id"]]["sida"], item["observation_id"],
     ))

@@ -1,9 +1,19 @@
-"""Läs observationer ur ontologin och bygg tidslinje och analyser."""
+"""Läs observationer ur ontologin och bygg tidslinje och analyser.
+
+Grafen bär bara den uttalade tidsmodellen (``tid_typ``, klockslag och relation).
+Härledda klockslag för relativa uppgifter räknas vid läsningen av
+``with_effective_times`` ur aktuella händelsefönster och sparas aldrig.
+"""
 from __future__ import annotations
 
 import math
 from collections import defaultdict
-from typing import cast
+from typing import TYPE_CHECKING, cast
+
+from ontologi.tider import effektiv_tid_harledning
+
+if TYPE_CHECKING:
+    from ontologi.config import OntologiConfig
 
 HAVERSINE_R = 6_371_000
 _KATEGORIER = ("kroppsbyggnad", "hår", "klädsel", "färg", "övrigt")
@@ -39,7 +49,14 @@ WHERE ($nyckelperson_id IS NULL OR any(kandidat IN kandidater
                                         WHERE kandidat.id = $nyckelperson_id
                                           AND kandidat.status <> 'avvisad'))
 RETURN o.id AS id, o.status AS status, o.granskad_at AS granskad_at,
-       o.tid_fran AS tid_fran, o.tid_till AS tid_till, o.tid_text AS tid_text,
+       o.tid_typ AS tid_typ, o.tid_fran AS tid_fran, o.tid_till AS tid_till,
+       o.tid_text AS tid_text, o.relation_riktning AS relation_riktning,
+       o.relation_narhet AS relation_narhet, o.relation_ankare AS relation_ankare,
+       o.original_sparat AS original_sparat, o.original_tid_typ AS original_tid_typ,
+       o.original_tid_fran AS original_tid_fran, o.original_tid_till AS original_tid_till,
+       o.original_relation_riktning AS original_relation_riktning,
+       o.original_relation_narhet AS original_relation_narhet,
+       o.original_relation_ankare AS original_relation_ankare,
        o.osakerhet AS osakerhet, o.utdrag AS utdrag, o.plats_ra AS plats_ra,
        CASE WHEN k IS NULL THEN null ELSE
          {id: k.id, namn: k.namn, lat: k.lat, lon: k.lon} END AS plats,
@@ -47,6 +64,7 @@ RETURN o.id AS id, o.status AS status, o.granskad_at AS granskad_at,
          {id: h.id, namn: h.namn, ordning: h.ordning} END AS handelse,
        CASE WHEN v IS NULL THEN null ELSE
          {id: v.id, namn: v.namn, kategori: v.kategori, roll: v.roll,
+          namn_kalla: v.namn_kalla, namn_ocr: v.namn_ocr,
           typ: CASE WHEN v:MaskadUppgift THEN 'maskad' ELSE 'vittne' END} END AS vittne,
        vittneskopplingar, samma_uppgift, s.stem AS stem, s.sida AS sida, d.nr AS nr, d.titel AS titel,
        personer, egenskaper, kandidater
@@ -74,11 +92,15 @@ def fetch_observations(
         witness = row.get("vittne")
         if witness is None:
             witness = {"id": None, "namn": None, "kategori": "okänd", "roll": None,
-                       "typ": "okänd", "samma_person": []}
+                       "typ": "okänd", "namn_kalla": None, "namn_ocr": None,
+                       "samma_person": []}
         else:
             witness = dict(witness)
             masked = witness.get("typ") == "maskad"
             witness["namn"] = None if masked else witness.get("namn")
+            # Sidans stavning av ett maskat vittne får aldrig nå läsaren.
+            witness["namn_ocr"] = None if masked else witness.get("namn_ocr")
+            witness["namn_kalla"] = None if masked else witness.get("namn_kalla")
             witness["samma_person"] = [] if masked else [
                 dict(link) for link in row.get("vittneskopplingar", []) if link
             ]
@@ -92,13 +114,38 @@ def fetch_observations(
             if candidate and candidate.get("person_id") in people:
                 people[candidate["person_id"]]["kan_vara"].append({k: candidate.get(k) for k in
                     ("id", "namn", "status")})
+        relation = None
+        if any(row.get(f"relation_{k}") for k in ("riktning", "narhet", "ankare")):
+            relation = {k: row.get(f"relation_{k}") for k in ("riktning", "narhet", "ankare")}
+        original = None
+        if row.get("original_sparat"):
+            original = {k: row.get(f"original_{k}") for k in (
+                "tid_typ", "tid_fran", "tid_till",
+                "relation_riktning", "relation_narhet", "relation_ankare")}
         result.append({k: row.get(k) for k in (
-            "id", "status", "granskad_at", "tid_fran", "tid_till", "tid_text", "osakerhet",
-            "utdrag", "plats_ra", "plats", "handelse")}
-            | {"vittne": witness, "stem": row.get("stem"), "sida": row.get("sida"),
+            "id", "status", "granskad_at", "tid_typ", "tid_fran", "tid_till", "tid_text",
+            "osakerhet", "utdrag", "plats_ra", "plats", "handelse")}
+            | {"relation": relation, "original": original,
+               "vittne": witness, "stem": row.get("stem"), "sida": row.get("sida"),
                "nr": row.get("nr"), "titel": row.get("titel"),
                "observerade": list(people.values()),
                "samma_uppgift": list(row.get("samma_uppgift") or [])})
+    return result
+
+
+def with_effective_times(rows: list[dict], cfg: OntologiConfig) -> list[dict]:
+    """Lägg till effektiv tid per rad: uttalat klockslag eller härledd tid.
+
+    Ger nya rader med ``tid_eff_fran``, ``tid_eff_till``, ``tid_harledd`` och
+    ``harledning`` (``HarleddTid`` eller ``None``); övriga fält och indata
+    lämnas orörda. Härledningen läser händelsefönstren i ``cfg`` varje gång, så
+    en rättad händelsetid slår igenom direkt.
+    """
+    result = []
+    for row in rows:
+        fran, till, harledning = effektiv_tid_harledning(row, cfg)
+        result.append({**row, "tid_eff_fran": fran, "tid_eff_till": till or fran,
+                       "tid_harledd": harledning is not None, "harledning": harledning})
     return result
 
 
@@ -107,9 +154,13 @@ def _aktiv(row: dict) -> bool:
 
 
 def timeline(rows: list[dict]) -> list[dict]:
-    """Sortera tidssatta, aktiva observationer för tidslinjen."""
-    aktiva = [r for r in rows if _aktiv(r) and r.get("tid_fran")]
-    return sorted(aktiva, key=lambda r: (r["tid_fran"],
+    """Sortera aktiva observationer med effektiv tid för tidslinjen.
+
+    Raderna ska ha gått genom ``with_effective_times``; rader utan effektiv tid
+    utelämnas.
+    """
+    aktiva = [r for r in rows if _aktiv(r) and r.get("tid_eff_fran")]
+    return sorted(aktiva, key=lambda r: (r["tid_eff_fran"],
         (r.get("handelse") or {}).get("ordning", 0), r.get("id", "")))
 
 
@@ -151,9 +202,17 @@ def _identiteter(row: dict) -> dict[str, list[dict]]:
     return found
 
 
+def _klockslag(row: dict) -> bool:
+    return row.get("tid_typ") == "klockslag"
+
+
 def find_contradictions(rows: list[dict], *, tolerans_min: int = 2,
                         avstand_m: float = 150.0) -> list[dict]:
-    """Hitta tid-, plats- och intervallmotsägelser mellan oberoende uppgifter."""
+    """Hitta tid-, plats- och intervallmotsägelser mellan oberoende uppgifter.
+
+    Tider jämförs bara när båda uppgifterna är uttalade klockslag; en härledd tid
+    är en tolkning av en relativ uppgift och kan inte motsäga något.
+    """
     active = [r for r in rows if _aktiv(r)]
     results: list[dict] = []
     for index, first in enumerate(active):
@@ -163,7 +222,7 @@ def find_contradictions(rows: list[dict], *, tolerans_min: int = 2,
             h1, h2 = first.get("handelse"), second.get("handelse")
             samma_handelse = bool(h1 and h2 and h1.get("id") == h2.get("id"))
             aid, bid = sorted((first.get("id", ""), second.get("id", "")))
-            if samma_handelse:
+            if samma_handelse and _klockslag(first) and _klockslag(second):
                 a0, a1 = _minuter(first.get("tid_fran")), _minuter(first.get("tid_till"))
                 b0, b1 = _minuter(second.get("tid_fran")), _minuter(second.get("tid_till"))
                 if all(value is not None for value in (a0, a1, b0, b1)):
@@ -174,6 +233,7 @@ def find_contradictions(rows: list[dict], *, tolerans_min: int = 2,
                         results.append({"slag": "tid", "a": aid, "b": bid,
                             "skal": f"{first['tid_fran']}–{first['tid_till']} mot "
                                     f"{second['tid_fran']}–{second['tid_till']}"})
+            if samma_handelse:
                 p1, p2 = first.get("plats"), second.get("plats")
                 if (p1 and p2 and all(isinstance(p.get(c), (int, float)) for p in (p1, p2)
                                       for c in ("lat", "lon"))):

@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING
 from graph.viz import fetch_document_ego, normalize_uppslag_query, resolve_password
 from web_log import get_logger
 
-from .config import load_config
-from .queries import fetch_observations, find_contradictions, timeline
+from .config import OntologiConfig, load_config
+from .queries import fetch_observations, find_contradictions, timeline, with_effective_times
 from .tool_text import (
     GRAF_INLEDNING,
     format_contradictions,
@@ -38,13 +38,15 @@ class GraphUnavailable(Exception):
 @lru_cache(maxsize=1)
 def _driver() -> Driver:
     """Återanvänd anslutningspoolen inom processen."""
+    from graph.driver_options import DRIVER_OPTIONS  # noqa: PLC0415
     from neo4j import GraphDatabase
 
     password = resolve_password()
     if not password:
         raise GraphUnavailable
     return GraphDatabase.driver(os.environ.get("NEO4J_URI", "bolt://localhost:7687"),
-                                auth=(os.environ.get("NEO4J_USER", "neo4j"), password))
+                                auth=(os.environ.get("NEO4J_USER", "neo4j"), password),
+                                **DRIVER_OPTIONS)
 
 
 @contextmanager
@@ -72,10 +74,19 @@ def _unavailable(tool: str, exc: GraphUnavailable) -> str:
     return _notice(_OFFLINE)
 
 
-def _event_error(handelse: str) -> str | None:
+def _config(tool: str) -> OntologiConfig | str:
+    """Ontologins konfiguration, eller en notis när den inte kan läsas."""
+    try:
+        return load_config()
+    except ValueError as exc:
+        _LOG.warning("Ontologiverktyget %s: konfigurationen kan inte läsas (%s)", tool, exc)
+        return _notice(f"Ontologins konfiguration kan inte läsas: {exc}")
+
+
+def _event_error(handelse: str, cfg: OntologiConfig | None = None) -> str | None:
     if not handelse:
         return None
-    ids = [item.id for item in load_config().handelser]
+    ids = [item.id for item in (cfg or load_config()).handelser]
     if handelse in ids:
         return None
     return _notice(f"Okänd ankarhändelse. Giltiga id: {', '.join(ids)}.")
@@ -90,9 +101,10 @@ def _time_error(fran: str, till: str) -> str | None:
 
 
 def _within_window(row: dict, fran: str, till: str) -> bool:
-    start = row.get("tid_fran")
+    """Överlappar radens effektiva tid (uttalad eller härledd) fönstret?"""
+    start = row.get("tid_eff_fran")
     return bool(start and (not till or start <= till)
-                and (not fran or (row.get("tid_till") or start) >= fran))
+                and (not fran or (row.get("tid_eff_till") or start) >= fran))
 
 
 def _matches_witness(row: dict, name: str) -> bool:
@@ -102,8 +114,15 @@ def _matches_witness(row: dict, name: str) -> bool:
 
 def tool_timeline(*, handelse: str = "", vittne: str = "", nyckelperson: str = "",
                   fran: str = "", till: str = "", bara_granskade: bool = False) -> str:
-    """Returnera tidsatta observationer för händelse, vittne och tidsfönster."""
-    if error := _event_error(handelse) or _time_error(fran, till):
+    """Returnera tidsatta observationer för händelse, vittne och tidsfönster.
+
+    Relativa uppgifter får sin härledda tid ur aktuella händelsefönster och
+    filtreras och sorteras på den.
+    """
+    cfg = _config("timeline")
+    if isinstance(cfg, str):
+        return cfg
+    if error := _event_error(handelse, cfg) or _time_error(fran, till):
         return error
     try:
         with open_session() as session:
@@ -115,17 +134,27 @@ def tool_timeline(*, handelse: str = "", vittne: str = "", nyckelperson: str = "
     name = vittne.strip().casefold()
     if name:
         rows = [row for row in rows if _matches_witness(row, name)]
+    rows = with_effective_times(rows, cfg)
     if fran or till:
         rows = [row for row in rows if _within_window(row, fran, till)]
     tidsatta = timeline(rows)
-    _LOG.debug("timeline: %d tidsatta av %d valda observationer (händelse=%s, granskade=%s)",
-               len(tidsatta), len(rows), handelse or "alla", bara_granskade)
+    _LOG.debug("timeline: %d tidsatta (%d härledda) av %d valda observationer "
+               "(händelse=%s, fönster=%s–%s, granskade=%s)",
+               len(tidsatta), sum(1 for r in tidsatta if r["tid_harledd"]), len(rows),
+               handelse or "alla", fran or "-", till or "-", bara_granskade)
     return format_timeline(tidsatta, rubrik="Tidslinje för mordnatten")
 
 
 def tool_contradictions(*, handelse: str = "", slag: str = "", bara_granskade: bool = False) -> str:
-    """Returnera motsägelsepar ur de valda observationerna."""
-    if error := _event_error(handelse):
+    """Returnera motsägelsepar ur de valda observationerna.
+
+    Tidsmotsägelser gäller bara uttalade klockslag; härledda tider visas märkta
+    i paren men jämförs aldrig.
+    """
+    cfg = _config("find_contradictions")
+    if isinstance(cfg, str):
+        return cfg
+    if error := _event_error(handelse, cfg):
         return error
     if slag and slag not in _STATUS_SLAG:
         return _notice(f"Okänt slag. Välj mellan {', '.join(_STATUS_SLAG)}.")
@@ -140,6 +169,7 @@ def tool_contradictions(*, handelse: str = "", slag: str = "", bara_granskade: b
         pairs = [pair for pair in pairs if pair["slag"] == slag]
     _LOG.debug("find_contradictions: %d par från %d observationer (händelse=%s, slag=%s)",
                len(pairs), len(rows), handelse or "alla", slag or "alla")
+    rows = with_effective_times(rows, cfg)
     return format_contradictions(pairs, {row["id"]: row for row in rows})
 
 

@@ -156,6 +156,7 @@ async def _openai_call(prompt: str, cfg: dict) -> str:
                 {"role": "user", "content": prompt},
             ],
             max_tokens=4096,
+            **_llm_config.sampling_kwargs(cfg),
         )
     return response.choices[0].message.content or ""
 
@@ -191,7 +192,7 @@ def run_llm_review(*, profile: str = "", limit: int = 0, context=None) -> int:
         raise OperationFailed(str(exc)) from exc
     if cfg.get("kind") not in {"claude", "openai"}:
         raise OperationFailed(f"LLM-backenden {cfg.get('kind')!r} stöds inte.")
-    if cfg["kind"] == "openai" and cfg.get("api_key_env") and not cfg.get("api_key"):
+    if _llm_config.missing_api_key(cfg):
         raise OperationFailed(
             f"Miljövariabeln {cfg['api_key_env']} saknas för LLM-profilen."
         )

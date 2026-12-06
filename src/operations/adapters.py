@@ -240,6 +240,14 @@ def extract_mordnatten_adapter(context, params: Mapping) -> None:
     _raise_on_failure("extract-mordnatten", rc)
 
 
+def reset_mordnatten_adapter(context, params: Mapping) -> None:
+    """Nollställ mordnattens extraktion i state.db och grafen."""
+    from ontologi.reset import run_reset_mordnatten
+
+    rc = run_reset_mordnatten(uri=params["uri"], user=params["user"], context=context)
+    _raise_on_failure("reset-mordnatten", rc)
+
+
 def llm_correct_adapter(context, params: Mapping) -> None:
     import llm_correct
 

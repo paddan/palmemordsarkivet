@@ -17,8 +17,8 @@ Inspektera med t.ex. `sqlite3 generated/db/state.db`. Tabellerna:
 - `quality` / `quality_pages` — kvalitetspoäng per fil och sida
 - `ingest` — vad som indexerats i LanceDB och med vilken text_mtime
 - `document_meta` — dokumentmetadata tolkad ur filnamnen (en rad per stam): `arkiv` (`palme`/`wpu`), `nr`, `titel`, `bestallt`, `upplagt`, `anmarkning`, `antal_sidor`, `dokumentdatum`, `uppslag_json` och `hanvisningar_json` (JSON-listor), `avkortat` och `updated_at` ("senast uppdaterad av ingest" — skrivs om för alla rader vid varje ingest, inte "senast ändrad"). Fylls av ingest ur filnamnen och är ren tolkning — ingen källtext lagras. Överblivna rader rensas med `prune_document_meta`
-- `ontology_failures` — avklippta extraktionsförsök per stam och sida: `text_hash`, `schemaversion`, `model`, `reason`, `attempts` (räknas om från 1 när texten eller schemaversionen ändrats) och `last_at`. Används av urvalet för att sluta betala för sidor där modellen fastnar i en upprepning.
-- `ontology_extractions` — rå modellutdata för ontologi-extraktionen (en rad per stam och sida): `text_hash` (sha256 av den normaliserade sidtexten) och `schemaversion` avgör om sidan behöver extraheras om, `profile`/`model`, `raw` (modellens svar), `parsed_json` (tolkat svar), `n_observationer` och `extracted_at`. Sidurvalet görs av den rena `ontologi.selection.select_pages`
+- `ontology_failures` — avklippta extraktionsförsök per stam och sida: `text_hash`, `schemaversion`, `model`, `reason`, `attempts` (räknas om från 1 när texten, schemaversionen eller händelsefingeravtrycket `handelser_fp` ändrats) och `last_at`. Används av urvalet för att sluta betala för sidor där modellen fastnar i en upprepning.
+- `ontology_extractions` — rå modellutdata för ontologi-extraktionen (en rad per stam och sida): `text_hash` (sha256 av den normaliserade sidtexten), `schemaversion` och `handelser_fp` (sha256 över ankarhändelsernas id, namn och beskrivning — inte tider eller belägg; migration 18) avgör om sidan behöver extraheras om, så ändrade händelsenamn väljer om ogranskade sidor automatiskt (granskade bara med `--force`), `profile`/`model`, `raw` (modellens svar), `parsed_json` (tolkat svar), `n_observationer` och `extracted_at`. Sidurvalet görs av den rena `ontologi.selection.select_pages`
 - `llm_corrections` — vilka sidor som LLM-korrigerats
 - `wpu_decisions` — vilka wpu-stems `merge_wpu` redan fattat beslut för
 - `doc_entities` — extraherade entiteter/relationer per sida (kunskapsgrafen)
@@ -940,7 +940,9 @@ Lägg till `openai` om du vill använda andra backends än Claude:
 
 För oMLX på Mac, välj **oMLX (lokal)** i Admin → Inställningar → LLM-konfiguration.
 Standardadressen är `http://127.0.0.1:8000/v1`. Sätt `OMLX_API_KEY` i miljön
-för Admin eller CLI om servern kräver autentisering. När servern går att nå
+för Admin eller CLI om servern kräver autentisering; mot en lokal adress
+(`localhost`, `127.0.0.1`, `::1`) avbryts ingen körning för att nyckeln saknas
+(`config.missing_api_key`). När servern går att nå
 hämtas modellistan live från dess `/v1/models`; reservlistan för offline
 innehåller `gemma-4-31B-it-qat-4bit`, `gemma-4-31B-it-qat-4bit:gemma4`,
 `gemma-4-31B-it-qat-assistant-mxfp8`, `Inkling-2-Mini-oQ4e-mtp` och
@@ -1013,7 +1015,7 @@ fokuserat sökflöde och dessa verktyg:
 | `search_archive` | `query` på svenska; `top_k=50` (5–50), `top_n=6` (1–15), `hybrid=true`, `rerank=true`. Returnerar ett urval av textutdrag med dokument-ID, sida, titel och exakt `source`-filnamn. När verktyget körs från Utredning-sidan går operatörens sökinställningar före parametrarna (se [Sökinställningar i utredningsläget](#sökinställningar-i-utredningsläget)). |
 | `get_page` | `source`: exakt textfilnamn eller filstam, med valfri `.txt`; `page`: sidnummer från 1. Läser sidtext, inte PDF-bilden. |
 | `web_search` | `query` på svenska; `max_results=5` (3–10). Söker på nätet och returnerar webbsidor med titel, adress och ett utdrag på högst 700 tecken. Finns bara när **Tillåt webbsök** är påslagen i sökinställningarna; annars är verktyget inte med i listan modellen ser. |
-| `timeline` | `handelse`, `vittne`, `nyckelperson`, `fran`, `till` och `bara_granskade`. Tomma strängar lämnar filtren öppna. Tider anges som `HH:MM`. |
+| `timeline` | `handelse`, `vittne`, `nyckelperson`, `fran`, `till` och `bara_granskade`. Tomma strängar lämnar filtren öppna. Tider visas som `HH:MM` eller `HH:MM–HH:MM`; en härledd tid (relativ uppgift) är märkt `(härledd: …)`, och en rad utan tid utelämnas ur tidsfönstret. |
 | `find_contradictions` | `handelse`, `slag` (`tid`, `plats`, `signalement` eller tomt) och `bara_granskade`. |
 | `document_context` | `source` är dokumentets exakta filnamn från `search_archive`, inklusive `.txt`. Verktyget visar observationsantal per status. |
 | `propose_leads` | `leads`: högst 4 spår med `title`, `why`, `question` och `sources`; `counter_question`: en motfråga eller tom. Anropas högst en gång per svar, sist efter att svaret skrivits. `sources` ska vara `source` exakt ur en sökträffs `source`-rad plus sida. Finns alltid i utredningsläget, oberoende av webbsök. |
@@ -1451,11 +1453,75 @@ sidor när den öppnas igen. Även sidor utan en bedömd observation syns i
 sammanställningen. Granskning i stickprovet använder ordinarie grafbeslut för
 den valda extraktionsversionen.
 
+Vyerna väljs med en segmenterad kontroll: **Händelser** (förvald), Översikt,
+Identiteter, Granskningskö och Stickprov. **Händelser** (`src/ontologi/handelser_ui.py`)
+visar ankarhändelserna med belägg. Där rättar du tider och lägger till eller tar bort
+belägg. Källtexten visas direkt i sidan med citatet markerat och en länk till PDF:en
+(`src/ontologi/source_view.py`). Sparandet skriver `ankarhandelser.json` atomärt och
+avbryts med en konflikt om filen ändrats sedan formuläret byggdes. Vyn fungerar utan
+Neo4j; `BELÄGG`-kanterna (kopian) uppdateras vid nästa inläsning
+(`./extract_mordnatten.sh --load-only`).
+
 Sidan `src/pages/7_Mordnatten.py` hämtar källbundna observationer ur Neo4j
 via `ontologi.queries`. Tidslinjen omfattar 23.00–23.40 och kartans
 tidsanimering visar observationer med tid och koordinater. Observationer med
-ofullständiga uppgifter kan granskas via listan. PDF-knapparna leder till
-respektive källsida.
+ofullständiga uppgifter kan granskas via listan.
+
+**Källan i alla granskningsvyer** (Översikt, Motsägelser, Granskningskö,
+Stickprov, Identiteter och Händelser) ritas av `source_view.render_source`:
+citatet visas markerat med åtta rader före och efter, hela sidan ligger i den
+hopfällda sektionen *Hela sidan*, och en rad anger på vilken rad citatet står.
+I Identiteter understryks dessutom vittnesnamnets ord (initialer och ord under
+tre tecken räknas inte), med raderna där namnet står — eller *Namnet står inte
+på sidan*. Länken **Öppna PDF** pekar alltid på OCR-kopian i `generated/ocr`
+när den finns (den har textlager; originalet i `downloaded/` är reserv) och
+bär citatet i parametern `cite`. Öppnaren (`casebook_ui.highlighted_pdf` →
+`ontologi.pdf_markering.markera_pdf`) skriver då en kopia med citatets rader
+markerade (PDF-annoteringen `Highlight`) i `generated/pdf_markerade/` och öppnar
+den på rätt sida. Citatet söks i textlagret med samma tolerans som extraktionen
+(`ontologi.citat.hitta_citat`), och hittas det inte helt söks det i bitar om sex
+ord. Utan träff, eller vid fel, öppnas originalet utan markering — aldrig en
+gissad markering. Originalet ändras aldrig; kopior återanvänds per fil,
+ändringstid, sida och citat och tas bort efter en vecka.
+
+**Liknande namn i Identiteter.** Grupperna utgår från exakt samma namn, men
+`identity_review.liknande_namn` föreslår också poster med samma efternamn och
+förenliga förnamn eller initialer ("Engström" och "S. Engström" ~ "Stig
+Engström", men inte "Anna Engström"). En post visas som grupp även ensam när
+den har ett liknande namn. Andra namngivna poster (t.ex. en OCR-felstavning) läggs
+till via sökfältet *Lägg till annan vittnespost*. Ett förslag är inget beslut.
+
+**Beslut per post.** Varje post i gruppen visas med sin källa och sin status mot
+den valda referensposten (`identity_review.decision_status`: godkänd även via ett
+godkänt mellanled, avvisad när en avvisning finns mellan komponenterna, annars
+obeslutad) och har knapparna **Samma person** och **Inte samma person**.
+**Samma person: alla N obeslutade** godkänner alla obeslutade poster på en gång.
+Förhandsvisningen (`preview_identity_group`) körs fortfarande, men internt: den
+är spärren mot att en avvisning kringgås via ett mellanled och mot att underlaget
+ändrats (`token`). Blockerade poster hoppas över och skälet visas. Grupplistan
+visar `⚠ N beslut kvar` (`pending_decisions`: par av ännu inte sammankopplade
+komponenter utan avvisning mellan sig) eller `✓`, grupper med beslut kvar står
+först, och växeln *Bara grupper med beslut kvar* är på som standard.
+
+**Granskningskön** visar `N att granska · M klara` och en förloppsindikator för
+urvalet (händelse och anledning), och varje rad har sin status (`○ att granska`,
+`✓ godkänd`, `✓ rättad`, `✗ avvisad`). `review_queue.build_queue(...,
+include_reviewed=True)` tar med redan granskade observationer med samma skäl, efter
+de ogranskade och märkta `klar`; växeln *Visa även granskade* (av som standard)
+visar dem. När allt i urvalet är granskat står det i stället för en tom kö.
+
+**Sidhoppet i PDF:en.** macOS `/usr/bin/open` (som `webbrowser` använder) gör om en
+`file://`-adress till en sökväg och tappar `#page=N`, så PDF:erna öppnades alltid på
+första sidan. `casebook_ui.open_pdf_in_browser` öppnar därför en liten HTML-sida
+(`page_redirect`, i systemets tempkatalog under `palmemordsarkivet-pdf/`, rensas
+efter ett dygn) som omedelbart dirigerar om till `…pdf#page=N` inne i webbläsaren.
+Gäller alla PDF-länkar med sida, i alla vyer.
+
+**Neo4j-notiser.** Alla drivrutiner skapas med `graph.driver_options.DRIVER_OPTIONS`,
+som stänger av servernotiserna i klassen `UNRECOGNIZED` (t.ex. `01N52` "property key
+does not exist"). Läsfrågorna läser medvetet egenskaper som ännu inte finns —
+originalfälten för en rättad tid finns först när något rättats — och Neo4j
+6-drivrutinen skrev annars hela frågan som varning vid varje sidkörning.
 
 Tids- och platskonflikter jämför observationer av samma händelse. Längd och
 ålder jämförs när observationerna har en aktiv koppling till samma
@@ -1674,33 +1740,50 @@ mordnatten*, `src/ontologi/run.py`) väljer sidor ur `data/ontologi/urval.json`
 (serier i dokumentens uppslag, sökfrågor — hybridsökning, topp 20 per fråga, ingen
 reranker —, hela dokument och enskilda sidor; uttryckliga före sök före serie),
 skickar varje sida till en namngiven LLM-profil (`src/ontologi/llm.py`: Claude med en
-tur utan verktyg, eller OpenAI-kompatibelt `chat.completions` med `max_tokens=4096`
+tur utan verktyg, eller OpenAI-kompatibelt `chat.completions` med `max_tokens=8000`
 och JSON-läge för OpenAI) och sparar råsvaret plus det kontrollerade svaret
 (`ontologi.extraction.parse_response`) i `ontology_extractions` direkt efter svaret.
 Användarprompten innehåller händelselistan, nyckelpersonerna och svarsschemat ur
 `data/ontologi/schema.json` ordagrant, före sidtexten. Därefter läses sidorna in som
 `Observation` → `KÄLLA` → `Sida` med vittnen, maskade
 uppgifter, händelser, kartplatser och signalement (`src/ontologi/load_graph.py`), alla
-med status `ogranskad`. **Vad som kontrolleras:** citatet (`utdrag`) måste stå ordagrant
-på sidan, annars förkastas observationen; ett vittnesnamn som inte står på sidan blir
+med status `ogranskad`. **Vad som kontrolleras:** citatet (`utdrag`) måste stå på sidan,
+annars förkastas observationen. Matchningen (`ontologi.citat.hitta_citat`) tål avstavning
+vid radbrytning, OCR-skräp (`®&`, `lj`), blanksteg före skiljetecken och enstaka
+bokstavsfelläsningar (högst ett byte per påbörjat hundratal tecken, aldrig en siffra), men
+inte stycken ihopklippta med "..." eller utelämnade ord; det som sparas är sidans egen text
+för träffen, så citatet står alltid ordagrant på sidan; ett vittnesnamn som inte står på sidan blir
 okänt, ett maskerat vittnes roll som inte står på sidan tas bort, och `kan_vara` behålls
-bara mot nyckelpersoner vars alias står i citatet. Tider, händelse, plats, signalement
-och beskrivningar kontrolleras inte — de är modellens tolkning och är alltid märkta
-`ogranskad` tills någon granskat dem. Ankarhändelserna i
-`data/ontologi/ankarhandelser.json` är ett utkast så länge filen har `"utkast": true`;
-varje körning varnar då (`Ankarhändelserna är ett utkast — rätta …`) tills tiderna är
-rättade och nyckeln borttagen. Flaggor: `--profile`, `--max-pages` (100; kostnadsbromsen,
+bara mot nyckelpersoner vars alias står i citatet. Schema v2 kontrollerar mer — se
+*Säker extraktion* nedan. Händelsekoppling, beskrivningar och en relativ tids `relation`
+(riktning, närhet, ankare) kontrolleras inte — de är modellens tolkning och är alltid
+märkta `ogranskad` tills någon granskat dem. Härledda tider bygger på `relation` och är
+alltså också overifierad tolkning. Varje ankarhändelse i
+`data/ontologi/ankarhandelser.json` har `belagg` (lista av `stem`, `sida`, `citat`,
+`anteckning`); en händelse utan belägg är obelagd och varje körning varnar
+`N händelser saknar belägg …` tills de lagts till (Mordnatten → Händelser). Ett belägg
+vars sida saknas eller vars citat inte längre står på sidan ger varningen
+`N belägg stämmer inte längre mot sidtexten (första: …)` i varje körning och
+`⚠ N belägg stämmer inte` i händelseväljaren.
+Den gamla nyckeln `"utkast"` är borttagen och avvisas vid inläsning. Filen är sanningen:
+grafen får bara en kopia som `(Händelse)-[:BELÄGG {citat, anteckning}]->(Sida)`, och
+inläsningen varnar när ett belägg pekar på en sida som saknas i dokumentlagret (även
+vyn Händelser efter sparande). En händelse som tagits bort ur filen tas bort ur grafen
+när inga observationer avser den, annars märks noden `borttagen = true`. Flaggor: `--profile`, `--max-pages` (100; kostnadsbromsen,
 0 = urvalsfilens `max_sidor`), `--dry-run` (antal sidor per skäl, de tio första och
 uppskattad kostnad `(tecken/4 + 1500) · inpris + 2500 · utpris` per sida ur profilens
 priser, annars `kostnad okänd`; skriver ingenting), `--force` (extrahera om granskade
-sidor vid ny schemaversion — oförändrade sidor, alltså samma text och schemaversion, väljs
+sidor vid ny schemaversion eller ändrad händelselista — oförändrade sidor, alltså samma
+text, schemaversion och händelsefingeravtryck (`handelser_fp`), väljs
 aldrig om, inte ens med `--force`), `--load-only` (bara
 inläsning av alla sparade rader), `--jobs` (samtidiga anrop), `--uri`, `--user`,
 `--text-dir`. Utan `--profile` används standardprofilen, och körningen varnar med dess
 namn. **Köra om efter byte av modell eller prompt:** höj `schemaversion` i
-`data/ontologi/schema.json` — det är det enda som väljer om redan extraherade sidor med
-oförändrad text. Höj den också varje gång prompten eller schemat ändras. Granskade sidor
-väljs då om bara med `--force`. Kan grafen inte läsas (Neo4j nere eller lösenord saknas)
+`data/ontologi/schema.json` — det väljer om redan extraherade sidor med oförändrad text.
+Höj den varje gång prompten, schemat eller modellen ändras. Ändrade ankarhändelsers id,
+namn eller beskrivning väljer om sidor av sig självt (händelsefingeravtrycket
+`handelser_fp`, migration 18); en ändrad *tid* gör det inte, eftersom tiderna inte står i
+prompten. Granskade sidor väljs då om bara med `--force`. Kan grafen inte läsas (Neo4j nere eller lösenord saknas)
 behandlas alla sidor som redan har en rad i `ontology_extractions` som granskade, med en
 varning, så att granskade observationer aldrig skrivs över i blindo. Återförsök:
 429/5xx/nätfel upp till fyra försök (2, 4, 8 s); 401/402/403
@@ -1719,14 +1802,62 @@ inläsning sker efter extraktionen och ligger utanför uppskattningen.
 Utdata är begränsat till 8 000 token (`ontologi.llm.MAX_TOKENS`); ett riktigt svar
 ligger kring 2 400, så ett svar som når taket är nästan alltid en upprepning där
 modellen fastnat på OCR-skräp. Avklippta försök räknas i `ontology_failures`, och en
-sida som klippts av två gånger (`ontologi.selection.MAX_FORSOK`) med samma text och
-schemaversion väljs inte igen — den syns som `upprepade_fel` i torrkörningen. `--force`
-tar med den igen (t.ex. med en annan modell), ny text eller ny schemaversion nollställer
+sida som klippts av två gånger (`ontologi.selection.MAX_FORSOK`) med samma text,
+schemaversion och händelsefingeravtryck väljs inte igen — den syns som `upprepade_fel` i torrkörningen. `--force`
+tar med den igen (t.ex. med en annan modell), ny text, ny schemaversion eller ändrade
+händelser nollställer
 räkningen, och ett lyckat försök tar bort den.
 Svarar inte Neo4j ligger råsvaren kvar och körningen avslutas med en varning om att
 köra `--load-only` senare. Slutraden: `Mordnatten: E sidor extraherade (T token in,
 U ut), O observationer, V varningar.`; tolkningsvarningarna grupperas per prefix på
 debugnivå. Admin kräver en bekräftelse före start.
+
+**Säker extraktion (schema v2).** Principen är hellre ingen uppgift än en gissad.
+`tid` är ett objekt: `typ` (`klockslag`, `relativ`, `saknas`), `text` (tidsuppgiften
+ordagrant), `klockslag_fran`/`klockslag_till` (`HH:MM`) och `relation` (`riktning`
+före/efter/under, `narhet` strax/en stund/obestämd, `ankare` = händelse-id). Modellen får
+aldrig räkna fram ett klockslag ur en relativ uppgift; `tid.text` måste stå som hela ord
+på sidan, och ett klockslag godtas bara när timmen (24-timmars eller timme−12) står som
+tidsuttryck i `tid.text` — fristående tal 0–23 (ev. efter `kl`, `kl.`, `klockan`) med
+valfritt `.MM`/`:MM`, eller `HHMM`, aldrig inuti ett datum — och minuterna ≠ 00 står i
+samma tidsuttryck eller som "MM minuter"; annars blir tiden `saknas`. Händelsernas tider står inte i prompten. En relativ tid härleds vid
+läsning (`ontologi.tider.harled`/`effektiv_tid`) ur ankarhändelsens fönster och
+marginalerna i `data/ontologi/tidsmarginaler.json` (`strax` 0–10 min, `en stund` 5–30,
+`obestämd` 0–60; `efter` räknas från fönstrets slut, `före` från dess början, `under` är
+fönstret självt, allt kapat till 00:00–23:59) och sparas aldrig; härledda tider märks
+`(härledd)` i tidslinje, karta, MCP-verktyg och graf och jämförs inte i
+motsägelsekontrollen, som bara jämför `klockslag`. Plats, signalement (även `min`/`max`,
+som måste stå som tal i `varde_text`), `osakerhet` och vittnets roll (för alla vittnen,
+inte bara maskerade) måste stå som hela ord på sidan, annars tas värdet bort (hela observationen behålls). `vittne` har
+`talande_ar_forhord`. Prompten får dokumentets titel; `ontologi.titelnamn` tolkar den
+till ett personnamn eller `None` (relationsord, roller, platser, ensamma icke-initialord,
+versaler och genitiv-s ger `None`) och `bestam_namn` väljer vittnets namn: sidans namn som
+liknar titelnamnet får titelns stavning (`namn_kalla = titel`, OCR-stavningen i
+`namn_ocr`), annars sidans namn (`sida`, utan bekräftelse), och titelnamnet ensamt bara
+vid `talande_ar_forhord` utan sidnamn när det inte är initialer och efternamnet står på
+sidan. I grafen får `Observation` `tid_typ`, `tid_text` och `relation_*`, `Vittne`
+`namn_kalla`, `namn_ocr` och `initialer`; `SAMMA_PERSON`-förslag skapas bara för
+titelnamn (`skal: 'titelnamn'`, inte initialer).
+
+**Rättning och säkerhetskopia.** Rättning av en observations tid i Mordnatten har
+tidstyperna klockslag, relativ (riktning, närhet, ankarhändelse) och saknas, och
+ursprungsvärdet sparas (`original_*`). Säkerhetskopian är format version 2 (tidstyp,
+relation och original) och vägrar en version 1-kopia. Sparar du en händelseändring som
+gör redan extraherade sidor inaktuella (ändrat id/namn/beskrivning) varnar vyn
+Händelser och sparar först vid ett andra tryck.
+
+**Nollställ mordnatten (`reset-mordnatten`).** `./reset_mordnatten.sh` (flaggor `--uri`,
+`--user`; Admin → Extraktion och graf, med bekräftelse) tömmer `ontology_extractions` och
+`ontology_failures` i state.db och grafens extraktionsnoder (`Observation`, `Vittne`,
+`MaskadUppgift`, `ObserveradPerson`, `Egenskap` samt borttagna `Händelse` utan `AVSER`).
+Dokumentlagret, ankarhändelser, belägg, kartplatser, nyckelpersoner och kunskapsgrafen
+rörs aldrig. Grafen töms först och state.db bara om grafen lyckades: saknas Neo4j eller
+lösenord avbryts körningen (`Neo4j svarar inte — ingenting har tagits bort. Kör igen när
+Neo4j är igång.`, rad i `errors.log`) utan att något tagits bort. Det går inte att ångra
+och granskningsbesluten försvinner — kör `./neo4j_backup.sh` först. Kopian är ett arkiv:
+besluten kan inte appliceras på en ny extraktion, eftersom observations-id:t bär
+extraktionens hash.
+Behövs före pilotkörningen av schema v2 (se *Piloten* i [kom-igång](kom-igang.md)).
 
 ### Utforska i webgränssnittet
 
@@ -1817,6 +1948,8 @@ OpenAI-kompatibel endpoint anger profilen endast miljövariabelns namn i
 | `backend_name` | Visningsnamn i gränssnittet (valfritt) |
 | `api_key_env` | Namnet på miljövariabeln som innehåller API-nyckeln; aldrig nyckelvärdet |
 | `input_price_usd` / `output_price_usd` / `cache_hit_price_usd` | Priser i USD per 1M token för kostnadsräkningen. `cache_hit_price_usd` gäller cachade indata-token (DeepSeek cachar automatiskt); tomt = samma pris som `input_price_usd`. Utelämnade fält betyder "kostnad okänd". Hämtas automatiskt (se nedan) för leverantörer vars `/v1/models` anger pris — annars valfri manuell inmatning |
+| `temperature` / `top_p` / `presence_penalty` | Valfria modellinställningar (0–2 / 0–1 / −2–2) som skickas med i OpenAI-kompatibla anrop; utelämnat = modellens eller serverns standard. Kontrolleras när profilen löses (`config.sampling_from_profile`) — ett fel värde stoppar körningen före första anropet. Claude-vägen tar inga sådana parametrar |
+| `extra_body` | Valfritt JSON-objekt som skickas som extra fält i anropet, för modellspecifika val som tänkande: Qwen4/Gemma 4 i oMLX `{"chat_template_kwargs": {"enable_thinking": false}}`, OpenRouter `{"reasoning": {"effort": "low"}}`. Redigeras som JSON i Admin → LLM-konfiguration → *Modellinställningar* |
 
 **Pris hämtas automatiskt när leverantören anger det.** OpenRouters `/v1/models`
 innehåller ett `pricing`-objekt (USD per token) per modell —
@@ -2092,6 +2225,12 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
 | `src/pdf_repair.py` | Reservväg för PDF-sidor som PDFium inte kan ladda: läser dem ur en tillfällig qpdf-lagad kopia (`open_pdf`) |
 | `src/compare.py` → `src/pages/6_Jämförelse.py` | Vittnesjämförelse (korsförhörsläge — letar motstridiga uppgifter) |
 | `src/ontologi/view.py` → `src/pages/7_Mordnatten.py` | Tidslinje, karta, motsägelser och granskningsvy |
+| `src/ontologi/citat.py` | Citatmatchning mot OCR-text (avstavning, skräptecken, enstaka felläsningar); ger sidans egen text för träffen |
+| `src/ontologi/tider.py` (+ `data/ontologi/tidsmarginaler.json`) | Härledning av relativa tider ur ankarhändelsens fönster och marginaler; sparas aldrig |
+| `src/ontologi/titelnamn.py` | Personnamn ur dokumenttiteln (hellre `None`), `liknar` och `bestam_namn` för vittnets namn och namnkälla |
+| `scripts/reset_mordnatten.py` → `src/ontologi/reset.py` | Operationen `reset-mordnatten`: töm extraktionen i state.db och grafen |
+| `src/ontologi/handelser_ui.py` (+ `handelser_store.py`, `source_view.py`, `sidtext.py`) | Vyn Händelser: rättning av ankarhändelser, belägg med hashkontroll, källtext med markerat citat |
+| `src/ontologi/pdf_markering.py` | Markerad PDF-kopia: citatets rader som `Highlight`-annoteringar ur OCR-PDF:ens textlager (`generated/pdf_markerade/`) |
 | `src/map_extract.py` | Platsmatchning för extraktionen i Mordnatten |
 | `scripts/extract_entities.py` → `src/graph/extract_entities.py` | Entitets-/relationsextraktion till `doc_entities` i state.db (Claude Haiku) |
 | `scripts/load_graph.py` → `src/graph/load_neo4j.py` | Ladda den granskade grafprojektionen från state.db till Neo4j |

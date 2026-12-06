@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
+import html
 import json
 import re
 import subprocess
+import tempfile
+import time
 import webbrowser
 from pathlib import Path
 
@@ -160,10 +164,50 @@ def bookmark_source_button(conn, source: dict, key: str) -> None:
         st.rerun()
 
 
+# macOS ``/usr/bin/open`` gör om en ``file://``-adress till en sökväg och tappar då
+# ``#page=N`` — PDF:en öppnades alltid på första sidan. En liten HTML-sida som
+# dirigerar om inne i webbläsaren bär sidnumret hela vägen.
+REDIRECT_DIR = Path(tempfile.gettempdir()) / "palmemordsarkivet-pdf"
+_REDIRECT_MAX_AGE_S = 24 * 3600
+
+
+def page_redirect(target: str, directory: Path = REDIRECT_DIR) -> Path:
+    """Skriv (eller återanvänd) en HTML-sida som omedelbart går till ``target``."""
+    directory.mkdir(parents=True, exist_ok=True)
+    limit = time.time() - _REDIRECT_MAX_AGE_S
+    for old in directory.glob("*.html"):
+        try:
+            if old.stat().st_mtime < limit:
+                old.unlink()
+        except OSError:
+            pass
+    name = hashlib.sha256(target.encode()).hexdigest()[:20]
+    page = directory / f"{name}.html"
+    url = json.dumps(target)
+    attr = html.escape(target, quote=True)
+    page.write_text(
+        '<!doctype html><meta charset="utf-8">'
+        f'<meta http-equiv="refresh" content="0; url={attr}">'
+        f"<script>location.replace({url});</script>"
+        f'<a href="{attr}">Öppna PDF</a>',
+        encoding="utf-8",
+    )
+    return page
+
+
 def open_pdf_in_browser(path: Path, page: int | str | None = None) -> None:
     """Öppna en lokal PDF i ny webbläsarflik så ``#page=N`` bevaras."""
+    target = pdf_open_target(path, page)
+    if "#" in target:
+        try:
+            target = page_redirect(target).as_uri()
+        except OSError as exc:
+            _web_log.get_logger("pdf_opener").warning(
+                "Kunde inte skriva omdirigering, öppnar utan sida: pdf=%s fel=%s", path.name, exc)
+    _web_log.get_logger("pdf_opener").debug("Öppnar PDF: pdf=%s sida=%s via=%s",
+                                            path.name, page, target.rsplit("/", 1)[-1])
     try:
-        opened = webbrowser.open(pdf_open_target(path, page), new=2)
+        opened = webbrowser.open(target, new=2)
     except webbrowser.Error as e:
         st.error(f"Kan inte öppna PDF i webbläsare: {e}")
         return
@@ -189,11 +233,46 @@ def render_pdf_opener(root: Path) -> None:
         return
     path = resolve_pdf_query_path(root, st.query_params["pdf"])
     if path:
-        open_pdf_in_browser(
-            path,
-            page=resolve_pdf_query_page(st.query_params.get("page")),
-        )
+        page = resolve_pdf_query_page(st.query_params.get("page"))
+        cite = resolve_cite(st.query_params.get("cite"))
+        open_pdf_in_browser(highlighted_pdf(path, page, cite), page=page)
     st.query_params.clear()
+
+
+def resolve_cite(value: str | list[str] | tuple[str, ...] | None) -> str | None:
+    """Avkoda ``?cite=`` (se ``citations.encode_cite``); trasigt värde ger None."""
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else None
+    if not value:
+        return None
+    raw = str(value)
+    try:
+        text = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode()
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return None
+    return text.strip() or None
+
+
+def highlighted_pdf(path: Path, page: int | None, cite: str | None) -> Path:
+    """En kopia med citatet markerat på sidan, annars originalet.
+
+    Ett fel i markeringen får aldrig hindra att PDF:en öppnas.
+    """
+    if not page or not cite:
+        return path
+    from ontologi.pdf_markering import markera_pdf
+
+    try:
+        marked: Path | None = markera_pdf(path, page, cite)
+    except Exception as exc:  # noqa: BLE001 — trasigt textlager, skrivfel m.m.
+        _web_log.get_logger("pdf_opener").warning("Kunde inte markera citatet: pdf=%s sida=%s feltyp=%s fel=%s",
+                     path.name, page, type(exc).__name__, exc)
+        return path
+    if marked is None:
+        _web_log.get_logger("pdf_opener").debug("Ingen markering (citatet saknas i textlagret): pdf=%s sida=%s",
+                   path.name, page)
+        return path
+    return marked
 
 
 # Kompakt sidhuvud: Streamlits standard är 6 rem toppmarginal över en h1-rubrik,

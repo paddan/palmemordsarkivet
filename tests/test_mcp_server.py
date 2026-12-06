@@ -486,6 +486,27 @@ def test_leads_receipt() -> None:
     assert "2 spår" in text and "motfråga" in text
 
 
+def test_grafverktygen_beskriver_harledda_tider_lika_i_bada_vagarna() -> None:
+    """timeline och find_contradictions har samma beskrivning i Claude- och
+    OpenAI-vägen, och den säger att härledda tider är märkta och att motsägelser
+    bara gäller uttalade klockslag."""
+    import ast
+    import asyncio
+
+    kalla = Path(__file__).resolve().parents[1] / "src" / "Utredning.py"
+    tree = ast.parse(kalla.read_text(encoding="utf-8"))
+    scheman = next(node.value for node in tree.body if isinstance(node, ast.AnnAssign)
+                   and getattr(node.target, "id", "") == "OPENAI_TOOLS")
+    openai = {post["function"]["name"]: post["function"]["description"]
+              for post in ast.literal_eval(scheman)}
+    mcp = {t.name: t.description for t in asyncio.run(mcp_server.mcp.list_tools())}
+    for name in ("timeline", "find_contradictions"):
+        assert openai[name] == mcp[name], name
+    assert "härledd" in mcp["timeline"]
+    assert "namnets källa" in mcp["timeline"]
+    assert "uttalade klockslag" in mcp["find_contradictions"]
+
+
 def test_openai_verktygsscheman_matchar_mcp_verktygen() -> None:
     """Utredning-sidans OpenAI-scheman är en kopia av MCP-verktygen (OpenAI-vägen
     har ingen MCP-klient). Samma mängd, annars erbjuds modellen olika verktyg

@@ -1055,7 +1055,7 @@ def timeline(
     till: Annotated[str, "Tidsfönstrets slut som HH:MM."] = "",
     bara_granskade: Annotated[bool, "Visa endast godkända och rättade observationer."] = False,
 ) -> str:
-    """Hämta observationer om ett tidsförlopp. Läs källsidan med get_page före citat."""
+    """Hämta observationer om ett tidsförlopp. Härledda tider (ur relativa uppgifter) märks som härledda och namnets källa anges när namnet kommer ur sidans OCR-text. Läs källsidan med get_page före citat."""
     from ontologi.graph_tools import tool_timeline
 
     result: str = tool_timeline(handelse=handelse, vittne=vittne, nyckelperson=nyckelperson,
@@ -1069,7 +1069,7 @@ def find_contradictions(
     slag: Annotated[str, "tid, plats eller signalement. Tomt för alla."] = "",
     bara_granskade: Annotated[bool, "Jämför endast godkända och rättade observationer."] = False,
 ) -> str:
-    """Hitta motstridiga uppgifter. Läs båda källsidorna med get_page före citat."""
+    """Hitta motstridiga uppgifter. Tider jämförs bara mellan uttalade klockslag, aldrig härledda tider. Läs båda källsidorna med get_page före citat."""
     from ontologi.graph_tools import tool_contradictions
 
     result: str = tool_contradictions(handelse=handelse, slag=slag, bara_granskade=bara_granskade)

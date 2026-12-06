@@ -355,14 +355,31 @@ skriv en variant och dess kanoniska namn, exempelvis `RKA2` →
 matchande entiteter och relationer i den granskade grafen. Originalextraktionen
 ändras inte och regeln kan tas bort igen.
 
-Piloten för mordnatten (observationer, vittnen och signalement ur utvalda sidor) körs med
-`./extract_mordnatten.sh --dry-run --profile "<profil>"` först — den visar urval och
-kostnad utan LLM-anrop — och därefter utan `--dry-run` (kräver inläst dokumentlager,
-`./load_documents.sh`). Ankarhändelserna i `data/ontologi/ankarhandelser.json` är ett
-utkast: så länge filen har `"utkast": true` varnar varje körning. Rätta tiderna och ta
-bort `"utkast"` innan piloten. Byter du modell eller prompt och vill köra om redan
-lästa sidor höjer du `schemaversion` i `data/ontologi/schema.json` — `--force` väljer
-aldrig om sidor med oförändrad text och schemaversion. En sida där modellen fastnar
+Piloten för mordnatten (observationer, vittnen och signalement ur utvalda sidor) kostar
+pengar och körs av ägaren. Kräver inläst dokumentlager (`./load_documents.sh`) och
+ankarhändelser med belägg. Gör så här efter ett byte till schema v2 eller när du vill
+börja om:
+
+1. `./neo4j_backup.sh` — nollställningen tar bort granskningsbeslut. Kopian är ett
+   arkiv: besluten kan inte appliceras på den nya extraktionen, eftersom
+   observationernas id bär extraktionens hash.
+2. `./reset_mordnatten.sh` — tömmer tidigare extraktioner (grafens extraktionsnoder
+   och state.db); dokumentlager, händelser, belägg och kunskapsgraf rörs inte. Neo4j
+   måste vara igång: svarar den inte avbryts körningen och ingenting tas bort.
+   Samma sak finns i Admin → Extraktion och graf.
+3. `./extract_mordnatten.sh --dry-run --max-pages 30 --profile "<profil>"` — visar
+   urval och beräknad kostnad utan LLM-anrop. Granska urvalet.
+4. Kör samma kommando utan `--dry-run`.
+5. Granska resultatet i Mordnatten-sidan (tider, vittnesnamn och härledda tider, som är
+   märkta) innan du kör hela urvalet utan `--max-pages 30`.
+
+ Ankarhändelserna i `data/ontologi/ankarhandelser.json` ska ha
+belägg: varje körning varnar för händelser som saknar dem. Rätta tider och lägg till
+belägg under Mordnatten → Händelser innan piloten. Ändrar du en händelses namn eller
+beskrivning väljs ogranskade sidor om av sig självt (en ändrad tid påverkar inte
+extraktionen; relativa tider räknas om vid läsning). Byter du modell eller prompt och vill
+köra om redan lästa sidor höjer du `schemaversion` i `data/ontologi/schema.json` —
+`--force` väljer aldrig om sidor med oförändrad text, schemaversion och händelsefingeravtryck. En sida där modellen fastnar
 (svaret klipps av) försöks två gånger och hoppas sedan över; den syns som
 `upprepade_fel` i torrkörningen och kan tas med igen med `--force`, gärna med en annan
 modell.

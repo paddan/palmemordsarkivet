@@ -26,6 +26,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import config as _llm_config
+
 log = logging.getLogger(__name__)
 
 MAX_FORSOK = 4
@@ -111,6 +113,8 @@ async def _openai_call(prompt: str, system: str, cfg: dict,
     # endpoints (lokala, egna) kan vägra parametern.
     if str(cfg.get("backend_name") or "").lower() == "openai":
         kwargs["response_format"] = {"type": "json_object"}
+    # Profilens modellinställningar (temperatur, tänkande via extra_body m.m.).
+    kwargs.update(_llm_config.sampling_kwargs(cfg))
     client = client_factory(cfg)
     try:
         response = await client.chat.completions.create(**kwargs)

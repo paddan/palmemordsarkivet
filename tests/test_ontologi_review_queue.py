@@ -52,3 +52,16 @@ def test_citerad_sida_med_flera_aktiva_observationer_blir_en_grupp():
     assert resolve_cited_rows(rows, {("A", 1), ("B", 3), ("D", 1)}) == (
         {"3"}, {("A", 1): ["1", "2"]},
     )
+
+
+def test_reviewed_rows_come_last_and_are_marked_done():
+    from ontologi.review_queue import build_queue
+
+    rows = [{"id": i, "status": st, "stem": "s", "sida": n, "osakerhet": "ungefär",
+             "vittne": {"typ": "vittne", "namn": "A"}}
+            for n, (i, st) in enumerate([("a", "godkänd"), ("b", "ogranskad"), ("c", "avvisad")])]
+    assert [e["observation_id"] for e in build_queue(rows, [])] == ["b"]
+    full = build_queue(rows, [], include_reviewed=True)
+    assert [(e["observation_id"], e["klar"]) for e in full] == [
+        ("b", False), ("a", True), ("c", True)]
+    assert full[1]["status"] == "godkänd"

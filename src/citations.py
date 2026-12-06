@@ -228,16 +228,32 @@ def extract_cited_sources(answer: str, mapping: dict[str, Path],
     return list(seen.values())
 
 
+# Citatet i adressen kortas vid ett ordslut; markeringen gäller då citatets början.
+CITE_MAX_CHARS = 400
+
+
+def encode_cite(cite: str) -> str:
+    """``cite``-parametern: citatet (kortat) som base64 utan utfyllnad."""
+    text = " ".join(cite.split())
+    if len(text) > CITE_MAX_CHARS:
+        text = text[:CITE_MAX_CHARS].rsplit(" ", 1)[0]
+    return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+
+
 def pdf_anchor(
-    pdf: Path, label: str, title: str = "Öppna PDF", page: int | None = None
+    pdf: Path, label: str, title: str = "Öppna PDF", page: int | None = None,
+    cite: str | None = None,
 ) -> str:
     """HTML-länk till PDF-handlern som öppnar PDF:en i ny webbläsarflik.
 
     Handlern körs på sidan som renderar citatet och laddas i den gömda
-    ``pdf_opener``-iframen. ``label`` ska redan vara HTML-säker.
+    ``pdf_opener``-iframen. ``label`` ska redan vara HTML-säker. Med ``cite``
+    (och sida) öppnar handlern en kopia där citatet är markerat.
     """
     token = base64.urlsafe_b64encode(str(pdf).encode()).decode().rstrip("=")
     page_param = f"&page={page}" if page and page > 0 else ""
+    if page_param and cite and cite.strip():
+        page_param += f"&cite={encode_cite(cite)}"
     return (
         f'<a href="?pdf={token}{page_param}" target="pdf_opener" '
         f'style="{_LINK_STYLE}" title="{html.escape(title, quote=True)}">{label}</a>'

@@ -207,6 +207,7 @@ def run_load_graph(*, uri: str, user: str, batch: int, context=None) -> int:
         ctx.log("Sätt NEO4J_PASSWORD.", level="error")
         return 1
 
+    from graph.driver_options import DRIVER_OPTIONS  # noqa: PLC0415
     from neo4j import GraphDatabase  # noqa: PLC0415 — kräver extras [graph]
 
     conn = state_db.connect()
@@ -224,7 +225,7 @@ def run_load_graph(*, uri: str, user: str, batch: int, context=None) -> int:
     if batch < 1:
         from operations.exceptions import OperationFailed
         raise OperationFailed("Batchstorleken måste vara minst 1.")
-    with GraphDatabase.driver(uri, auth=(user, password)) as driver, \
+    with GraphDatabase.driver(uri, auth=(user, password), **DRIVER_OPTIONS) as driver, \
             driver.session() as session:
         for stmt in CONSTRAINTS:
             session.run(stmt)

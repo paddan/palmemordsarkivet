@@ -12,6 +12,7 @@ import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import llm_usage
 
@@ -65,7 +66,98 @@ def resolve_runtime_profile(
         "api_key": env.get(api_key_env, "") if api_key_env else "",
         # Priser hör till profilen (USD per 1M token); tomt = kostnaden okänd.
         "prices": llm_usage.prices_from_profile(profile),
+        # Modellinställningar (temperatur m.m.); tomt = modellens/serverns standard.
+        "sampling": sampling_from_profile(profile),
     }
+
+
+# Valfria modellinställningar i en profil och deras tillåtna intervall (OpenAI-API:ets).
+SAMPLING_RANGES: dict[str, tuple[float, float]] = {
+    "temperature": (0.0, 2.0),
+    "top_p": (0.0, 1.0),
+    "presence_penalty": (-2.0, 2.0),
+}
+# Nycklarna som hör till tjänsten: behålls när tjänsten behålls, rensas vid tjänstebyte
+# (``extra_body`` är leverantörsspecifik och skulle annars skickas till fel API).
+PROFILE_SAMPLING_KEYS: tuple[str, ...] = (*SAMPLING_RANGES, "extra_body")
+
+
+def sampling_from_profile(profile: Mapping[str, object]) -> dict:
+    """Profilens modellinställningar, kontrollerade; höjer ``ValueError`` vid fel värde.
+
+    Ett fel värde ska stoppa körningen före första anropet i stället för att ge
+    HTTP 400 på varje sida eller tyst ignoreras.
+    """
+    ut: dict = {}
+    for falt, (lagst, hogst) in SAMPLING_RANGES.items():
+        varde = profile.get(falt)
+        if varde is None:
+            continue
+        if isinstance(varde, bool) or not isinstance(varde, (int, float)):
+            raise ValueError(f"{falt} måste vara ett tal, inte {varde!r}.")
+        if not lagst <= varde <= hogst or (falt == "top_p" and varde == 0):
+            raise ValueError(f"{falt} {varde} ligger utanför {lagst}–{hogst}.")
+        ut[falt] = float(varde)
+    extra = profile.get("extra_body")
+    if extra is not None:
+        if not isinstance(extra, dict):
+            raise ValueError("extra_body måste vara ett JSON-objekt.")
+        if extra:
+            ut["extra_body"] = dict(extra)
+    return ut
+
+
+def extra_body_from_text(text: str) -> dict | None:
+    """Tolka Admins JSON-fält för ``extra_body``; tomt ger ``None``."""
+    if not text.strip():
+        return None
+    try:
+        varde = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Extra parametrar är inte giltig JSON: {exc.msg} (rad {exc.lineno}).") \
+            from exc
+    if not isinstance(varde, dict):
+        raise ValueError("Extra parametrar måste vara ett JSON-objekt, t.ex. {\"nyckel\": 1}.")
+    return varde
+
+
+def sampling_kwargs(cfg: Mapping[str, object], *, extra_body: Mapping | None = None) -> dict:
+    """Argument till ``chat.completions.create`` ur en upplöst profil.
+
+    Gäller bara OpenAI-kompatibla backends (Claude-vägen har inga sådana parametrar).
+    ``extra_body`` från anroparen slås ihop med profilens; profilens värde vinner vid
+    samma nyckel, eftersom det är operatörens uttryckliga val för just den modellen.
+    """
+    if cfg.get("kind") != "openai":
+        return {}
+    sampling = cfg.get("sampling")
+    sampling = sampling if isinstance(sampling, Mapping) else {}
+    ut = {k: v for k, v in sampling.items() if k != "extra_body"}
+    body = {**(extra_body or {}), **(sampling.get("extra_body") or {})}
+    if body:
+        ut["extra_body"] = body
+    return ut
+
+
+# Lokala OpenAI-kompatibla servrar (oMLX, LM Studio, Ollama) körs utan nyckel;
+# klienterna skickar då en platshållare ("local").
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def is_local_endpoint(base_url: str) -> bool:
+    """Sant när ``base_url`` pekar på den egna maskinen."""
+    return (urlsplit(base_url or "").hostname or "") in LOCAL_HOSTS
+
+
+def missing_api_key(cfg: Mapping[str, object]) -> bool:
+    """Sant när en OpenAI-kompatibel profil behöver en nyckel som saknas i miljön.
+
+    En lokal endpoint kräver ingen nyckel även om katalogen anger en
+    miljövariabel (oMLX:s ``OMLX_API_KEY`` behövs bara om servern har en satt).
+    """
+    if cfg.get("kind") != "openai" or not cfg.get("api_key_env") or cfg.get("api_key"):
+        return False
+    return not is_local_endpoint(str(cfg.get("base_url") or ""))
 
 
 def profile_cache_key(name: str, profile: Mapping[str, object]) -> tuple[str, str, str, str]:

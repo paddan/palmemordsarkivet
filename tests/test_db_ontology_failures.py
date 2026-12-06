@@ -67,3 +67,14 @@ def test_migration_from_15_adds_table(tmp_path):
         assert schema_version(c) == SCHEMA_VERSION
     finally:
         c.close()
+
+
+def test_failure_resets_on_fingerprint_change(tmp_path):
+    c = _conn(tmp_path)
+    try:
+        db.record_ontology_failure(c, "A", 6, "h1", 1, "m", "x", handelser_fp="f1")
+        assert db.record_ontology_failure(c, "A", 6, "h1", 1, "m", "x", handelser_fp="f1") == 2
+        assert db.list_ontology_failures(c)[("A", 6)]["handelser_fp"] == "f1"
+        assert db.record_ontology_failure(c, "A", 6, "h1", 1, "m", "x", handelser_fp="f2") == 1
+    finally:
+        c.close()

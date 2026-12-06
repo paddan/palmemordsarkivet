@@ -1,5 +1,5 @@
 {
-  "schemaversion": 1,
+  "schemaversion": 2,
   "schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -10,23 +10,42 @@
         "type": "array",
         "items": {
           "type": "object",
-          "required": ["tid_text", "tid_fran", "tid_till", "plats", "handelse_id", "vittne", "observerade", "utdrag", "osakerhet"],
+          "required": ["tid", "plats", "handelse_id", "vittne", "observerade", "utdrag", "osakerhet"],
           "additionalProperties": false,
           "properties": {
-            "tid_text": {"type": ["string", "null"]},
-            "tid_fran": {"type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
-            "tid_till": {"type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
+            "tid": {
+              "type": "object",
+              "required": ["typ", "text", "klockslag_fran", "klockslag_till", "relation"],
+              "additionalProperties": false,
+              "properties": {
+                "typ": {"enum": ["klockslag", "relativ", "saknas"]},
+                "text": {"type": ["string", "null"]},
+                "klockslag_fran": {"type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
+                "klockslag_till": {"type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
+                "relation": {
+                  "type": ["object", "null"],
+                  "required": ["riktning", "narhet", "ankare"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "riktning": {"enum": ["före", "efter", "under"]},
+                    "narhet": {"enum": ["strax", "en stund", "obestämd"]},
+                    "ankare": {"type": ["string", "null"]}
+                  }
+                }
+              }
+            },
             "plats": {"type": ["string", "null"]},
             "handelse_id": {"type": ["string", "null"]},
             "vittne": {
               "type": "object",
-              "required": ["namn", "maskad", "kategori", "roll"],
+              "required": ["namn", "maskad", "kategori", "roll", "talande_ar_forhord"],
               "additionalProperties": false,
               "properties": {
                 "namn": {"type": ["string", "null"]},
                 "maskad": {"type": "boolean"},
                 "kategori": {"enum": ["namn", "adress", "telefon", "personnummer", "okänd"]},
-                "roll": {"type": ["string", "null"]}
+                "roll": {"type": ["string", "null"]},
+                "talande_ar_forhord": {"type": "boolean"}
               }
             },
             "observerade": {

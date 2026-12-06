@@ -10,7 +10,16 @@ noder och kanter ovanpå dokumentlagrets ``Sida``-noder:
   mellan sidor, mellan extraktioner eller mellan dokument),
 * ``-[:AVSER]->(:Händelse)``, ``-[:PLATS]->(:Kartplats)``,
 * ``-[:OBSERVERADE]->(:ObserveradPerson)-[:SIGNALEMENT]->(:Egenskap)`` och
-  ``(:ObserveradPerson)-[:KAN_VARA]->(:Nyckelperson)``.
+  ``(:ObserveradPerson)-[:KAN_VARA]->(:Nyckelperson)``,
+* ``(:Händelse)-[:BELÄGG {citat, anteckning}]->(:Sida)`` — ankarhändelsens egna
+  källbelägg. Filen ``ankarhandelser.json`` är sanningen; ``sync_reference_nodes``
+  speglar den och tar bort BELÄGG-kanter som inte längre står där (aldrig andra
+  kanter). Sidan måste redan finnas (``load-documents``); en saknad sida ger ingen
+  kant och räknas i returvärdet.
+* En ``Händelse`` som tagits bort ur filen tas bort ur grafen (``DETACH DELETE``)
+  när inga ``AVSER``-kanter pekar på den; annars får den ``borttagen = true`` så
+  att observationerna behåller sin händelse. Står den i filen igen tas
+  ``borttagen`` bort.
 
 Extraktionshash: ``extraction_hash`` är sha256 av sidans ``text_hash``,
 schemaversionen och det tolkade svaret (``parsed``, sorterade nycklar). Både en
@@ -23,8 +32,21 @@ Statusregler: en ny observation får ``ogranskad``. När sidans extraktion ändr
 (``godkänd``, ``avvisad``, ``rättad``) sätts till ``inaktuell`` med kanterna
 kvar. Status sätts aldrig tillbaka till ``ogranskad``.
 
-Länkförslag: ``SAMMA_PERSON`` föreslås mellan namngivna vittnen med samma
-normaliserade namn i olika dokument. ``SAMMA_UPPGIFT`` länkar *uppgifter*
+Tidsmodellen sparas på ``Observation`` som ``tid_typ`` (klockslag/relativ/saknas),
+``tid_text``, ``tid_fran``/``tid_till`` (bara klockslag) och ``relation_riktning``/
+``relation_narhet``/``relation_ankare`` (bara relativ) — inga härledda tider.
+
+Vittnets namnkälla: ``Vittne`` får ``namn_kalla`` (``titel``/``sida``/``okänd``),
+``namn_ocr`` (sidans stavning när titelns namn gäller) och ``initialer``
+(``ar_initialer``). Noden delas per (dokument, normaliserat namn); ger två
+observationer samma namn med olika källa vinner ``titel`` över ``sida``/``okänd``
+och första icke-tomma ``namn_ocr`` behålls (en senare sidstavning skriver aldrig
+över titelns).
+
+Länkförslag: ``SAMMA_PERSON {skal: 'titelnamn'}`` föreslås bara mellan ``Vittne``
+i olika dokument vars namn kommer från titeln (``namn_kalla = 'titel'``), har
+samma normaliserade namn och inte är initialer — aldrig för OCR-stavade sidnamn
+eller initialer (ägarbeslut; ägaren godkänner förslaget). ``SAMMA_UPPGIFT`` länkar *uppgifter*
 (observationer med nästan identiskt utdrag om samma händelse), inte vittnen —
 den får aldrig läsas som att vittnena är samma person.
 
@@ -45,6 +67,7 @@ from typing import Any
 
 from ontologi.config import OntologiConfig
 from ontologi.extraction import PLATSHALLARE_RE, normalize_text
+from ontologi.titelnamn import ar_initialer
 
 ONTOLOGY_CONSTRAINTS = [
     f"CREATE CONSTRAINT {namn} IF NOT EXISTS FOR (n:{label}) REQUIRE n.id IS UNIQUE"
@@ -70,6 +93,34 @@ UNWIND $rows AS row
 MERGE (h:Händelse {id: row.id})
 SET h.namn = row.namn, h.ordning = row.ordning,
     h.tid_fran = row.tid_fran, h.tid_till = row.tid_till
+REMOVE h.borttagen
+"""
+
+# Händelser som inte längre står i filen: bort om inga observationer avser dem,
+# annars märkta ``borttagen`` (AVSER-kanterna och observationerna rörs inte).
+_HANDELSE_STADA_CYPHER = """
+MATCH (h:Händelse)
+WHERE NOT h.id IN $ids
+OPTIONAL MATCH ()-[a:AVSER]->(h)
+WITH h, count(a) AS avser
+FOREACH (_ IN CASE WHEN avser = 0 THEN [1] ELSE [] END | DETACH DELETE h)
+FOREACH (_ IN CASE WHEN avser > 0 THEN [1] ELSE [] END | SET h.borttagen = true)
+"""
+
+_BELAGG_CYPHER = """
+UNWIND $rows AS row
+MATCH (h:Händelse {id: row.handelse})
+MATCH (s:Sida {id: row.sida_id})
+MERGE (h)-[r:BELÄGG {citat: row.citat}]->(s)
+SET r.anteckning = row.anteckning
+RETURN count(r) AS n
+"""
+
+# Tar bara bort BELÄGG-kanter; en tom lista ger att alla tas bort.
+_BELAGG_STADA_CYPHER = """
+MATCH (h:Händelse)-[r:BELÄGG]->(s:Sida)
+WHERE NOT [h.id, s.id, r.citat] IN $behall
+DELETE r
 """
 
 _NYCKELPERSON_CYPHER = """
@@ -146,7 +197,10 @@ UNWIND $rows AS row
 MERGE (o:Observation {id: row.id})
 ON CREATE SET o.status = 'ogranskad'
 SET o.stem = row.stem, o.sida = row.sida,
-    o.tid_fran = row.tid_fran, o.tid_till = row.tid_till, o.tid_text = row.tid_text,
+    o.tid_typ = row.tid_typ, o.tid_text = row.tid_text,
+    o.tid_fran = row.tid_fran, o.tid_till = row.tid_till,
+    o.relation_riktning = row.relation_riktning, o.relation_narhet = row.relation_narhet,
+    o.relation_ankare = row.relation_ankare,
     o.osakerhet = row.osakerhet, o.utdrag = row.utdrag, o.plats_ra = row.plats_ra,
     o.extraktion_hash = row.extraktion_hash, o.text_hash = row.text_hash,
     o.schemaversion = row.schemaversion
@@ -157,7 +211,16 @@ _VITTNE_CYPHER = """
 UNWIND $rows AS row
 MATCH (o:Observation {id: row.obs_id})
 MERGE (v:Vittne {id: row.id})
-SET v.namn = row.namn, v.namn_norm = row.namn_norm, v.stem = row.stem
+// Samma nod delas av alla observationer i dokumentet med samma namn: titel går
+// före sida (en titelkälla består), första icke-tomma namn_ocr behålls och
+// titelns stavning av namnet skrivs inte över av en senare sidstavning.
+SET v.namn = CASE WHEN v.namn_kalla = 'titel' AND row.namn_kalla <> 'titel'
+                  THEN v.namn ELSE row.namn END,
+    v.namn_norm = row.namn_norm, v.stem = row.stem,
+    v.namn_kalla = CASE WHEN v.namn_kalla = 'titel' OR row.namn_kalla = 'titel' THEN 'titel'
+                        ELSE coalesce(v.namn_kalla, row.namn_kalla) END,
+    v.namn_ocr = coalesce(v.namn_ocr, row.namn_ocr),
+    v.initialer = row.initialer
 MERGE (o)-[:LÄMNAD_AV]->(v)
 """
 
@@ -212,17 +275,19 @@ ON CREATE SET r.status = 'ogranskad'
 
 # ── Länkförslag ──────────────────────────────────────────────────────────────
 
-# Bara Vittne (aldrig MaskadUppgift); en kant per par, från lägre till högre id.
+# Bara Vittne (aldrig MaskadUppgift) vars namn kommer från dokumentets titel och
+# inte är initialer; en kant per par, från lägre till högre id. Sidnamn (OCR) och
+# initialer ger aldrig förslag — ägarbeslut.
 _SAMMA_PERSON_CYPHER = """
 MATCH (v:Vittne)
-WHERE v.namn_norm IS NOT NULL
+WHERE v.namn_norm IS NOT NULL AND v.namn_kalla = 'titel' AND v.initialer = false
 WITH v.namn_norm AS namn_norm, collect(v) AS vs
 WHERE size(vs) > 1
 UNWIND vs AS a
 UNWIND vs AS b
 WITH a, b
 WHERE a.stem <> b.stem AND a.id < b.id AND NOT (a)-[:SAMMA_PERSON]-(b)
-CREATE (a)-[:SAMMA_PERSON {status: 'ogranskad'}]->(b)
+CREATE (a)-[:SAMMA_PERSON {status: 'ogranskad', skal: 'titelnamn'}]->(b)
 RETURN count(*) AS n
 """
 
@@ -271,8 +336,44 @@ def _n(tx, query: str, **params: Any) -> int:
     return int(rows[0]["n"]) if rows else 0
 
 
-def sync_reference_nodes(session, cfg: OntologiConfig) -> None:
-    """MERGE:a händelser, nyckelpersoner och kartplatser ur konfigurationen."""
+# Etiketter som hör till extraktionen; allt annat (Sida, Händelse, Kartplats,
+# Nyckelperson, kunskapsgrafen) rörs aldrig av nollställningen.
+RESET_LABELS = ("Observation", "Vittne", "MaskadUppgift", "ObserveradPerson", "Egenskap")
+
+# Etiketten är ur en fast lista (inte indata), så den får stå i frågetexten.
+_RESET_CYPHER = {
+    etikett: f"MATCH (n:{etikett}) WITH n, count(*) AS _c DETACH DELETE n RETURN count(_c) AS n"
+    for etikett in RESET_LABELS
+}
+_RESET_HANDELSER_CYPHER = """
+MATCH (h:Händelse {borttagen: true})
+WHERE NOT EXISTS { ()-[:AVSER]->(h) }
+WITH h, count(*) AS _c
+DETACH DELETE h
+RETURN count(_c) AS n
+"""
+
+
+def reset_ontology_graph(session) -> dict[str, int]:
+    """Ta bort extraktionens noder (med kanter) ur grafen; antal per etikett.
+
+    SAMMA_PERSON/SAMMA_UPPGIFT/KAN_VARA-kanter försvinner med sina noder. Efteråt
+    tas också borttagna händelser (``borttagen = true``) utan AVSER-kanter bort."""
+    antal = {
+        etikett: session.execute_write(_n, query)
+        for etikett, query in _RESET_CYPHER.items()
+    }
+    antal["Händelse (borttagna)"] = session.execute_write(_n, _RESET_HANDELSER_CYPHER)
+    return antal
+
+
+def sync_reference_nodes(session, cfg: OntologiConfig) -> int:
+    """MERGE:a händelser, nyckelpersoner, kartplatser och BELÄGG-kanter ur konfigurationen.
+
+    Händelser som inte längre står i filen tas bort eller märks ``borttagen`` i
+    samma transaktion (se modulens docstring). Returnerar antalet belägg som inte fick någon kant eftersom sidan saknas i
+    grafen.
+    """
     handelser = [{"id": h.id, "namn": h.namn, "ordning": h.ordning,
                   "tid_fran": h.tid_fran, "tid_till": h.tid_till} for h in cfg.handelser]
     personer = [{"id": p.id, "namn": p.namn} for p in cfg.nyckelpersoner]
@@ -284,14 +385,22 @@ def sync_reference_nodes(session, cfg: OntologiConfig) -> None:
         platser.setdefault(slug(namn), {"id": slug(namn), "namn": namn,
                                         "lat": plats.get("lat"), "lon": plats.get("lon")})
 
-    def _skriv(tx) -> None:
+    belagg = [{"handelse": h.id, "sida_id": f"{b.stem}#{b.sida}", "citat": b.citat,
+               "anteckning": b.anteckning} for h in cfg.handelser for b in h.belagg]
+    behall = [[r["handelse"], r["sida_id"], r["citat"]] for r in belagg]
+
+    def _skriv(tx) -> int:
         for query, rows in ((_HANDELSE_CYPHER, handelser),
                             (_NYCKELPERSON_CYPHER, personer),
                             (_KARTPLATS_CYPHER, list(platser.values()))):
             if rows:
                 tx.run(query, rows=rows).consume()
+        skrivna = _n(tx, _BELAGG_CYPHER, rows=belagg) if belagg else 0
+        tx.run(_BELAGG_STADA_CYPHER, behall=behall).consume()
+        tx.run(_HANDELSE_STADA_CYPHER, ids=[h["id"] for h in handelser]).consume()
+        return len(belagg) - skrivna
 
-    session.execute_write(_skriv)
+    return int(session.execute_write(_skriv))
 
 
 def _vittnesnamn(vittne: dict) -> str | None:
@@ -313,10 +422,15 @@ def _rader(extraction: dict, hash_: str, nya: list[dict]) -> dict[str, list[dict
         oid = observation_id(stem, sida, o["index"], hash_)
         plats = o.get("plats") or {}
         kartplats = plats.get("kartplats_namn")
+        relation = o.get("relation") or {}
         rader["obs"].append({
             "id": oid, "stem": stem, "sida": sida,
+            "tid_typ": o.get("tid_typ"), "tid_text": o.get("tid_text"),
             "tid_fran": o.get("tid_fran"), "tid_till": o.get("tid_till"),
-            "tid_text": o.get("tid_text"), "osakerhet": o.get("osakerhet"),
+            "relation_riktning": relation.get("riktning"),
+            "relation_narhet": relation.get("narhet"),
+            "relation_ankare": relation.get("ankare"),
+            "osakerhet": o.get("osakerhet"),
             "utdrag": o.get("utdrag"),
             "plats_ra": plats.get("namn_ra"),
             "extraktion_hash": hash_, "text_hash": extraction["text_hash"],
@@ -333,7 +447,10 @@ def _rader(extraction: dict, hash_: str, nya: list[dict]) -> dict[str, list[dict
         elif namn is not None:
             norm = normalize_text(namn)
             rader["vittne"].append({"obs_id": oid, "id": f"{stem}#{norm}", "namn": namn,
-                                    "namn_norm": norm, "stem": stem})
+                                    "namn_norm": norm, "stem": stem,
+                                    "namn_kalla": vittne.get("namn_kalla") or "okänd",
+                                    "namn_ocr": vittne.get("namn_ocr"),
+                                    "initialer": ar_initialer(namn)})
         if o.get("handelse_id"):
             rader["avser"].append({"obs_id": oid, "handelse_id": o["handelse_id"]})
         if kartplats:
@@ -432,7 +549,10 @@ def load_ontology(session, extractions: list[dict], cfg: OntologiConfig, *, ctx)
     """Constraints, referensnoder, en transaktion per sida och länkförslag."""
     for stmt in ONTOLOGY_CONSTRAINTS:
         session.run(stmt).consume()
-    sync_reference_nodes(session, cfg)
+    saknas = sync_reference_nodes(session, cfg)
+    if saknas:
+        ctx.log(f"{saknas} belägg pekar på sidor som saknas i grafen — kör load-documents.",
+                level="warning")
     ctx.log(f"Referensnoder: {len(cfg.handelser)} händelser, "
             f"{len(cfg.nyckelpersoner)} nyckelpersoner, {len(cfg.platser)} kartplatser",
             level="debug")

@@ -97,6 +97,20 @@ def test_skrivhjalpen_beskriver_grafverktygen_och_kallkravet():
     assert "**ogranskad**" in help_text
 
 
+def test_prompt_mentions_derived_times():
+    """Tidslinjens härledda tider, vittnesnamnets källa och att motsägelser bara
+    gäller uttalade klockslag måste stå i prompten och i skrivhjälpen."""
+    from admin_ui import PROMPT_MODE_HELP, PROMPT_WRITING_HELP
+
+    text = prompts.MCP_SYSTEM_PROMPT
+    assert "härledd" in text
+    assert "ej bekräftat av titeln" in text
+    assert "uttalade klockslag" in text
+    for help_text in (PROMPT_MODE_HELP["mcp"], PROMPT_WRITING_HELP):
+        assert "härledd" in help_text
+        assert "uttalade klockslag" in help_text
+
+
 def test_mcp_prompten_markerar_webbkallor_utanfor_arkivet():
     """Webbmaterial får aldrig kunna läsas som arkivbelägg: prompten ska kräva en
     egen markör för webbkällor och förbjuda arkivformatet på dem."""

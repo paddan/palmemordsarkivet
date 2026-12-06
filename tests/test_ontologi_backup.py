@@ -24,7 +24,7 @@ class Sink(ProgressSink):
 
 
 def _empty():
-    return {"version": 1, "exporterad": "2026-11-28T12:00:00+00:00",
+    return {"version": 2, "exporterad": "2026-11-28T12:00:00+00:00",
             "observationer": [], "signalement": [], "kan_vara": [],
             "samma_person": [], "kartplatser": []}
 
@@ -53,8 +53,8 @@ def test_roundtrip_restores_null_originals_signalement_and_manual_links(neo4j_se
 
     s = neo4j_session
     _seed(s)
-    review.correct_observation(s, "o", tid_fran="23:23", tid_till=None,
-                               handelse_id="h2", kartplats_id=None)
+    review.correct_observation(s, "o", tid_typ="klockslag", tid_fran="23:23", tid_till=None,
+                               relation=None, handelse_id="h2", kartplats_id=None)
     review.correct_signalement(s, "o", "e", typ="längd", varde_text="över 185 cm",
                                min=185, max=None, enhet="cm")
     review.add_kan_vara(s, "p", "n2")
@@ -92,7 +92,9 @@ def test_restore_counts_missing_items_and_never_creates_observation(neo4j_sessio
     data = _empty()
     data["observationer"] = [{"id": "missing", "status": "godkänd", "granskad_at": "2026-11-28T12:00:00+00:00",
                               "tid_fran": None, "tid_till": None,
-                              "handelse_id": None, "kartplats_id": None}]
+                              "handelse_id": None, "kartplats_id": None, "tid_typ": None,
+                              "relation_riktning": None, "relation_narhet": None,
+                              "relation_ankare": None}]
     data["kan_vara"] = [
         {"from_id": "missing", "to_id": "n", "status": "godkänd", "kalla": "granskning"},
         {"from_id": "p", "to_id": "n2", "status": "avvisad"},
@@ -145,8 +147,8 @@ def test_original_null_survives_restore_and_a_second_correction(neo4j_session):
     s = neo4j_session
     _seed(s)
     s.run("MATCH (e:Egenskap {id:'e'}) REMOVE e.max").consume()
-    review.correct_observation(s, "u", tid_fran="23:23", tid_till=None,
-                               handelse_id="h", kartplats_id="k")
+    review.correct_observation(s, "u", tid_typ="klockslag", tid_fran="23:23", tid_till=None,
+                               relation=None, handelse_id="h", kartplats_id="k")
     review.correct_signalement(s, "o", "e", typ="längd", varde_text="185 cm",
                                min=185, max=185, enhet="cm")
     data = backup.export_review(s)
@@ -158,8 +160,8 @@ def test_original_null_survives_restore_and_a_second_correction(neo4j_session):
     s.run("MATCH (n) DETACH DELETE n").consume()
     _seed(s)
     backup.restore_review(s, data)
-    review.correct_observation(s, "u", tid_fran="23:24", tid_till=None,
-                               handelse_id="h2", kartplats_id=None)
+    review.correct_observation(s, "u", tid_typ="klockslag", tid_fran="23:24", tid_till=None,
+                               relation=None, handelse_id="h2", kartplats_id=None)
     review.correct_signalement(s, "o", "e", typ="längd", varde_text="190 cm",
                                min=190, max=190, enhet="cm")
     again = backup.export_review(s)
@@ -169,7 +171,7 @@ def test_original_null_survives_restore_and_a_second_correction(neo4j_session):
 
 
 @pytest.mark.parametrize("change", [
-    {"version": 2}, {"observationer": [{"id": "o", "status": "ogranskad"}]},
+    {"version": 3}, {"observationer": [{"id": "o", "status": "ogranskad"}]},
     {"observationer": [{"id": "o", "status": "inaktuell"}]},
     {"kan_vara": [{"from_id": "p", "to_id": "n", "status": "ogranskad"}]},
 ])
@@ -239,7 +241,8 @@ def test_invalid_values_cannot_reach_graph(group, values):
     data = _empty()
     row = {"id": "o", "observation_id": "o", "from_id": "p", "to_id": "n",
            "status": "godkänd", "tid_fran": "23:21", "tid_till": None,
-           "handelse_id": None, "kartplats_id": None,
+           "handelse_id": None, "kartplats_id": None, "tid_typ": "klockslag",
+           "relation_riktning": None, "relation_narhet": None, "relation_ankare": None,
            "lat": 59, "lon": 18, "namn": "Plats"}
     data[group] = [row | values]
     session = Mock()
@@ -286,3 +289,43 @@ def test_admin_shows_latest_backup_and_restore_uses_file_picker(tmp_path):
     assert any("granskning-20261128-120000.json" in c.value for c in app.caption)
     assert admin_ui.FILE_PICKERS[("neo4j-restore", "file")]["pattern"] == "granskning-*.json"
     assert get_registry().get("neo4j-restore").confirmation
+
+
+@pytest.mark.neo4j
+def test_backup_v2_roundtrip_time_model(neo4j_session):
+    from ontologi import review
+
+    s = neo4j_session
+    _seed(s)
+    review.correct_observation(s, "o", tid_typ="relativ", tid_fran=None, tid_till=None,
+                               relation={"riktning": "efter", "narhet": "strax", "ankare": "h"},
+                               handelse_id="h", kartplats_id=None)
+    data = backup.export_review(s)
+    assert data["version"] == 2
+    obs = data["observationer"][0]
+    assert (obs["tid_typ"], obs["relation_riktning"], obs["relation_narhet"],
+            obs["relation_ankare"]) == ("relativ", "efter", "strax", "h")
+    assert obs["original_tid_fran"] == "23:21" and obs["original_tid_typ"] is None
+    s.run("MATCH (n) DETACH DELETE n").consume()
+    _seed(s)
+    assert backup.restore_review(s, json.loads(json.dumps(data)))["observationer"] == 1
+    node = s.run("MATCH (o:Observation {id:'o'}) RETURN properties(o) AS o").single()["o"]
+    assert node["tid_typ"] == "relativ" and node.get("tid_fran") is None
+    assert (node["relation_riktning"], node["relation_ankare"]) == ("efter", "h")
+    assert node.get("original_tid_typ") is None and node["original_tid_fran"] == "23:21"
+    assert backup.export_review(s) | {"exporterad": None} == data | {"exporterad": None}
+
+
+def test_backup_rejects_v1():
+    with pytest.raises(ValueError, match="version 2"):
+        backup.restore_review(Mock(), _empty() | {"version": 1})
+
+
+def test_backup_rejects_invalid_time_model():
+    obs = {"id": "o", "status": "rättad", "handelse_id": None, "kartplats_id": None,
+           "tid_fran": None, "tid_till": None, "tid_typ": "relativ",
+           "relation_riktning": "snett", "relation_narhet": "strax", "relation_ankare": None}
+    session = Mock()
+    with pytest.raises(ValueError, match="riktning"):
+        backup.restore_review(session, _empty() | {"observationer": [obs]})
+    session.execute_write.assert_not_called()

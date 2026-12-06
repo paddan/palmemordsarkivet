@@ -7,9 +7,10 @@ att ett fel i en JSON-fil syns direkt i stället för att ge fel längre fram.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -17,7 +18,21 @@ ROOT = Path(__file__).resolve().parents[2]
 SIGNALEMENT_TYPER = ("längd", "ålder", "kroppsbyggnad", "hår", "klädsel", "färg", "övrigt")
 NUMERISKA = {"längd": "cm", "ålder": "år"}
 
+HANDELSER_FIL = "ankarhandelser.json"
+MARGINAL_FIL = "tidsmarginaler.json"
+MARGINAL_NYCKLAR = ("strax", "en stund", "obestämd")
+
 _TID = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+
+
+@dataclass(frozen=True)
+class Belagg:
+    """Ett källbelägg för en ankarhändelse: citat på en sida i ett dokument."""
+
+    stem: str
+    sida: int
+    citat: str
+    anteckning: str | None
 
 
 @dataclass(frozen=True)
@@ -28,6 +43,7 @@ class Ankarhandelse:
     tid_fran: str
     tid_till: str
     beskrivning: str
+    belagg: tuple[Belagg, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -54,9 +70,22 @@ class OntologiConfig:
     nyckelpersoner: tuple[Nyckelperson, ...]
     urval: Urval
     platser: list[dict]
-    # Sant när ankarhandelser.json har "utkast": true — tiderna är då inte
-    # kontrollerade av ägaren och körningen varnar.
-    handelser_utkast: bool = False
+    tidsmarginaler: dict[str, tuple[int, int]] = field(default_factory=dict)
+
+    @property
+    def obelagda(self) -> tuple[str, ...]:
+        """Id för ankarhändelser utan belägg, i filens ordning."""
+        return tuple(h.id for h in self.handelser if not h.belagg)
+
+
+def handelser_fingeravtryck(cfg: OntologiConfig) -> str:
+    """sha256 över händelselistans id, namn och beskrivning, i filens ordning.
+
+    Det är vad modellen klassar mot; tider och belägg ingår inte eftersom de inte
+    når prompten. Ändras något här väljs redan extraherade sidor om automatiskt.
+    """
+    data = [[h.id, h.namn, h.beskrivning] for h in cfg.handelser]
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def _fel(fil: str, orsak: str) -> ValueError:
@@ -103,24 +132,40 @@ def _tid(fil: str, varde: object, namn: str) -> str:
     return varde
 
 
-def _utkast(fil: str, data: object) -> bool:
-    """Värdet av ``utkast`` i ankarhändelserna (saknas = inget utkast)."""
-    if not isinstance(data, dict) or "utkast" not in data:
-        return False
-    if not isinstance(data["utkast"], bool):
-        raise _fel(fil, f"utkast måste vara true eller false (fick {data['utkast']!r})")
-    return data["utkast"]
+def _belagg(fil: str, data: object, hid: str) -> tuple[Belagg, ...]:
+    if not isinstance(data, list):
+        raise _fel(fil, f"belagg måste vara en lista ({hid})")
+    ut: list[Belagg] = []
+    for rad in data:
+        b = _objekt(fil, rad, {"stem", "sida", "citat"}, {"anteckning"})
+        sida = b["sida"]
+        if not isinstance(sida, int) or isinstance(sida, bool) or sida < 1:
+            raise _fel(fil, f"sida i belägg måste vara ett heltal ≥ 1 ({hid}, fick {sida!r})")
+        anteckning = b.get("anteckning")
+        if anteckning is not None and not isinstance(anteckning, str):
+            raise _fel(fil, f"anteckning i belägg måste vara en sträng eller null ({hid})")
+        ut.append(
+            Belagg(
+                _strang(fil, b["stem"], f"stem i belägg ({hid})"),
+                sida,
+                _strang(fil, b["citat"], f"citat i belägg ({hid})"),
+                anteckning,
+            )
+        )
+    return tuple(ut)
 
 
 def _handelser(fil: str, data: object) -> tuple[Ankarhandelse, ...]:
-    rot = _objekt(fil, data, {"handelser"}, {"utkast"})
+    rot = _objekt(fil, data, {"handelser"})
     lista = rot["handelser"]
     if not isinstance(lista, list) or not lista:
         raise _fel(fil, "handelser måste vara en icke-tom lista")
     ut: list[Ankarhandelse] = []
     sedda: set[str] = set()
     for rad in lista:
-        h = _objekt(fil, rad, {"id", "namn", "ordning", "tid_fran", "tid_till", "beskrivning"})
+        h = _objekt(
+            fil, rad, {"id", "namn", "ordning", "tid_fran", "tid_till", "beskrivning", "belagg"}
+        )
         hid = _strang(fil, h["id"], "id")
         if hid in sedda:
             raise _fel(fil, f"dubblett-id: {hid}")
@@ -140,6 +185,7 @@ def _handelser(fil: str, data: object) -> tuple[Ankarhandelse, ...]:
                 fran,
                 till,
                 _strang(fil, h["beskrivning"], "beskrivning"),
+                _belagg(fil, h["belagg"], hid),
             )
         )
     return tuple(ut)
@@ -193,6 +239,32 @@ def _urval(fil: str, data: object) -> Urval:
     )
 
 
+def _heltal(varde: object) -> bool:
+    return isinstance(varde, int) and not isinstance(varde, bool)
+
+
+def _tidsmarginaler(fil: str, data: object) -> dict[str, tuple[int, int]]:
+    """Minuter före/efter ankaret per närhet: exakt tre nycklar, 0 ≤ min ≤ max ≤ 240."""
+    rot = _objekt(fil, data, {"marginaler"})
+    m = rot["marginaler"]
+    if not isinstance(m, dict):
+        raise _fel(fil, "marginaler måste vara ett JSON-objekt")
+    okanda = set(m) - set(MARGINAL_NYCKLAR)
+    if okanda:
+        raise _fel(fil, f"okänd marginal: {sorted(okanda)[0]}")
+    ut: dict[str, tuple[int, int]] = {}
+    for nyckel in MARGINAL_NYCKLAR:
+        if nyckel not in m:
+            raise _fel(fil, f"marginalen saknas: {nyckel}")
+        v = m[nyckel]
+        if not isinstance(v, list) or len(v) != 2 or not all(_heltal(x) for x in v):
+            raise _fel(fil, f"{nyckel} måste vara [min, max] med heltal (fick {v!r})")
+        if not 0 <= v[0] <= v[1] <= 240:
+            raise _fel(fil, f"{nyckel} måste uppfylla 0 ≤ min ≤ max ≤ 240 (fick {v!r})")
+        ut[nyckel] = (v[0], v[1])
+    return ut
+
+
 def load_config(root: Path = ROOT) -> OntologiConfig:
     """Läser och validerar ontologins fyra filer samt kartans platser."""
     mapp = root / "data" / "ontologi"
@@ -204,14 +276,12 @@ def load_config(root: Path = ROOT) -> OntologiConfig:
     if not isinstance(sch["schema"], dict):
         raise _fel(fil, "schema måste vara ett JSON-objekt")
 
-    handelser_raw = _las(mapp / "ankarhandelser.json")
-    handelser = _handelser("ankarhandelser.json", handelser_raw)
-    utkast = _utkast("ankarhandelser.json", handelser_raw)
+    handelser = _handelser(HANDELSER_FIL, _las(mapp / HANDELSER_FIL))
     personer = _nyckelpersoner("nyckelpersoner.json", _las(mapp / "nyckelpersoner.json"))
     urval = _urval("urval.json", _las(mapp / "urval.json"))
+    marginaler = _tidsmarginaler(MARGINAL_FIL, _las(mapp / MARGINAL_FIL))
 
     platser = _las(root / "data" / "karta" / "platser.json")
     if not isinstance(platser, list):
         raise _fel("platser.json", "förväntade en lista")
-    return OntologiConfig(version, sch["schema"], handelser, personer, urval, platser,
-                          handelser_utkast=utkast)
+    return OntologiConfig(version, sch["schema"], handelser, personer, urval, platser, marginaler)

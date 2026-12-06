@@ -15,6 +15,35 @@ def name_key(name: str) -> str:
     return " ".join(name.casefold().split())
 
 
+def _namnord(name: str) -> list[str]:
+    return name_key(name).replace(".", " ").replace(",", " ").split()
+
+
+def _forenliga(a: str, b: str) -> bool:
+    """Samma ord, eller en initial som stämmer med ordets början."""
+    return a == b or (len(a) == 1 and b.startswith(a)) or (len(b) == 1 and a.startswith(b))
+
+
+def liknande_namn(a: str, b: str) -> bool:
+    """Olika namn som kan vara samma person: samma efternamn, förenliga förnamn.
+
+    "Engström" ~ "Stig Engström" och "S. Engström" ~ "Stig Engström", men aldrig
+    "Anna Engström" ~ "Stig Engström". Ett förslag, inget beslut: kopplingen
+    granskas som vilken identitet som helst.
+    """
+    ta, tb = _namnord(a), _namnord(b)
+    if not ta or not tb or ta == tb or ta[-1] != tb[-1] or len(ta[-1]) < 3:
+        return False
+    kort, lang = sorted((ta[:-1], tb[:-1]), key=len)
+    rest = list(lang)
+    for ord_ in kort:
+        traff = next((x for x in rest if _forenliga(ord_, x)), None)
+        if traff is None:
+            return False
+        rest.remove(traff)
+    return True
+
+
 def _pair(a: str, b: str) -> tuple[str, str]:
     return (a, b) if a < b else (b, a)
 
@@ -68,11 +97,48 @@ def plan_groups(witnesses: list[dict]) -> list[dict]:
         related = ((relevant | adjacent) & named.keys()) - original
         relevant.update(adjacent)
         ordered = sorted(members, key=lambda w: w["id"]) + [named[i] for i in sorted(related)]
-        result.append({"name_key": name, "members": ordered,
+        shown = {w["id"] for w in ordered}
+        similar = [w for other, ws in sorted(grouped.items()) if other != name
+                   and liknande_namn(name, other)
+                   for w in sorted(ws, key=lambda w: w["id"]) if w["id"] not in shown]
+        entry = {"name_key": name, "members": ordered, "similar": similar,
                        "approved_pairs": sorted(p for p in approved if set(p) <= relevant),
                        "rejected_pairs": sorted(p for p in rejected if set(p) <= relevant),
-                       "conflict": any(_violations(components[w["id"]], rejected) for w in members)})
+                       "conflict": any(_violations(components[w["id"]], rejected) for w in members)}
+        entry["pending"] = pending_decisions(entry)
+        result.append(entry)
     return result
+
+
+def _group_components(group: dict, extra: tuple[str, ...] = ()) -> dict[str, set[str]]:
+    ids = {w["id"] for w in group["members"] + group.get("similar", [])} | set(extra)
+    ids |= {i for pair in group["approved_pairs"] + group["rejected_pairs"] for i in pair}
+    return _components(ids, [tuple(p) for p in group["approved_pairs"]])
+
+
+def decision_status(group: dict, a: str, b: str) -> str:
+    """Status mellan två poster i gruppen: ``godkänd``, ``avvisad`` eller ``obeslutad``.
+
+    Godkänd även via ett godkänt mellanled; avvisad när någon post i den ena
+    komponenten är avvisad mot någon i den andra.
+    """
+    comps = _group_components(group, (a, b))
+    if b in comps[a]:
+        return "godkänd"
+    if any((x in comps[a] and y in comps[b]) or (y in comps[a] and x in comps[b])
+           for x, y in group["rejected_pairs"]):
+        return "avvisad"
+    return "obeslutad"
+
+
+def pending_decisions(group: dict) -> int:
+    """Antal par av ännu inte sammankopplade poster (samma eller liknande namn) utan beslut."""
+    comps = _group_components(group)
+    ids = [w["id"] for w in group["members"] + group.get("similar", [])]
+    distinct = list({id(comps[i]): comps[i] for i in ids}.values())
+    return sum(1 for n, a in enumerate(distinct) for b in distinct[n + 1:]
+               if not any((x in a and y in b) or (y in a and x in b)
+                          for x, y in group["rejected_pairs"]))
 
 
 def confirmed_identities(witnesses: list[dict]) -> list[list[dict]]:

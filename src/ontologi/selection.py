@@ -53,6 +53,7 @@ def select_pages(
     extractions: Mapping[tuple[str, int], dict[str, Any]],
     *,
     schemaversion: int,
+    handelser_fp: str,
     reviewed: set[tuple[str, int]],
     search_hits: list[tuple[str, int]],
     max_pages: int,
@@ -64,9 +65,10 @@ def select_pages(
     ``page_texts[stam][n - 1]`` är sida n. Kandidater kommer ur serier,
     sökträffar, hela stammar och uttryckligt angivna sidor; en sida med flera
     skäl får det starkaste (uttrycklig före sök före serie). ``force`` väljer
-    om även granskade sidor som bara ändrat schemaversion; en sida med
-    oförändrad text och schemaversion väljs aldrig om. En sida som klippts av
-    ``MAX_FORSOK`` gånger med samma text och schemaversion (``failures``) hoppas
+    om även granskade sidor som bara ändrat schemaversion eller händelselista
+    (``handelser_fp``); en sida med oförändrad text, schemaversion och
+    händelsefingeravtryck väljs aldrig om. En sida som klippts av
+    ``MAX_FORSOK`` gånger med samma text, schemaversion och fingeravtryck (``failures``) hoppas
     över — modellen har fastnat i en upprepning — utom med ``force``.
     """
     stats: dict[str, int] = {
@@ -115,20 +117,24 @@ def select_pages(
             continue
         tidigare = extractions.get((stem, sida))
         if tidigare is not None and tidigare["text_hash"] == text_hash(text):
-            if tidigare["schemaversion"] == schemaversion:
+            if (tidigare["schemaversion"] == schemaversion
+                    and tidigare.get("handelser_fp") == handelser_fp):
                 stats["oförändrad"] += 1
                 continue
             if (stem, sida) in reviewed and not force:
                 stats["granskad"] += 1
                 log.debug(
-                    "hoppar %s sida %s: granskad, ny schemaversion %s mot %s",
+                    "hoppar %s sida %s: granskad, schemaversion %s mot %s eller "
+                    "ändrad händelselista (%s mot %s)",
                     stem, sida, schemaversion, tidigare["schemaversion"],
+                    handelser_fp[:8], str(tidigare.get("handelser_fp"))[:8],
                 )
                 continue
         fel = (failures or {}).get((stem, sida))
         if (fel is not None and not force and fel["attempts"] >= MAX_FORSOK
                 and fel["text_hash"] == text_hash(text)
-                and fel["schemaversion"] == schemaversion):
+                and fel["schemaversion"] == schemaversion
+                and fel.get("handelser_fp") == handelser_fp):
             stats["upprepade_fel"] += 1
             log.debug("hoppar %s sida %s: avklippt %s gånger", stem, sida, fel["attempts"])
             continue
