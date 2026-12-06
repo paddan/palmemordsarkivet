@@ -1278,6 +1278,30 @@ källorna i verktygssvaren på samma sätt som på sidan, och ett spår utan
 kvarvarande belägg skrivs inte ut. CLI:t håller ingen
 spårlista mellan frågor, så där finns ingen **Gräv**-knapp.
 
+#### Källor-fliken
+
+Webgränssnittet har en fristående flik, **Källor**, för att bläddra, söka,
+förhandsvisa och bokmärka källdokument utan att först ställa en AI-fråga.
+Listan byggs från `generated/text/*.txt`; matchande PDF hittas i
+`generated/ocr`, `downloaded/files` eller `downloaded/wpu_files`. Sidan använder
+`src/archive_browser.py` för testbar listning, filtrering och preview-logik och
+renderar samma PDF/text-/bokmärkningsknappar som övriga källkort.
+
+#### Sökverkstad-fliken
+
+**Sökverkstad** är en fristående Streamlit-sida för manuell retrieval-inspektion
+innan något LLM-svar formuleras. Den laddar samma LanceDB-tabell och
+embedding-modell som Utredning-fliken, och återanvänder `search`,
+`search_hybrid` och `rerank` från `src/rag/ask.py`. I sidebaren väljer du
+sökfråga, vektor- eller hybrid/BM25-sökning, om cross-encoder-reranking ska
+användas samt `Top-K` och `Top-N`. Resultaten renderas som kort med stabil
+källa/sida/chunk-nyckel, rubrik och kollapsat utdrag via `src/search_workbench.py`.
+
+Sidan anropar ingen LLM. Den är till för att testa söktermer, jämföra
+vektor/hybrid/rerank och bokmärka källor innan du låter Utredning-fliken skriva
+ett svar. Källkort och bokmärken renderas med samma `casebook_ui.render_source_cards`
+som övriga webgränssnittet.
+
 #### Utredningspärm och bokmärken
 
 Webgränssnittet har en egen flik, **Utredningspärm**, för återupptagbart
@@ -1299,6 +1323,20 @@ sparar eller uppdaterar källan i `source_bookmarks`, deduplicerat på
 `source` + `page` (okänd sida lagras som 0 internt men visas som tom sida i UI).
 Bokmärkena visas på Utredningspärm-sidan och kan öppna matchande PDF i ny
 webbläsarflik.
+
+Utredningspärmen kan laddas ner som Markdown eller JSON (`src/casebook_export.py`:
+`casebook_to_markdown`/`casebook_to_json`, med sparade svar, bokmärken och
+anteckningar).
+
+#### Källor och Sökverkstad
+
+`src/pages/1_Källor.py` listar textfilerna i `generated/text` via
+`src/archive_browser.py` (ren logik: `iter_documents`, `filter_documents` på
+nummer/titel/filnamn, `read_preview`, PDF-uppslag med `generated/ocr` först).
+`src/pages/4_Sökverkstad.py` kör `rag.ask.search`/`search_hybrid` och valfritt
+`rerank` direkt mot LanceDB utan LLM-anrop; rubrik, utdrag och träffnyckel
+formateras i `src/search_workbench.py`. Båda sidorna använder de vanliga
+källkorten (`casebook_ui.render_source_cards`).
 
 #### Anteckningar på källor
 

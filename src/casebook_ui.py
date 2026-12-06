@@ -16,6 +16,7 @@ from pathlib import Path
 
 import streamlit as st
 
+import casebook_export as _casebook_export
 import citations as _citations
 import db as _state_db
 import web_log as _web_log
@@ -483,6 +484,23 @@ def render_casebook_page(root: Path, conn) -> None:
         f"{len(entries)} sparade svar · {len(bookmarks)} bokmärken · "
         f"{len(annotations)} anteckningar"
     )
+    export_cols = st.columns(2)
+    with export_cols[0]:
+        st.download_button(
+            "Ladda ner Markdown",
+            data=_casebook_export.casebook_to_markdown(entries, bookmarks, annotations),
+            file_name="utredningsparm.md",
+            mime="text/markdown",
+            use_container_width=True,
+        )
+    with export_cols[1]:
+        st.download_button(
+            "Ladda ner JSON",
+            data=_casebook_export.casebook_to_json(entries, bookmarks, annotations),
+            file_name="utredningsparm.json",
+            mime="application/json",
+            use_container_width=True,
+        )
 
     tab_entries, tab_bookmarks, tab_annotations = st.tabs(
         ["Sparade svar", "Bokmärken", "Anteckningar"]

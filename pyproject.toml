@@ -79,7 +79,9 @@ follow_imports = "skip"
 [tool.setuptools]
 py-modules = [
     "Utredning",
+    "archive_browser",
     "backends",
+    "casebook_export",
     "casebook_ui",
     "citations",
     "config",
@@ -114,6 +116,9 @@ py-modules = [
     "surya_worker",
     "utredningsspar",
     "web_log",
+    "archive_browser",
+    "casebook_export",
+    "search_workbench",
 ]
 
 [tool.setuptools.package-dir]

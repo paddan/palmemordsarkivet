@@ -44,6 +44,8 @@ LLM-korrigering är valfri och separat från LLM:en som senare besvarar frågor.
 Efter nedladdning och OCR-scanning finns ett webgränssnitt (`./web.sh`, en
 genväg till `.venv/bin/python scripts/web.py`) med
 flikar: **Utredning** för frågor (med facett- och OCR-tolerant fuzzy-filter),
+**Källor** för att bläddra och söka bland dokumenten, **Sökverkstad** för att
+granska sökträffar själv innan AI:n svarar,
 **Utredningspärm** för sparade spår, bokmärken och anteckningar, **Graf** för
 relationer, **Maskeringar** för att utforska svärtad text och **Jämförelse**
 för att ställa källor mot varandra, **Mordnatten** för källhänvisade
@@ -127,6 +129,12 @@ Varje promptkort har en hopfällbar **Skrivhjälp** med riktlinjer och MCP-verkt
 parametrar — en egen sparad prompt ersätter hela standardtexten, inte bara det du
 ändrat. Ändringarna sparas i `generated/prompts.json` och gäller vid nästa fråga.
 
+### Källor
+
+Fliken **Källor** låter dig bläddra och söka i OCR-textdokumenten utan att först
+ställa en AI-fråga. Varje träff visar en kort textförhandsvisning och samma
+PDF/text-/bokmärkningsknappar som källkorten i Utredning och Utredningspärm.
+
 ### Utredningspärm
 
 I fliken **Utredningspärm** visas fråga/svar-spår som sparats från både RAG- och
@@ -137,6 +145,16 @@ grafentiteter har en länk som återskapar grafen i Graf-fliken. Källor i svare
 källista kan också bokmärkas separat så att du snabbt hittar tillbaka till
 viktiga PDF:er och sidor. En egen flik samlar dessutom alla **anteckningar** du
 skrivit på källor (✏️-rutan på källkorten) — flera anteckningar per källa.
+Hela pärmen (svar, bokmärken och anteckningar) går att ladda ner som Markdown
+eller JSON.
+
+### Källor och Sökverkstad
+
+Fliken **Källor** listar OCR-textdokumenten med nummer, titel och en kort
+förhandsvisning; sök på nummer, titel eller filnamn och öppna PDF, text eller
+bokmärk direkt. **Sökverkstad** kör arkivsökningen (vektor eller hybrid, med
+eller utan reranker) utan att fråga AI:n, så att du kan pröva söktermer och läsa
+utdragen själv.
 
 ### Maskeringar
 

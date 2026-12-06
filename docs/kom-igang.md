@@ -155,6 +155,12 @@ bättre täckning på komplexa frågor), valda med en segmenterad kontroll högs
 Detaljer i
 [Teknisk referens](teknisk-referens.md#4-ställ-frågor).
 
+Fliken **Källor** låter dig bläddra och söka bland OCR-textdokumenten direkt.
+Varje träff visar en kort förhandsvisning och knappar för PDF, text och
+bokmärkning. Fliken **Sökverkstad** är till för att granska sökningen innan
+AI-svaret: testa söktermer, jämför vektor/hybrid/rerank, läs utdrag och bokmärk
+källor som är värda att ta vidare.
+
 I RAG-läget ligger sökvalen i den hopfällbara sektionen **Sökinställningar** i
 sidofältet (minimerad som standard), ovanför räknaren för token och kostnad. Välj
 **Reranker** för att

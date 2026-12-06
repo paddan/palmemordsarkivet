@@ -34,7 +34,7 @@ När du gör förändringar i projektet ska du **alltid** uppdatera den använda
 
 ## Project Overview
 
-**palmemordsarkivet** laddar ner, OCR-processar och gör 3 762 palme-PDF:er + 7 155 wpu-PDF:er (~47 000 sidor, 8 665 sökbara dokument efter merge) från palmemordsarkivet.se och wpu.nu sökbara via RAG + Claude (eller annan vald LLM-backend), med Streamlit-flikarna Utredning, Utredningspärm, Graf, Maskeringar, Jämförelse, Mordnatten, Sidgranskning och Admin. Alla kommentarer och docstrings är på svenska.
+**palmemordsarkivet** laddar ner, OCR-processar och gör 3 762 palme-PDF:er + 7 155 wpu-PDF:er (~47 000 sidor, 8 665 sökbara dokument efter merge) från palmemordsarkivet.se och wpu.nu sökbara via RAG + Claude (eller annan vald LLM-backend), med Streamlit-flikarna Utredning, Källor, Utredningspärm, Graf, Sökverkstad, Maskeringar, Jämförelse, Mordnatten, Sidgranskning och Admin. Alla kommentarer och docstrings är på svenska.
 
 Pipeline: download → OCR (Tesseract + optional Surya) → detect redactions → normalize → quality scoring → LanceDB ingest → RAG query → Streamlit UI.
 
@@ -713,11 +713,20 @@ ingest ur filnamnen före indexeringen. Modulen
 `src/db/` (re-exporterat via `db/__init__.py`) exponerar alla CRUD- och delta-queries; konsumenter skriver aldrig
 egen SQL.
 
-**Utredningspärm → Graf**: sparade svar i Utredningspärmen visas kollapsade.
+**Utredningspärm → Graf/export**: sparade svar i Utredningspärmen visas kollapsade.
 När en post öppnas renderas källor som källkort med PDF/text-knappar och
 grafentiteter som en länk till Graf-sidan. Länken kodar sparade center-entiteter
 i query-parametern `centers`; `src/pages/3_Graf.py` läser den och återskapar
-startgrafen utan ny sökning.
+startgrafen utan ny sökning. Utredningspärmen kan exporteras till Markdown och
+JSON via `src/casebook_export.py`, utan databas-migrering.
+
+**Källor och Sökverkstad**: `src/pages/1_Källor.py` bläddrar i
+`generated/text/*.txt` via `src/archive_browser.py` och återanvänder källkort
+för PDF/text/bokmärken. `src/pages/4_Sökverkstad.py` är en fristående
+Streamlit-flik för manuell retrieval-inspektion. Den återanvänder `search`,
+`search_hybrid` och `rerank` från `src/rag/ask.py`, formaterar träffar via
+`src/search_workbench.py` och renderar bokmärkningsbara källkort via
+`casebook_ui.render_source_cards`. Den ska inte anropa någon LLM.
 
 **Granskning i Mordnatten**. `ontologi.identity_review` visar identitetsförslag
 separat från bekräftade grupper. Skriv gruppbeslut först efter förhandsvisning
