@@ -115,6 +115,9 @@ samma kommando som `.venv/bin/python scripts/run_pipeline.py`. Kör med
 .venv/bin/python scripts/extract_mordnatten.py --dry-run --profile "<profil>"  # urval + kostnad, inga LLM-anrop
 .venv/bin/python scripts/extract_mordnatten.py --load-only  # läs in sparade råsvar i grafen igen
 .venv/bin/python scripts/reset_mordnatten.py               # töm extraktionen (state.db + grafnoder) före ny pilot
+.venv/bin/python scripts/verify_mordnatten.py --dry-run --profile "<profil>"  # maskinkontroll: urval + kostnad, inga LLM-anrop
+.venv/bin/python scripts/verify_mordnatten.py --load-only  # projicera sparade maskinkontroller i grafen igen
+.venv/bin/python scripts/verify_mordnatten.py --revert --model "<modell>" --verify-version <n>  # återkalla en modells kontroller
 .venv/bin/python scripts/neo4j_backup.py
 .venv/bin/python scripts/neo4j_restore.py --file "<kopia>"
 .venv/bin/python scripts/graph_review.py
@@ -652,6 +655,21 @@ har typerna klockslag/relativ/saknas och sparar ursprungsvärdet. Att spara en
 händelseändring som gör extraherade sidor inaktuella varnar i vyn Händelser och kräver ett
 andra tryck.
 
+**Maskinkontroll av mordnatten (`ontologi/verify_*.py`, `status.py`, operationen `verify-mordnatten`)**:
+`maskinkontrollerad` är ett maskinellt utlåtande och aldrig en mänsklig granskning: den räknas
+som aktiv men inte som granskad, `bara_granskade` (och MCP-verktygen) utesluter den, och maskinen
+sätter aldrig `godkänd`, `rättad` eller `avvisad`. Kontrollerna sparas i `ontology_verifications`
+per (observation, `verify_version`) och projiceras till grafen bara för observationer som fortfarande
+är `ogranskad` och bara för aktuell version, i samma Cypher-sats som villkoret, så ett mänskligt
+beslut aldrig skrivs över. En ny extraktion tar bort `maskinkontrollerad` precis som `ogranskad`
+(`OMEXTRAHERBARA`) och räknar inte sidan som granskad. Kontrollmodellen får inte vara samma som
+extraktionsmodellen (jämförelse efter leverantörsprefix och gemener). Spärren per (modell,
+`verify_version`) räknas bara på stickprovsdragna observationer med mänskligt beslut, sätts vid minst
+20 bedömda och 5 % fel, och redan satta poster ligger kvar tills `--revert`. Sparade kontroller projiceras i slutet av körningen (alla ej återkallade maskinkontrollerade rader för aktuell version, så en avbruten körning tas igen nästa gång) och vid `--load-only`. Att höja `verify_version` kontrollerar inte om redan maskinkontrollerade observationer (bara `ogranskad` väljs; skicka tillbaka dem med `--revert` för den gamla versionen). Spärren för en (modell, version) är kumulativ och släpper bara med ny `verify_version` eller `--revert`. `--revert` nollställer
+grafen först och felar om Neo4j är nere, utan att state.db ändras. Statussträngarna får bara finnas i
+`ontologi/status.py`; `tests/test_ontologi_status.py` bevakar det.
+I vyn *Granskning* (`review_flow_ui`) visas status med `ontologi.status.etikett` (`maskinkontrollerad` blir "◐ maskinkontrollerad – inte mänskligt granskad"), och `review_queue.build_queue(include_reviewed=True)` märker bara mänskligt granskade poster `klar` (`REVIEWED_STATES = MANSKLIGT_GRANSKADE`): en maskinkontrollerad räknas aldrig som klar i räknarna "N att granska · M klara". Källan i kortet ritas av sidans `_source` (`source_view.render_source`), inte av en egen sidtextmarkering. Tabellerna skapas av migration 19 (migration 18 är `handelser_fp`).
+
 **Grafgranskning (`graph/review*.py`)**: Originalen i `doc_entities` ändras aldrig.
 Manuella beslut gäller en exakt förekomst och sidans payload-hash; efter ny
 extraktion blir beslutet inaktuellt och appliceras inte. Beslut vars objekt helt
@@ -723,8 +741,9 @@ efternamn, förenliga förnamn/initialer) ger förslag i `plan_groups`
 **Inte samma person** mot referensposten, status via `decision_status`) och
 grupplistan visar `pending` beslut kvar; förhandsvisningen körs internt före varje
 godkännande och får inte tas bort — den är spärren mot kringgångna avvisningar.
-Granskningskön visar status per rad och `att granska · klara`
-(`build_queue(include_reviewed=True)`); låt inte en granskad post bara försvinna.
+Steg ② i vyn Granskning visar status per post och `att granska · klara`
+(`build_queue(include_reviewed=True)`, växeln *Visa även granskade*); låt inte en
+granskad post bara försvinna.
 `open_pdf_in_browser` går via en HTML-omdirigering (`page_redirect`) när sidan är
 känd — macOS `open` tappar `#page` på `file://`-adresser; ta inte bort den.
 Nya Neo4j-drivrutiner skapas med `**DRIVER_OPTIONS` (`graph/driver_options.py`),
@@ -739,7 +758,7 @@ Migration 17 tar bara bort tomma tabeller från den gamla kartmodellen.
 
 **Händelser med belägg (`ontologi/handelser_store.py`, `handelser_ui.py`, `source_view.py`, `sidtext.py`)**:
 vyn *Händelser* på Mordnatten-sidan (förvald i den segmenterade kontrollen
-Händelser | Översikt | Identiteter | Granskningskö | Stickprov) låter ägaren rätta
+Händelser | Översikt | Granskning | Identiteter) låter ägaren rätta
 ankarhändelsernas tider och knyta belägg till dem. **JSON-filen är sanningen**: sidan skriver
 `data/ontologi/ankarhandelser.json` atomärt och jämför filens hash mot den som formuläret
 byggde på — har filen ändrats utomhus avbryts sparandet med `HandelserKonflikt` i stället för
@@ -763,7 +782,7 @@ Händelser ritas **före** Neo4j-anslutningen och fungerar utan Neo4j; övriga v
 grafen. Delarna 2 och 3 i
 `docs/superpowers/specs/2026-12-05-mordnatten-handelser-belagg-design.md` är inte byggda.
 
-**Mordnattens stickprov** (`ontologi/review_sample.py` och `review_sample_ui.py`):
+**Mordnattens stickprov** (`ontologi/review_sample.py` och `review_sample_ui.py`, steg ③ i vyn Granskning):
 slumpurvalet är stabilt med samma frö och riskurvalet hämtar sedan andra sidor.
 Urvalsfilen sparar hash för varje sidversion. Räkna grafbeslut enbart för
 observations-id som hör till samma extraktion. Felrader har modell och tid men

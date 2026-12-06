@@ -520,6 +520,33 @@ from .usage import (
 from .usage import (
     rename_llm_usage as rename_llm_usage,
 )
+from .verifications import (
+    clear_verification_failure as clear_verification_failure,
+)
+from .verifications import (
+    list_ontology_verifications as list_ontology_verifications,
+)
+from .verifications import (
+    list_sample_draws as list_sample_draws,
+)
+from .verifications import (
+    list_verification_failures as list_verification_failures,
+)
+from .verifications import (
+    record_sample_draws as record_sample_draws,
+)
+from .verifications import (
+    record_verification_failure as record_verification_failure,
+)
+from .verifications import (
+    revoke_verifications as revoke_verifications,
+)
+from .verifications import (
+    upsert_ontology_verification as upsert_ontology_verification,
+)
+from .verifications import (
+    verified_observation_ids as verified_observation_ids,
+)
 
 __all__ = [
     "ActiveAdminJobError",
@@ -630,6 +657,15 @@ __all__ = [
     "list_ontology_failures",
     "record_ontology_failure",
     "clear_ontology_failure",
+    "upsert_ontology_verification",
+    "list_ontology_verifications",
+    "verified_observation_ids",
+    "record_verification_failure",
+    "clear_verification_failure",
+    "list_verification_failures",
+    "revoke_verifications",
+    "record_sample_draws",
+    "list_sample_draws",
     "record_page",
     "record_quality",
     "record_quality_page",

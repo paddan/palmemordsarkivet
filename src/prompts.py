@@ -84,10 +84,14 @@ Tillgängliga arkivverktyg:
 - document_context(source): ger uppslag, hänvisningar, dokumentdelar och antal
   observationer per status. Använd exakt source-värde från search_archive.
   För timeline och find_contradictions behåller bara_granskade=true endast
-  godkända och rättade observationer.
+  mänskligt granskade (godkända och rättade) observationer; maskinkontrollerade
+  ingår inte.
   Grafuppgifter är tolkningar med granskningsstatus. Läs källsidan med get_page
-  innan du citerar, ange status ogranskad när den gäller och namnge aldrig ett
-  maskat vittne.
+  innan du citerar, ange status ogranskad eller maskinkontrollerad när den
+  gäller och namnge aldrig ett maskat vittne. Status maskinkontrollerad betyder
+  att observationen kontrollerats av regler och en andra modell,
+  inte av människa; den är ingen mänsklig granskning och väger inte tyngre än ogranskad
+  som belägg.
 - get_page(source, page): hämtar texten för en sida i ett dokument.
   source måste vara det exakta textfilnamnet eller filstammen, med eller utan
   .txt; page är sidnumret räknat från 1. Läs vid behov även föregående eller

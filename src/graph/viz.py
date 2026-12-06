@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from ontologi.status import OGRANSKAD, cypher
+
 ROOT = Path(__file__).resolve().parents[2]
 
 # Entitetstyper som går att söka på (Dokument söks inte direkt).
@@ -200,9 +202,9 @@ RETURN DISTINCT head(labels(n)) AS label, n.norm AS norm, n.namn AS namn
 LIMIT $limit
 """
 
-_DOC_OBSERVATIONS_CYPHER = """
+_DOC_OBSERVATIONS_CYPHER = cypher("""
 MATCH (d:Dokument {stem: $stem})-[:HAR_SIDA]->(s:Sida)<-[:KÄLLA]-(o:Observation)
-WHERE NOT coalesce(o.status, 'ogranskad') IN ['avvisad', 'inaktuell']
+WHERE NOT coalesce(o.status, @OGRANSKAD) IN @UTESLUTNA
 OPTIONAL MATCH (o)-[:AVSER]->(h:Händelse)
 RETURN DISTINCT o.id AS id, o.tid_typ AS tid_typ, o.tid_fran AS tid_fran,
        o.tid_till AS tid_till, o.tid_text AS tid_text,
@@ -210,11 +212,11 @@ RETURN DISTINCT o.id AS id, o.tid_typ AS tid_typ, o.tid_fran AS tid_fran,
        o.relation_ankare AS relation_ankare,
        o.status AS status, s.sida AS page, h.id AS event_id, h.namn AS event_name
 ORDER BY page, tid_fran, id LIMIT $limit
-"""
+""")
 
-_EVENT_EGO_CYPHER = """
+_EVENT_EGO_CYPHER = cypher("""
 MATCH (h:Händelse {id: $id})<-[:AVSER]-(o:Observation)-[:KÄLLA]->(s:Sida)<-[:HAR_SIDA]-(d:Dokument)
-WHERE NOT coalesce(o.status, 'ogranskad') IN ['avvisad', 'inaktuell']
+WHERE NOT coalesce(o.status, @OGRANSKAD) IN @UTESLUTNA
 RETURN o.id AS id, o.tid_typ AS tid_typ, o.tid_fran AS tid_fran,
        o.tid_till AS tid_till, o.tid_text AS tid_text,
        o.relation_riktning AS relation_riktning, o.relation_narhet AS relation_narhet,
@@ -222,7 +224,7 @@ RETURN o.id AS id, o.tid_typ AS tid_typ, o.tid_fran AS tid_fran,
        o.status AS status, s.sida AS page, d.stem AS stem, d.nr AS nr, d.titel AS titel,
        h.id AS event_id, h.namn AS event_name
 ORDER BY tid_fran, d.nr, page, id LIMIT $limit
-"""
+""")
 
 _UPPSLAG_DOCS_CYPHER = """
 MATCH (d:Dokument)-[:INGÅR_I]->(:Uppslag {kod: $kod})
@@ -303,12 +305,12 @@ def fetch_document_ego(
     rows: list[dict] = []
     for r in session.run(_DOC_UPPSLAG_CYPHER, stem=stem, limit=limit):
         rows.append({"kind": "uppslag", "kod": r["kod"], "namn": r["kod"]})
-    for kind, cypher in (
+    for kind, fraga in (
         ("hanvisar_ut", _DOC_REF_OUT_CYPHER), ("hanvisar_in", _DOC_REF_IN_CYPHER),
         ("forälder", _DOC_PARENT_CYPHER), ("del", _DOC_PARTS_CYPHER),
         ("samma_uppslag", _DOC_SIBLINGS_CYPHER),
     ):
-        for r in session.run(cypher, stem=stem, limit=limit):
+        for r in session.run(fraga, stem=stem, limit=limit):
             d = dict(r)
             rows.append({"kind": kind, **d, "namn": _doc_label(d)})
     for r in session.run(_DOC_MENTIONS_CYPHER, stem=stem, limit=limit):
@@ -318,7 +320,7 @@ def fetch_document_ego(
                                                  limit=limit)]
     for d, tid in zip(observations, _observation_time_labels(observations), strict=True):
         event = d.get("event_name") or "Händelse saknas"
-        status = d.get("status") or "ogranskad"
+        status = d.get("status") or OGRANSKAD
         rows.append({"kind": "observation", **d,
                      "namn": f"{tid} {event} ({status})"})
     return dict(rec["d"]), rows
@@ -329,7 +331,7 @@ def fetch_event_ego(session, handelse_id: str, limit: int = 60) -> list[dict]:
     observations = [dict(r) for r in session.run(_EVENT_EGO_CYPHER, id=handelse_id,
                                                  limit=limit)]
     return [{"kind": "observation", **d,
-             "namn": f"{tid} {d['event_name']} ({d['status'] or 'ogranskad'})"}
+             "namn": f"{tid} {d['event_name']} ({d['status'] or OGRANSKAD})"}
             for d, tid in zip(observations, _observation_time_labels(observations),
                               strict=True)]
 

@@ -78,3 +78,15 @@ def test_document_context_includes_related_sources_and_status_counts():
     assert "Protokoll" in text and "2 andra dokument" in text
     assert "rättad: 1" in text and "ogranskad: 2" in text
     assert sources_from_tool_output(text) == {"A.txt", "B.txt"}
+
+
+def test_tool_text_shows_machine_checked():
+    text = format_timeline([_rad(status="maskinkontrollerad")], rubrik="Tidslinje")
+    assert "status: maskinkontrollerad" in text
+
+
+def test_status_counts_include_machine_checked():
+    text = format_document_context({"document": {"stem": "A", "nr": "D1", "titel": "P"},
+                                    "relations": [],
+                                    "status_counts": {"maskinkontrollerad": 4, "ogranskad": 1}})
+    assert "maskinkontrollerad: 4" in text and "ogranskad: 1" in text

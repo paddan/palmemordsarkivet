@@ -299,3 +299,41 @@ def test_with_effective_times_treats_non_dict_relation_as_missing(cfg):
     for row in with_effective_times(rows, cfg):
         assert row["tid_eff_fran"] is None and row["tid_harledd"] is False
         assert row["harledning"] is None
+
+
+@pytest.mark.neo4j
+def test_bara_granskade_excludes_machine_checked(neo4j_session, cfg):
+    from graph.document_rows import build_document_rows
+    from graph.load_documents import write_document_layer
+    from ontologi import load_graph
+    from operations.context import OperationContext, ProgressSink
+
+    class Sink(ProgressSink):
+        def write_log(self, message, level="info"):
+            pass
+
+    ctx = OperationContext(sink=Sink(), cancel_requested=lambda: False)
+    stem = "Maskin-Q"
+    meta = {"pdf_stem": stem, "arkiv": "palme", "nr": "Maskin-Q", "titel": "Maskintest",
+            "bestallt": None, "upplagt": None, "anmarkning": None, "antal_sidor": None,
+            "dokumentdatum": None, "avkortat": False, "uppslag": [], "hanvisningar": [],
+            "del_av": None}
+    write_document_layer(neo4j_session, build_document_rows([meta], {stem: 1}), batch=10, ctx=ctx)
+    obs = [{"index": i, "tid_text": None, "tid_fran": None, "tid_till": None,
+            "plats": {}, "handelse_id": "skotten",
+            "vittne": {"namn": "Anna Berg", "maskad": False, "kategori": "namn", "roll": None},
+            "observerade": [], "utdrag": f"Ett utdrag med testnummer {i}.", "osakerhet": None}
+           for i in range(2)]
+    ext = {"pdf_stem": stem, "sida": 1, "text_hash": "b" * 64, "schemaversion": 1,
+           "profile": "test", "model": "test", "raw": "{}", "parsed": {"observationer": obs},
+           "n_observationer": 2, "extracted_at": "2026-11-28T00:00:00"}
+    load_graph.load_ontology(neo4j_session, [ext], cfg, ctx=ctx)
+    approved = load_graph.observation_id(stem, 1, 0, load_graph.extraction_hash(ext))
+    neo4j_session.run("MATCH (o:Observation) "
+                      "SET o.status = CASE WHEN o.id = $id THEN 'godkänd' "
+                      "ELSE 'maskinkontrollerad' END", id=approved).consume()
+
+    granskade = fetch_observations(neo4j_session, stem=stem, bara_granskade=True)
+    assert [r["id"] for r in granskade] == [approved]
+    alla = fetch_observations(neo4j_session, stem=stem)
+    assert {r["status"] for r in alla} == {"godkänd", "maskinkontrollerad"}

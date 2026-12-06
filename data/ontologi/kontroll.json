@@ -1,0 +1,14 @@
+{
+  "verify_version": 1,
+  "system": "Du är en noggrann kontrollant av tolkningar av förhörsprotokoll. Du bedömer bara mot den sidtext du får, aldrig mot egen kunskap. Du gissar aldrig vad som står bakom [MASKAD] eller andra maskeringar. Du citerar ordagrant ur sidtexten. Returnera bara JSON enligt svarsschemat, ingen annan text.",
+  "instruktion": "Kontrollera varje fält i observationen mot sidtexten. Ange utfallet stämmer när sidtexten tydligt stöder fältet, stämmer_inte när sidtexten motsäger det, och kan_inte_avgöra när sidtexten inte räcker (till exempel när uppgiften är maskerad). Motivera kort och ge ett citat som står ordagrant på sidan. Ge ett förslag bara när utfallet är stämmer_inte och rätt värde framgår av sidan.",
+  "schema": {
+    "falt": {
+      "tid": {"utfall": "stämmer | stämmer_inte | kan_inte_avgöra", "motivering": "kort skäl", "citat": "ordagrant ur sidtexten", "forslag": "HH:MM eller null"},
+      "handelse": {"utfall": "stämmer | stämmer_inte | kan_inte_avgöra", "motivering": "kort skäl", "citat": "ordagrant ur sidtexten", "forslag": "händelse-id ur listan eller null"},
+      "plats": {"utfall": "stämmer | stämmer_inte | kan_inte_avgöra", "motivering": "kort skäl", "citat": "ordagrant ur sidtexten", "forslag": "plats-id ur registret eller null"},
+      "observerade": {"utfall": "stämmer | stämmer_inte | kan_inte_avgöra", "motivering": "kort skäl", "citat": "ordagrant ur sidtexten", "forslag": null},
+      "signalement": {"utfall": "stämmer | stämmer_inte | kan_inte_avgöra", "motivering": "kort skäl", "citat": "ordagrant ur sidtexten", "forslag": null}
+    }
+  }
+}

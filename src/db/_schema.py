@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_DB: Path = Path(os.environ.get("STATE_DB", str(ROOT / "generated" / "db" / "state.db")))
 
-SCHEMA_VERSION: int = 18
+SCHEMA_VERSION: int = 19
 
 LLM_USAGE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS llm_usage (
@@ -147,11 +147,50 @@ CREATE TABLE IF NOT EXISTS ontology_failures (
 )
 """
 
+ONTOLOGY_VERIFICATIONS_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS ontology_verifications (
+    observation_id           TEXT NOT NULL,
+    pdf_stem                 TEXT NOT NULL,
+    sida                     INTEGER NOT NULL,
+    text_hash                TEXT NOT NULL,
+    extraction_schemaversion INTEGER NOT NULL,
+    verify_version           INTEGER NOT NULL,
+    profile                  TEXT NOT NULL,
+    model                    TEXT NOT NULL,
+    rules_json               TEXT NOT NULL,
+    verdict_json             TEXT NOT NULL,
+    outcome                  TEXT NOT NULL,
+    reasons                  TEXT NOT NULL,
+    cost_usd                 REAL,
+    verified_at              TEXT NOT NULL,
+    revoked_at               TEXT,
+    PRIMARY KEY (observation_id, verify_version)
+);
+CREATE TABLE IF NOT EXISTS ontology_verification_failures (
+    observation_id TEXT NOT NULL,
+    verify_version INTEGER NOT NULL,
+    model          TEXT NOT NULL,
+    reason         TEXT NOT NULL,
+    attempts       INTEGER NOT NULL,
+    last_at        TEXT NOT NULL,
+    PRIMARY KEY (observation_id, verify_version)
+);
+CREATE TABLE IF NOT EXISTS ontology_verification_samples (
+    observation_id TEXT NOT NULL,
+    seed           TEXT NOT NULL,
+    model          TEXT NOT NULL,
+    verify_version INTEGER NOT NULL,
+    drawn_at       TEXT NOT NULL,
+    PRIMARY KEY (observation_id, seed)
+)
+"""
+
 SCHEMA_SQL = (
     GRAPH_REVIEW_SCHEMA_SQL + LLM_USAGE_SCHEMA_SQL + PAGE_READINGS_SCHEMA_SQL
     + ";\n" + DOCUMENT_META_SCHEMA_SQL + ";\n"
     + ONTOLOGY_EXTRACTIONS_SCHEMA_SQL + ";\n"
     + ONTOLOGY_FAILURES_SCHEMA_SQL + ";\n"
+    + ONTOLOGY_VERIFICATIONS_SCHEMA_SQL + ";\n"
 ) + """
 CREATE TABLE IF NOT EXISTS schema_version (
     version    INTEGER PRIMARY KEY,
@@ -613,6 +652,13 @@ def _migration_018_handelser_fp(conn: sqlite3.Connection) -> None:
         _add_column_if_missing(conn, tabell, "handelser_fp", "TEXT")
 
 
+def _migration_019_ontology_verifications(conn: sqlite3.Connection) -> None:
+    """Skapa tabellerna för maskinkontroll av mordnattens observationer."""
+    for statement in ONTOLOGY_VERIFICATIONS_SCHEMA_SQL.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
 MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(6, "pdf_files OCR-felstatus", _migration_006_pdf_file_ocr_status),
     _Migration(7, "admin_jobs jobbmodell", _migration_007_admin_jobs),
@@ -627,6 +673,7 @@ MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(16, "misslyckade ontologi-försök per sida", _migration_016_ontology_failures),
     _Migration(17, "ta bort den gamla kartmodellen", _migration_017_remove_old_map_tables),
     _Migration(18, "händelselistans fingeravtryck", _migration_018_handelser_fp),
+    _Migration(19, "maskinkontroll av ontologiobservationer", _migration_019_ontology_verifications),
 )
 
 

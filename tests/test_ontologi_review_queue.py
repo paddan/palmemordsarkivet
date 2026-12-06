@@ -39,9 +39,46 @@ def test_ko_sorterar_prioritet_stam_sida_id_och_utelamnar_oprioriterade():
         _row("y", "D", 1),
     ]
     assert [entry["observation_id"] for entry in build_queue(rows, [], cited_ids={"z"})] == [
-        "a", "b", "c", "d", "z",
+        "z", "a", "b", "c", "d",
     ]
     assert build_queue([], []) == []
+
+
+def _ver(outcome: str) -> dict:
+    return {"outcome": outcome, "reasons": [], "verdict": {}}
+
+
+def test_machine_suggestion_reason():
+    rows = [_row("1", "A", 1), _row("2", "A", 2)]
+    v = {"1": _ver("till_granskning"), "2": _ver("maskinkontrollerad")}
+    queue = build_queue(rows, [], verifications=v)
+    assert [e["observation_id"] for e in queue] == ["1"]
+    assert queue[0]["reasons"] == ["maskinförslag"]
+    assert queue[0]["verification"] is v["1"]
+
+
+def test_machine_checked_in_contradiction_enters_queue():
+    rows = [_row("1", "A", 1, status="maskinkontrollerad"), _row("2", "A", 2, status="godkänd")]
+    queue = build_queue(rows, [{"slag": "tid", "a": "1", "b": "2"}])
+    assert [e["observation_id"] for e in queue] == ["1"]
+    assert queue[0]["reasons"] == ["motsägelse"]
+    assert queue[0]["verification"] is None
+
+
+def test_machine_checked_without_reason_not_in_queue():
+    rows = [_row("1", "A", 1, status="maskinkontrollerad", osakerhet="osäker")]
+    assert build_queue(rows, [], cited_ids={"1"}) == []
+
+
+def test_reason_order():
+    rows = [_row("1", "A", 1, osakerhet="x", vittne={"typ": "okänd"}), _row("2", "A", 2)]
+    queue = build_queue(
+        rows, [{"slag": "tid", "a": "1", "b": "2"}], cited_ids={"1"},
+        verifications={"1": _ver("till_granskning")},
+    )
+    assert queue[0]["reasons"] == [
+        "motsägelse", "citerad", "maskinförslag", "osäkerhet", "oklar attribution",
+    ]
 
 
 def test_citerad_sida_med_flera_aktiva_observationer_blir_en_grupp():

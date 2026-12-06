@@ -476,6 +476,41 @@ def _register_graph_operations() -> None:
     ))
 
     _registry.register(OperationDefinition(
+        id="verify-mordnatten", label="Maskinkontrollera mordnatten",
+        group="Extraktion och graf",
+        description="Låt en LLM kontrollera ogranskade mordnattsobservationer mot sidtexten "
+                    "och läs in resultatet i grafen.",
+        parameters=(
+            _p("profile", "--profile", "str", "", "LLM-konfiguration"),
+            _p("max_observations", "--max-observations", "int", 200,
+               "Max antal observationer per körning"),
+            _p("dry_run", "--dry-run", "bool", False, "Visa urval och kostnad utan att köra"),
+            _p("force", "--force", "bool", False,
+               "Kontrollera om även observationer som redan kontrollerats med samma modell"),
+            _p("load_only", "--load-only", "bool", False, "Bara inläsning i grafen"),
+            _p("revert", "--revert", "bool", False,
+               "Återkalla kontrollerna från en modell"),
+            _p("model", "--model", "str", "", "Modell vars kontroller återkallas"),
+            _p("verify_version", "--verify-version", "int", 0,
+               "Kontrollversion (0 = aktuell)"),
+            _p("max_error_rate", "--max-error-rate", "float", 0.05,
+               "Högsta andel felaktiga svar innan modellen spärras (nya kontroller går då till granskning)"),
+            _p("min_judged", "--min-judged", "int", 20,
+               "Minsta antal bedömda svar innan felandelen räknas"),
+            _p("jobs", "--jobs", "int", _LLM_JOBS, "Parallella LLM-anrop"),
+            _p("uri", "--uri", "str", "bolt://localhost:7687", "Neo4j-URI"),
+            _p("user", "--user", "str", "neo4j", "Användare"),
+            _p("text_dir", "--text-dir", "path", ROOT / "generated" / "text", "Text-katalog"),
+        ),
+        admin_visible=True, mutating=True,
+        confirmation=(
+            "Kontrollen skickar sidtext och observationer till den valda LLM-profilen och "
+            "kostar pengar. Kör först med Visa urval och kostnad."
+        ),
+        run=adapters.verify_mordnatten_adapter,
+    ))
+
+    _registry.register(OperationDefinition(
         id="graph-review", label="Kontrollera grafkvalitet", group="Extraktion och graf",
         description="Kontrollera grafunderlag och spara rapport utan att ändra Neo4j.",
         parameters=(), admin_visible=True, mutating=True, confirmation=None,

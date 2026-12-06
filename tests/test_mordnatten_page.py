@@ -60,7 +60,8 @@ def page(monkeypatch):
                    SimpleNamespace(id="grand-slut", namn="Filmen på Grand slutar", ordning=0,
                                    tid_fran="23:05", tid_till="23:12")],
         tidsmarginaler={"strax": (0, 10), "en stund": (5, 30), "obestämd": (0, 60)},
-        nyckelpersoner=[SimpleNamespace(id="gm", namn="Gärningsmannen")]))
+        nyckelpersoner=[SimpleNamespace(id="gm", namn="Gärningsmannen")],
+        verify_version=1))
 
     # Ersätt bara gränsen till de parallellt utvecklade läs-/skrivmodulerna.
     queries = ModuleType("ontologi.queries")
@@ -237,23 +238,127 @@ def test_identity_view_offers_similar_name_and_shows_page_text(page, monkeypatch
     assert not at.exception
 
 
-def test_queue_shows_counterpart_and_removes_reviewed_observation(page, monkeypatch):
+@pytest.fixture
+def flow(page, monkeypatch):
+    """Granskningsflödet med fakes för state.db och jobbtjänsten."""
+    from ontologi import review_flow_ui as rfu
+    from operations import job_service
+
+    state = SimpleNamespace(verifications=[], draws=[], extractions=[], started=[])
+    monkeypatch.setattr(rfu, "_load_state",
+                        lambda: (state.verifications, state.draws, state.extractions))
+    monkeypatch.setattr(job_service, "reconcile_active_job", lambda: None)
+    monkeypatch.setattr(job_service, "start_job",
+                        lambda op, params: state.started.append((op, params)) or {"id": "j1"})
+    monkeypatch.setattr(rfu._llm_config, "load_all", lambda: {
+        "default": "p", "profiles": {"p": {"model": "kontroll-modell"}}})
+    state.page = page
+    return state
+
+
+def control(at, key):
+    return next(w for w in at.get("segmented_control") if w.key == key)
+
+
+def open_step(flow, label):
+    at = flow.page.at.run()
+    at.get("segmented_control")[0].set_value("Granskning").run()
+    control(at, "mordnatten_flow_step").set_value(label).run()
+    return at
+
+
+def test_views_are_overview_review_identities(page):
+    at = page.at.run()
+    assert at.get("segmented_control")[0].options == [
+        "Händelser", "Översikt", "Granskning", "Identiteter"]
+
+
+def test_review_step_counts_status_and_hides_reviewed(flow, monkeypatch):
     def approve(_session, oid, status):
-        next(row for row in page.rows if row["id"] == oid)["status"] = status
+        next(row for row in flow.page.rows if row["id"] == oid)["status"] = status
 
     monkeypatch.setattr(sys.modules["ontologi.review"], "set_status", approve)
-    at = page.at.run()
-    at.segmented_control(key="mordnatten_vy").set_value("Granskningskö").run()
+    at = open_step(flow, "② Granska")
     widget(at, "selectbox", "Anledning").set_value("motsägelse").run()
     assert any("Utdrag a" in m.value for m in at.markdown)
     assert any("Utdrag b" in m.value for m in at.markdown)
+    assert any("**Status:** ○ att granska" in m.value for m in at.markdown)
     assert any("1 att granska · 1 klara" in c.value for c in at.caption)
     widget(at, "button", "Godkänn").click().run()
     assert any("Alla observationer i urvalet är granskade" in m.value for m in at.success)
     assert any("0 att granska · 2 klara" in c.value for c in at.caption)
-    at.toggle(key="mordnatten_queue_show_done").set_value(True).run()
-    queue = widget(at, "selectbox", "Observation i kön")
-    assert queue.options[0].startswith("✓ godkänd")
+    at.toggle(key="mordnatten_flow_show_done").set_value(True).run()
+    assert any("**Status:** ✓ godkänd" in m.value for m in at.markdown)
+    assert not at.exception
+
+
+def test_status_row_and_default_step(flow):
+    at = flow.page.at.run()
+    at.get("segmented_control")[0].set_value("Granskning").run()
+    assert control(at, "mordnatten_flow_step").value == "① Förbered"
+    assert any("Ogranskade: 2 · Maskinkontrollerade: 0 · I kön: 2 · Spärr: av · Nästa steg: ①"
+               in c.value for c in at.caption)
+    assert not at.exception
+
+
+def test_approve_advances_to_next(flow):
+    at = open_step(flow, "② Granska")
+    assert any("Post 1 av 2" in m.value for m in at.markdown)
+    widget(at, "button", "Godkänn").click().run()
+    assert flow.page.calls[-1] == ("set_status", ("a", "godkänd"), {})
+    assert any("Post 2 av 2" in m.value for m in at.markdown)
+    assert any("Utdrag d" in m.value for m in at.markdown)
+
+
+def test_accept_suggestion_calls_correct_observation(flow):
+    flow.verifications.append({
+        "observation_id": "a", "model": "m", "verify_version": 1, "outcome": "till_granskning",
+        "verdict": {"falt": {"tid": {"utfall": "stämmer_inte", "motivering": "Sidan säger 23:25",
+                                      "citat": "x", "forslag": "23:25"}},
+                    "forslag": {"tid": "23:25"}}})
+    at = open_step(flow, "② Granska")
+    assert any("✗ **tid**" in m.value for m in at.markdown)
+    widget(at, "button", "Godkänn förslaget").click().run()
+    assert flow.page.calls[-1] == ("correct_observation", ("a",), {
+        "tid_typ": "klockslag", "tid_fran": "23:25", "tid_till": "23:25", "relation": None,
+        "handelse_id": "skotten", "kartplats_id": None})
+
+
+def test_filters_survive_view_switch(flow):
+    at = open_step(flow, "② Granska")
+    widget(at, "selectbox", "Anledning").set_value("osäkerhet").run()
+    at.get("segmented_control")[0].set_value("Översikt").run()
+    at.get("segmented_control")[0].set_value("Granskning").run()
+    assert widget(at, "selectbox", "Anledning").value == "osäkerhet"
+    assert control(at, "mordnatten_flow_step").value == "② Granska"
+
+
+def test_revert_requires_confirmation(flow, monkeypatch):
+    from ontologi import review_flow_ui as rfu
+
+    monkeypatch.setattr(rfu.verify_quality, "error_rates", lambda *_: {
+        ("m", 1): {"bedomda": 30, "fel": 6, "andel": 0.2}})
+    monkeypatch.setattr(rfu.verify_quality, "blocked", lambda *_a, **_k: {("m", 1)})
+    flow.verifications.extend({"observation_id": f"x{i}", "model": "m", "verify_version": 1,
+                               "outcome": "maskinkontrollerad", "verdict": {}} for i in range(3))
+    flow.verifications.append({"observation_id": "y", "model": "m", "verify_version": 1,
+                               "outcome": "till_granskning", "verdict": {}})
+    at = flow.page.at.run()
+    at.get("segmented_control")[0].set_value("Granskning").run()
+    assert any("20%" in w.value and "30 bedömda" in w.value for w in at.warning)
+    assert widget(at, "button", "Återkalla alla från den här modellen").disabled
+    at.checkbox(key="mordnatten_revert_m_1_3").check().run()
+    widget(at, "button", "Återkalla alla från den här modellen").click().run()
+    assert flow.started == [("verify-mordnatten",
+                             {"revert": True, "model": "m", "verify_version": 1})]
+
+
+def test_estimate_starts_dry_run_job(flow):
+    at = flow.page.at.run()
+    at.get("segmented_control")[0].set_value("Granskning").run()
+    widget(at, "button", "Uppskatta kostnad").click().run()
+    assert flow.started == [("verify-mordnatten", {
+        "profile": "p", "max_observations": 200, "dry_run": True})]
     assert not at.exception
 
 
@@ -364,3 +469,58 @@ def test_correction_form_offers_time_types(page):
     widget(at, "button", "Rätta").click().run()
     assert page.calls[-1][2]["tid_typ"] == "saknas"
     assert page.calls[-1][2]["relation"] is None
+
+
+def test_machine_checked_row_is_labelled_not_human_reviewed(flow):
+    flow.page.rows[0]["status"] = "maskinkontrollerad"
+    flow.verifications.append({"observation_id": "a", "model": "m", "verify_version": 1,
+                               "outcome": "maskinkontrollerad", "verdict": {"falt": {}}})
+    at = open_step(flow, "② Granska")
+    assert any("Maskinkontrollerad – inte mänskligt granskad" in c.value for c in at.caption)
+
+
+def test_filter_change_resets_finished_state(flow):
+    at = open_step(flow, "② Granska")
+    at.session_state["mordnatten_flow_current"] = None
+    at.run()
+    assert any("sista posten" in s.value for s in at.success)
+    widget(at, "selectbox", "Anledning").set_value("osäkerhet").run()
+    assert not any("sista posten" in s.value for s in at.success)
+
+
+def test_sample_draws_persisted(tmp_path, monkeypatch):
+    import db
+    from ontologi import review_sample_ui as rsu
+
+    path = tmp_path / "state.db"
+    conn = db.connect(path)
+    db.init_schema(conn)
+    db.upsert_ontology_verification(conn, {
+        "observation_id": "o1", "pdf_stem": "A", "sida": 1, "text_hash": "h",
+        "extraction_schemaversion": 1, "verify_version": 3, "profile": "p", "model": "kontroll",
+        "rules": {}, "reasons": "", "outcome": "maskinkontrollerad", "verdict": {}})
+    conn.close()
+    real = db.connect
+    monkeypatch.setattr(rsu.db, "connect", lambda: real(path))
+    rsu._record_draws({"seed": "frö", "machine": [
+        {"pdf_stem": "A", "sida": 1, "observation_ids": ["o1", "utan-kontroll"]}]})
+    conn = real(path)
+    draws = db.list_sample_draws(conn)
+    conn.close()
+    assert [(d["observation_id"], d["seed"], d["model"], d["verify_version"]) for d in draws] == [
+        ("o1", "frö", "kontroll", 3)]
+
+
+def test_quality_step_shows_rates(flow, monkeypatch):
+    from ontologi import review_flow_ui as rfu
+    from ontologi import review_sample_ui
+
+    monkeypatch.setattr(review_sample_ui, "render_sample", lambda *a, **k: None)
+    flow.draws.extend({"observation_id": oid, "seed": "s", "model": "m", "verify_version": 1}
+                      for oid in ("a", "b"))
+    flow.page.rows[0]["status"] = "avvisad"
+    at = open_step(flow, "③ Kontrollera kvalitet")
+    assert not at.exception
+    table = at.table[0].value
+    assert list(table.iloc[0]) == ["m", 1, 2, 1, "50%", "nej"]
+    assert any(str(rfu.verify_quality.MIN_JUDGED) in c.value for c in at.caption)

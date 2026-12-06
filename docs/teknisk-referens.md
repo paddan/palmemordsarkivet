@@ -19,6 +19,9 @@ Inspektera med t.ex. `sqlite3 generated/db/state.db`. Tabellerna:
 - `document_meta` — dokumentmetadata tolkad ur filnamnen (en rad per stam): `arkiv` (`palme`/`wpu`), `nr`, `titel`, `bestallt`, `upplagt`, `anmarkning`, `antal_sidor`, `dokumentdatum`, `uppslag_json` och `hanvisningar_json` (JSON-listor), `avkortat` och `updated_at` ("senast uppdaterad av ingest" — skrivs om för alla rader vid varje ingest, inte "senast ändrad"). Fylls av ingest ur filnamnen och är ren tolkning — ingen källtext lagras. Överblivna rader rensas med `prune_document_meta`
 - `ontology_failures` — avklippta extraktionsförsök per stam och sida: `text_hash`, `schemaversion`, `model`, `reason`, `attempts` (räknas om från 1 när texten, schemaversionen eller händelsefingeravtrycket `handelser_fp` ändrats) och `last_at`. Används av urvalet för att sluta betala för sidor där modellen fastnar i en upprepning.
 - `ontology_extractions` — rå modellutdata för ontologi-extraktionen (en rad per stam och sida): `text_hash` (sha256 av den normaliserade sidtexten), `schemaversion` och `handelser_fp` (sha256 över ankarhändelsernas id, namn och beskrivning — inte tider eller belägg; migration 18) avgör om sidan behöver extraheras om, så ändrade händelsenamn väljer om ogranskade sidor automatiskt (granskade bara med `--force`), `profile`/`model`, `raw` (modellens svar), `parsed_json` (tolkat svar), `n_observationer` och `extracted_at`. Sidurvalet görs av den rena `ontologi.selection.select_pages`
+- `ontology_verifications` — maskinkontrollen av mordnattens observationer (migration 19), en rad per observation och `verify_version`: `observation_id`, `pdf_stem`, `sida`, `text_hash`, `extraction_schemaversion`, `profile`/`model`, `rules_json` (utfall per regel), `verdict_json` (utfall per fält med motivering, citat och förslag), `outcome` (`maskinkontrollerad` eller `till_granskning`), `reasons`, `cost_usd` och `verified_at`. `revoked_at` är satt när en återkallning tagit tillbaka kontrollen; en ny kontroll nollställer den.
+- `ontology_verification_failures` — avklippta eller ogiltiga kontrollförsök per observation och `verify_version` (`model`, `reason`, `attempts`, `last_at`). Efter två försök (`MAX_FORSOK`) väljs posten inte om.
+- `ontology_verification_samples` — stickprovsdragningar: en rad per observation och frö med `model`, `verify_version` och `drawn_at`. Felandelen räknas bara på observationer som finns här.
 - `llm_corrections` — vilka sidor som LLM-korrigerats
 - `wpu_decisions` — vilka wpu-stems `merge_wpu` redan fattat beslut för
 - `doc_entities` — extraherade entiteter/relationer per sida (kunskapsgrafen)
@@ -1436,12 +1439,14 @@ Ett förändrat underlag kräver en ny förhandsvisning. Vittnesfiltret bygger
 bekräftade grupper från godkända länkar. En avvisad koppling hindrar även en
 indirekt sammanslagning. Namnträffar visas som förslag i identitetsvyn.
 
-**Granskningskö** prioriterar motsägelser, osäkerhet och oklara tillskrivningar.
-En redan granskad observation kan visas som motpart. Källsidor som citerats i
-Utredning under samma session kan också visas i kön. När källsidan innehåller
-flera observationer visas de tillsammans så att du kan välja rätt uppgift.
+Händelser, Översikt, Granskning och Identiteter väljs med en segmenterad kontroll överst.
+Granskning har tre steg (se *Maskinkontroll av mordnatten* nedan): ① Förbered,
+② Granska och ③ Kontrollera kvalitet. Granskningskön (steg ②) prioriterar
+motsägelser, citerade sidor, maskinförslag, osäkerhet och oklara tillskrivningar,
+i den ordningen. En redan granskad observation kan visas som motpart. Källsidor som
+citerats i Utredning under samma session kan också visas i kön.
 
-**Stickprov** använder de senaste extraktions- och felraderna i SQLite.
+**Stickprovet** (steg ③) använder de senaste extraktions- och felraderna i SQLite.
 Avgränsa med profil, modell och ett UTC-intervall där start ingår och slutet
 utelämnas. Felrader har modell och senaste försökstid. De ingår när alla
 profiler är valda. Slumpurvalet väljer sidor med en stabil hash av frö, stam
@@ -1451,10 +1456,11 @@ var för sig. Använd riskurvalet för att hitta feltyper i underlaget.
 Urvalsfilen sparar sidornas revisionshashar och flaggar ändrade och saknade
 sidor när den öppnas igen. Även sidor utan en bedömd observation syns i
 sammanställningen. Granskning i stickprovet använder ordinarie grafbeslut för
-den valda extraktionsversionen.
+den valda extraktionsversionen. Stickprovet visar också felandelen per
+(modell, kontrollversion) mot spärrgränsen.
 
 Vyerna väljs med en segmenterad kontroll: **Händelser** (förvald), Översikt,
-Identiteter, Granskningskö och Stickprov. **Händelser** (`src/ontologi/handelser_ui.py`)
+Granskning och Identiteter. **Händelser** (`src/ontologi/handelser_ui.py`)
 visar ankarhändelserna med belägg. Där rättar du tider och lägger till eller tar bort
 belägg. Källtexten visas direkt i sidan med citatet markerat och en länk till PDF:en
 (`src/ontologi/source_view.py`). Sparandet skriver `ankarhandelser.json` atomärt och
@@ -1467,8 +1473,8 @@ via `ontologi.queries`. Tidslinjen omfattar 23.00–23.40 och kartans
 tidsanimering visar observationer med tid och koordinater. Observationer med
 ofullständiga uppgifter kan granskas via listan.
 
-**Källan i alla granskningsvyer** (Översikt, Motsägelser, Granskningskö,
-Stickprov, Identiteter och Händelser) ritas av `source_view.render_source`:
+**Källan i alla granskningsvyer** (Översikt, Motsägelser, Granskning — kön i
+steg ② och stickprovet i steg ③ —, Identiteter och Händelser) ritas av `source_view.render_source`:
 citatet visas markerat med åtta rader före och efter, hela sidan ligger i den
 hopfällda sektionen *Hela sidan*, och en rad anger på vilken rad citatet står.
 I Identiteter understryks dessutom vittnesnamnets ord (initialer och ord under
@@ -1503,12 +1509,14 @@ visar `⚠ N beslut kvar` (`pending_decisions`: par av ännu inte sammankopplade
 komponenter utan avvisning mellan sig) eller `✓`, grupper med beslut kvar står
 först, och växeln *Bara grupper med beslut kvar* är på som standard.
 
-**Granskningskön** visar `N att granska · M klara` och en förloppsindikator för
-urvalet (händelse och anledning), och varje rad har sin status (`○ att granska`,
-`✓ godkänd`, `✓ rättad`, `✗ avvisad`). `review_queue.build_queue(...,
-include_reviewed=True)` tar med redan granskade observationer med samma skäl, efter
-de ogranskade och märkta `klar`; växeln *Visa även granskade* (av som standard)
-visar dem. När allt i urvalet är granskat står det i stället för en tom kö.
+**Kön i Granskning (steg ②)** visar `N att granska · M klara` och en förloppsindikator
+för urvalet (händelse och anledning), och varje post har sin status (`○ att granska`,
+`◐ maskinkontrollerad – inte mänskligt granskad`, `✓ godkänd`, `✓ rättad`, `✗ avvisad`;
+etiketterna finns i `ontologi.status.ETIKETTER`). `review_queue.build_queue(...,
+include_reviewed=True)` tar med mänskligt granskade observationer med samma skäl, efter
+de öppna och märkta `klar`; en maskinkontrollerad är aldrig `klar`. Växeln *Visa även
+granskade* (av som standard) visar dem. När allt i urvalet är granskat står det i
+stället för en tom kö.
 
 **Sidhoppet i PDF:en.** macOS `/usr/bin/open` (som `webbrowser` använder) gör om en
 `file://`-adress till en sökväg och tappar `#page=N`, så PDF:erna öppnades alltid på
@@ -1858,6 +1866,128 @@ och granskningsbesluten försvinner — kör `./neo4j_backup.sh` först. Kopian 
 besluten kan inte appliceras på en ny extraktion, eftersom observations-id:t bär
 extraktionens hash.
 Behövs före pilotkörningen av schema v2 (se *Piloten* i [kom-igång](kom-igang.md)).
+
+### Maskinkontroll av mordnatten (`verify-mordnatten`)
+
+Operationen *Maskinkontrollera mordnatten* (`scripts/verify_mordnatten.py`, `./verify_mordnatten.sh`,
+`src/ontologi/verify_run.py`) låter regler och en andra LLM-modell kontrollera de
+**ogranskade** observationerna mot källsidan. En observation blir `maskinkontrollerad`
+bara om alla kontroller går igenom. Allt annat går till människans granskningskö med
+maskinens utfall och skäl. Maskinen sätter aldrig `godkänd`, `rättad` eller `avvisad`
+och rättar aldrig värden.
+
+**Kontrollerna.** Reglerna (`src/ontologi/verify_rules.py`, utan LLM) är `utdrag`
+(citatet står på sidan), `motsagelse` (observationen ingår inte i en motsägelse mot
+aktiva observationer), `osakerhet` (tom), `tid` (klockslaget står ordagrant i
+utdraget: `23.21`, `23:21` eller `kl 2321`; en tid som bara kan härledas godkänns inte),
+`plats` (platsnamnet eller en del av det ur `data/karta/platser.json` står i utdraget;
+registret har inga alias ännu, och namnen jämförs som hela ord) och `maskad_roll`.
+Regelfel stoppar inte modellanropet, så att människan får ett förslag. Den andra
+modellen (`src/ontologi/verify_llm.py`) får sidtexten, utdraget och de tolkade
+fälten och svarar per fält (`tid`, `handelse`, `plats`, `observerade`, `signalement`)
+med `stämmer`, `stämmer_inte` eller `kan_inte_avgöra`, en motivering, ett citat och
+ett eventuellt förslag. Prompten och svarsschemat ligger i `data/ontologi/kontroll.json`
+och versioneras med `verify_version`. Ett citat som inte står på sidan (hela ord) gör
+fältet till `kan_inte_avgöra`. Förslag med okänt id eller ogiltigt klockslag släpps.
+Utfallet blir `maskinkontrollerad` bara om inga regler fallit och alla fält är
+`stämmer` och ingen spärr gäller. Annars blir det `till_granskning`, med skälet i
+`reasons` (till exempel `regler: utdrag; fält: plats`).
+
+**Urval.** En observation väljs när den har status `ogranskad`, sidans nuvarande
+text och extraktion stämmer (`text_hash`), den saknar rad för aktuell `verify_version`
+(`--force` tar med även de som redan har en rad) och felräknaren inte nått två försök.
+`--max-observations` (standard 200, 0 = ingen gräns) begränsar körningen. Observationer
+som extraherats av samma modell som kontrollerar hoppas över med en varning.
+Modellerna jämförs efter att leverantörsprefixet tagits bort och gemener använts.
+`--dry-run` visar urvalet, skälen till bortvalen och kostnaden ur profilens priser
+(annars `kostnad okänd`), utan anrop. Profilen löses före första anropet; okänd profil,
+fel backend eller saknad nyckel ger `OperationFailed`.
+
+**Felhantering.** Ett avklippt eller ogiltigt svar sparas aldrig. Det räknas i
+`ontology_verification_failures`, och efter två försök med samma `verify_version`
+väljs posten inte om förrän versionen höjs. Fatala fel (401/402/403) stoppar nya anrop
+som i extraktionen. Lyckade svar sparas direkt i `ontology_verifications`, så ett
+avbrott tappar inget som redan är klart. Loggen har en debugrad per hoppad post
+(skäl, aldrig hela sidtexter) och en summering per körning.
+
+**Statusmodellen.** Alla statusvärden och mängder finns bara i `src/ontologi/status.py`
+(`tests/test_ontologi_status.py` underkänner statussträngar i andra moduler). Cypher får
+listorna som parametrar eller via `status.cypher()`.
+
+| Status | Betydelse |
+|---|---|
+| `ogranskad` | Extraherad, ingen kontroll eller ett mänskligt beslut ännu |
+| `maskinkontrollerad` | Alla kontroller gick igenom. Aktiv i tidslinje, karta och motsägelser, men **inte mänskligt granskad** |
+| `godkänd`, `rättad`, `avvisad` | Mänskliga beslut (`review.py`). Gäller alltid före maskinen |
+| `inaktuell` | Ersatt av en ny extraktion |
+
+Mängderna är `AKTIVA` (ogranskad, maskinkontrollerad, godkänd, rättad),
+`MANSKLIGT_GRANSKADE` (godkänd, rättad, avvisad), `MANSKLIGT_GODKANDA` (godkänd,
+rättad: det som `bara_granskade` filtrerar på och som MCP-verktygen använder),
+`OMEXTRAHERBARA` (ogranskad, maskinkontrollerad) och `UTESLUTNA` (avvisad, inaktuell).
+En ny extraktion tar bort ogranskade och maskinkontrollerade observationer med annan
+hash och lämnar mänskliga beslut kvar som `inaktuell`. En sida med bara maskinkontrollerade
+observationer räknas inte som granskad och extraheras om.
+
+**Projektion till grafen.** I slutet av varje körning (alla ej återkallade maskinkontrollerade rader för aktuell `verify_version`, så en avbruten körning tas igen nästa gång) och vid `--load-only` sätts
+`status = 'maskinkontrollerad'` och `maskinkontrollerad_at` på observationen. Villkoret
+`status = 'ogranskad'` ligger i samma Cypher-sats, så ett mänskligt beslut aldrig skrivs
+över. Bara kontroller för aktuell `verify_version` projiceras, och återkallade
+kontroller projiceras aldrig igen. Är Neo4j nere ligger raderna kvar, körningen
+varnar och lyckas (exitkod 0). `--load-only` återställer statusen utan nya anrop. Att höja `verify_version` kontrollerar inte om redan
+maskinkontrollerade observationer: bara `ogranskad` väljs, så skicka tillbaka dem med `--revert` för den gamla versionen.
+
+**Spärren.** Felandelen räknas per (`model`, `verify_version`) och bara för de
+observationer som dragits i stickprovet (`ontology_verification_samples`) och som
+fått ett mänskligt beslut. `rättad` och `avvisad` räknas som fel. Kombinationen spärras
+när minst `--min-judged` (standard 20) är bedömda och andelen fel är minst
+`--max-error-rate` (standard 0,05). Då får nya kontroller från modellen utfallet
+`till_granskning` med skälet `spärrad: felandel X %`. Redan satta poster ligger kvar. Spärren för en (modell, version) är kumulativ och släpper bara med ny `verify_version` eller genom att återkalla.
+Steg ① visar spärren per modell, med felandel och antal bedömda, och knappen
+**Återkalla alla från den här modellen**, som kräver att du bekräftar antalet.
+
+**Återkallning.** `verify-mordnatten --revert --model <modell> --verify-version <version>`
+(`--revert`, `--model` och `--verify-version` är dolda i Admin och nås via knappen i steg ①
+eller från CLI:t). Återkallningen nollställer först grafen: alla maskinkontrollerade
+observationer för kombinationen går tillbaka till `ogranskad`. Är Neo4j nere felar
+operationen med `OperationFailed` och ingenting ändras i state.db. Därefter märks raderna
+med `revoked_at`. En återkallning nollställer även observationen när en annan modell också
+kontrollerat den, eftersom posten då ska tillbaka till människan. Mänskliga beslut rörs
+aldrig.
+
+**Admin.** Operationen visas i *Extraktion och graf* som *Maskinkontrollera mordnatten*
+och kräver en bekräftelse. Kör först *Visa urval och kostnad* (`--dry-run`). Flaggor:
+`--profile`, `--max-observations` (200), `--dry-run`, `--force`, `--load-only`,
+`--max-error-rate` (0,05), `--min-judged` (20), `--jobs` (LLM-standard), `--uri`,
+`--user` och `--text-dir`.
+
+**Vyn Granskning.** Statusraden överst visar antal ogranskade, okontrollerade,
+maskinkontrollerade och i kön, spärrens läge och nästa steg: okontrollerade poster ger
+① Förbered, poster i kön ger ② Granska, och maskinkontrollerade poster utan stickprov ger ③.
+- **① Förbered** visar antal per status, profilval, knapparna **Uppskatta kostnad**
+  (startar `--dry-run`) och **Kör maskinkontroll**, samt spärrens läge per modell och
+  pågående jobb.
+- **② Granska** visar en post i taget, med räknaren *Post X av N*, postens status
+  (`ontologi.status.etikett`; `maskinkontrollerad` visas som
+  "◐ maskinkontrollerad – inte mänskligt granskad") och `N att granska · M klara` med en
+  förloppsindikator. Bara mänskligt granskade poster (godkänd, rättad, avvisad) räknas
+  som klara; växeln **Visa även granskade** tar med dem i kön. Kortet har källan ritad av
+  `source_view.render_source` (citatet i sitt sammanhang, hela sidan hopfälld och PDF-länk
+  med markering), observationens fält och maskinens utfall per fält (✓, ✗ eller ?) med
+  motivering och eventuellt förslag. Knapparna är **Godkänn**, **Godkänn förslaget** (när
+  maskinen föreslagit tid, händelse eller plats; sätter `rättad` via
+  `review.correct_observation` — ett föreslaget klockslag ger tidstypen `klockslag`,
+  annars behålls tidstyp och relation), **Rätta…**, **Avvisa** och **Hoppa över**. Efter
+  ett beslut visas nästa post. Filtren ligger i en hopfällbar rad och överlever vybyte.
+  Motsägelser visas sida vid sida. Citerade sidor ingår i kön (skälet `citerad`).
+- **③ Kontrollera kvalitet** visar felandelen per (modell, kontrollversion) och stickprovet.
+
+**Filer.** `src/ontologi/status.py` (statusmodell), `verify_rules.py` (regler),
+`verify_llm.py` (andra modellen), `verify_quality.py` (felandel och spärr),
+`verify_graph.py` (projektion och återkallning i Neo4j), `verify_run.py` (flödet),
+`review_flow.py` (statusrad, nästa steg och nästa post), `review_flow_ui.py`
+(vyn Granskning), `data/ontologi/kontroll.json` (prompt, schema och `verify_version`),
+`src/db/verifications.py` (SQL för de tre tabellerna, migration 19).
 
 ### Utforska i webgränssnittet
 
@@ -2224,13 +2354,15 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
 | `src/page_review.py` → `src/pages/9_Sidgranskning.py` | Sidgranskning: PDF-sida bredvid text/Markdown/layout/blankettfält, omskanning och återställning via `rescan-page` |
 | `src/pdf_repair.py` | Reservväg för PDF-sidor som PDFium inte kan ladda: läser dem ur en tillfällig qpdf-lagad kopia (`open_pdf`) |
 | `src/compare.py` → `src/pages/6_Jämförelse.py` | Vittnesjämförelse (korsförhörsläge — letar motstridiga uppgifter) |
-| `src/ontologi/view.py` → `src/pages/7_Mordnatten.py` | Tidslinje, karta, motsägelser och granskningsvy |
+| `src/ontologi/view.py` → `src/pages/7_Mordnatten.py` | Tidslinje, karta, motsägelser och vyerna Händelser, Översikt, Granskning och Identiteter |
 | `src/ontologi/citat.py` | Citatmatchning mot OCR-text (avstavning, skräptecken, enstaka felläsningar); ger sidans egen text för träffen |
 | `src/ontologi/tider.py` (+ `data/ontologi/tidsmarginaler.json`) | Härledning av relativa tider ur ankarhändelsens fönster och marginaler; sparas aldrig |
 | `src/ontologi/titelnamn.py` | Personnamn ur dokumenttiteln (hellre `None`), `liknar` och `bestam_namn` för vittnets namn och namnkälla |
 | `scripts/reset_mordnatten.py` → `src/ontologi/reset.py` | Operationen `reset-mordnatten`: töm extraktionen i state.db och grafen |
 | `src/ontologi/handelser_ui.py` (+ `handelser_store.py`, `source_view.py`, `sidtext.py`) | Vyn Händelser: rättning av ankarhändelser, belägg med hashkontroll, källtext med markerat citat |
 | `src/ontologi/pdf_markering.py` | Markerad PDF-kopia: citatets rader som `Highlight`-annoteringar ur OCR-PDF:ens textlager (`generated/pdf_markerade/`) |
+| `src/ontologi/review_flow.py` + `review_flow_ui.py` | Vyn Granskning (①②③), statusrad, nästa steg och kö-navigering |
+| `scripts/verify_mordnatten.py` → `src/ontologi/verify_run.py` (+ `status.py`, `verify_rules.py`, `verify_llm.py`, `verify_quality.py`, `verify_graph.py`, `data/ontologi/kontroll.json`) | Maskinkontroll av mordnattens observationer: regler, andra modellen, spärr, projektion och återkallning |
 | `src/map_extract.py` | Platsmatchning för extraktionen i Mordnatten |
 | `scripts/extract_entities.py` → `src/graph/extract_entities.py` | Entitets-/relationsextraktion till `doc_entities` i state.db (Claude Haiku) |
 | `scripts/load_graph.py` → `src/graph/load_neo4j.py` | Ladda den granskade grafprojektionen från state.db till Neo4j |
@@ -2283,7 +2415,7 @@ LLM-korrektionslogiken (llm_correct), re-ingest-flödet (ingest), state-database
 schema-migrationer, delta-urval och `text_mtime`-stämpling (db, ocr_db_helper, normalize, quality),
 citatuppslag/-länkning (citations), RRF-hybridsökningen (ask) och `get_page` (mcp_server),
 entitetsextraktion (extract_entities), graf-laddning (load_neo4j) och
-nyckelentiteter ur svar (answer_entities), mordnattens ontologi (`test_ontologi_*`: konfiguration, tolkning, urval, LLM-återförsök och körflödet med fejkad LLM, sökning och Neo4j) samt de sparade promptändringarna och
+nyckelentiteter ur svar (answer_entities), mordnattens ontologi (`test_ontologi_*`: konfiguration, tolkning, urval, LLM-återförsök och körflödet med fejkad LLM, sökning och Neo4j) samt maskinkontrollen (`test_ontologi_verify_*`, `test_ontologi_status`, `test_ontologi_review_flow`, `test_db_ontology_verifications`: regler, andra modellen med fejkad LLM, spärr, projektion och återkallning) samt de sparade promptändringarna och
 Admin-formuläret för dem (prompts, admin_ui). `tests/test_utredning_ui.py` kör
 Utredning-sidan headless med Streamlits AppTest och kontrollerar lägesvalet
 (att varje läge visar sin egen sökinställningssektion, att valen överlever ett

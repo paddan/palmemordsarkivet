@@ -1,6 +1,7 @@
 """Formatterar ontologins läsresultat för Utrednings verktyg."""
 
 from citations import format_source_line
+from ontologi.status import OGRANSKAD
 
 GRAF_INLEDNING = (
     "Kunskapsgrafen pekar ut var uppgifter står — läs sidan med get_page innan du citerar."
@@ -52,7 +53,7 @@ def _observation(row: dict) -> str:
     utdrag = _en_rad(row.get("utdrag") or "")[:300]
     return "\n".join((
         _en_rad(f"tid: {tid} · händelse: {handelse} · vittne: {namn} · plats: {plats}"),
-        _en_rad(f"status: {row.get('status') or 'ogranskad'}"),
+        _en_rad(f"status: {row.get('status') or OGRANSKAD}"),
         f"utdrag: {utdrag}",
         format_source_line(f"{row['stem']}.txt"),
         f"sida: {row['sida']}",

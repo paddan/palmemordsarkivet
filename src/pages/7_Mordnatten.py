@@ -21,6 +21,15 @@ from graph import viz  # noqa: E402
 from ontologi import handelser_ui, queries, review  # noqa: E402
 from ontologi.config import SIGNALEMENT_TYPER, load_config  # noqa: E402
 from ontologi.source_view import markdown_text, render_source  # noqa: E402
+from ontologi.status import (  # noqa: E402
+    AVVISAD,
+    GODKAND,
+    INAKTUELL,
+    MANSKLIGT_GODKANDA,
+    MASKINKONTROLLERAD,
+    OGRANSKAD,
+    etikett,
+)
 from ontologi.tider import NARHETER, RIKTNINGAR  # noqa: E402
 from ontologi.view import (  # noqa: E402
     AKTIVA_STATUS,
@@ -36,7 +45,7 @@ from web_log import get_logger  # noqa: E402
 
 LOG = get_logger("mordnatten")
 OFFLINE = "Kunskapsgrafen svarar inte — starta den i Admin → Extraktion och graf."
-VYER = ["Händelser", "Översikt", "Identiteter", "Granskningskö", "Stickprov"]
+VYER = ["Händelser", "Översikt", "Granskning", "Identiteter"]
 
 
 def _source(row: dict, namn: str = "") -> None:
@@ -48,7 +57,7 @@ def _source(row: dict, namn: str = "") -> None:
     """
     sida = row.get("sida")
     render_source(row.get("stem") or "", int(sida) if sida else 0, row.get("utdrag") or "",
-                  rubrik=f"Nr {row.get('nr') or row.get('stem')} · {row['status']}", root=ROOT,
+                  rubrik=f"Nr {row.get('nr') or row.get('stem')} · {etikett(row['status'])}", root=ROOT,
                   hojd=420, namn=[namn] if namn else [], kontext_rader=8)
 
 
@@ -105,13 +114,17 @@ def _timeline(rows: list[dict]) -> str | None:
     )
     selection = alt.selection_point(name="observation", fields=["id"], nearest=True)
     intervals = chart.mark_rule(color="#6688aa").encode(x2="slut:T")
+    # ogranskad: vit; maskinkontrollerad: halvfylld (ljusblå); mänskligt godkänd: fylld.
     points = chart.mark_point(size=100, filled=True, stroke="#234f78").encode(
-        fill=alt.condition(alt.datum.status == "ogranskad", alt.value("white"),
-                           alt.value("#234f78"))
+        fill=alt.Fill("markering:N", legend=alt.Legend(title="Granskning"),
+                      scale=alt.Scale(domain=[OGRANSKAD, MASKINKONTROLLERAD, GODKAND],
+                                      range=["white", "#9bb8d3", "#234f78"]))
     ).add_params(selection)
     revision = st.session_state.get("mordnatten_chart_revision", 0)
     event = st.altair_chart(intervals + points, width="stretch", on_select="rerun",
                            key=f"mordnatten_timeline_{revision}", selection_mode="observation")
+    st.caption("Vit = ogranskad · ljusblå = maskinkontrollerad (kontrollerad av regler och en andra "
+               "modell, inte av människa) · fylld = mänskligt godkänd eller rättad.")
     picked = event.get("selection", {}).get("observation", [])
     return picked[0].get("id") if picked else None
 
@@ -170,9 +183,9 @@ def _details(session, row: dict, all_rows: dict, cfg, places: list[dict]) -> Non
                 _source(source)
     approve, reject = st.columns(2)
     if approve.button("Godkänn", key=f"approve_{oid}"):
-        _decide(session, review.set_status, oid, "godkänd")
+        _decide(session, review.set_status, oid, GODKAND)
     if reject.button("Avvisa", key=f"reject_{oid}"):
-        _decide(session, review.set_status, oid, "avvisad")
+        _decide(session, review.set_status, oid, AVVISAD)
 
     with st.expander("Rätta tid, händelse eller plats"):
         events = {h.id: h.namn for h in cfg.handelser}
@@ -244,7 +257,7 @@ def _details(session, row: dict, all_rows: dict, cfg, places: list[dict]) -> Non
         _signalement(session, row, person)
         for link in person.get("kan_vara", []):
             st.caption(f"KAN_VARA: {link['namn']} · {link['status']}")
-            for status, label in (("godkänd", "Godkänn KAN_VARA"), ("avvisad", "Avvisa KAN_VARA")):
+            for status, label in ((GODKAND, "Godkänn KAN_VARA"), (AVVISAD, "Avvisa KAN_VARA")):
                 if st.button(label, key=f"kv_{person['id']}_{link['id']}_{status}"):
                     _decide(session, review.set_link_status, "KAN_VARA", person["id"], link["id"], status)
         if people:
@@ -283,7 +296,7 @@ def _time_label(row: dict) -> str:
     return label
 
 
-STATUS_ETIKETT = {"godkänd": "✓ samma person (godkänd)", "avvisad": "✗ inte samma person (avvisad)",
+STATUS_ETIKETT = {GODKAND: "✓ samma person (godkänd)", AVVISAD: "✗ inte samma person (avvisad)",
                   "obeslutad": "○ inget beslut"}
 BLOCKED_KEY = "mordnatten_identity_blocked"
 
@@ -393,10 +406,10 @@ def _identity_decision(session, group: dict, rows_by_id: dict[str, dict], servic
                 evidence[wid] = {"stem": row["stem"], "sida": row["sida"], "observation_id": oid}
             yes, no = st.columns(2)
             if yes.button("Samma person", key=f"identity_ok_{anchor}_{wid}", type="primary",
-                          disabled=status[wid] == "godkänd"):
+                          disabled=status[wid] == GODKAND):
                 _approve_identity(session, service, anchor, [wid], evidence, label)
             if no.button("Inte samma person", key=f"identity_no_{anchor}_{wid}",
-                         disabled=status[wid] == "avvisad"):
+                         disabled=status[wid] == AVVISAD):
                 _decide(session, service.reject_identity_pair, anchor, wid)
     if len(undecided) > 1 and st.button(
             f"Samma person: alla {len(undecided)} obeslutade",
@@ -451,83 +464,6 @@ def _render_identities(session, rows: list[dict]) -> None:
         _identity_decision(session, groups[name], rows_by_id, identity_review, others=named)
 
 
-QUEUE_STATUS = {"ogranskad": "○ att granska", "godkänd": "✓ godkänd", "rättad": "✓ rättad",
-                "avvisad": "✗ avvisad"}
-
-
-def _render_queue(session, rows: list[dict], places: list[dict], cfg) -> None:
-    """Visa prioriterade observationer med källor och motparter."""
-    from ontologi.review_queue import CITED_PAGES_KEY, build_queue, resolve_cited_rows
-
-    st.subheader("Granskningskö")
-    events = {h.id: h.namn for h in cfg.handelser}
-    event = st.selectbox("Händelse i kön", list(events), index=None, format_func=events.__getitem__)
-    active = [row for row in rows if row.get("status") in AKTIVA_STATUS]
-    active_by_id = {row["id"]: row for row in active}
-    # Avvisade ligger utanför de aktiva men visas som klara när växeln är på.
-    all_by_id = {**{row["id"]: row for row in rows if row.get("status") == "avvisad"},
-                 **active_by_id}
-    cited_ids, cited_groups = resolve_cited_rows(active, st.session_state.get(CITED_PAGES_KEY, set()))
-    contradictions = queries.find_contradictions(active)
-    entries = build_queue(list(all_by_id.values()), contradictions, cited_ids=cited_ids,
-                          include_reviewed=True)
-    in_event = [entry for entry in entries if event is None or
-                (all_by_id[entry["observation_id"]].get("handelse") or {}).get("id") == event]
-    reason = st.selectbox("Anledning", ["motsägelse", "osäkerhet", "oklar attribution", "citerad"],
-                          index=None, key="mordnatten_queue_reason")
-    in_event = [entry for entry in in_event if reason is None or reason in entry["reasons"]]
-    todo = sum(1 for entry in in_event if not entry["klar"])
-    done = len(in_event) - todo
-    show_done = st.toggle(f"Visa även granskade ({done})", key="mordnatten_queue_show_done")
-    visible = [entry for entry in in_event if show_done or not entry["klar"]]
-    st.caption(f"{todo} att granska · {done} klara i urvalet")
-    if in_event:
-        st.progress(done / len(in_event))
-    LOG.debug("Granskningskö: att granska=%d klara=%d visade=%d händelse=%s skäl=%s",
-              todo, done, len(visible), event, reason)
-    if visible:
-        by_id = {entry["observation_id"]: entry for entry in visible}
-
-        def queue_label(oid: str) -> str:
-            row = all_by_id[oid]
-            mark = QUEUE_STATUS.get(str(row.get("status")), str(row.get("status")))
-            return (f"{mark} · {row.get('nr') or row.get('stem')} · sida {row.get('sida')} · "
-                    + ", ".join(by_id[oid]["reasons"]))
-
-        pages = (len(visible) + 19) // 20
-        if st.session_state.get("mordnatten_queue_page", 1) > pages:
-            st.session_state["mordnatten_queue_page"] = 1
-        page = int(st.number_input("Kösida", min_value=1, max_value=pages, step=1,
-                                   key="mordnatten_queue_page")) if pages > 1 else 1
-        ids = [entry["observation_id"] for entry in visible[(page - 1) * 20:page * 20]]
-        oid = st.selectbox("Observation i kön", ids, format_func=queue_label)
-        st.markdown(f"**Status:** {QUEUE_STATUS.get(str(all_by_id[oid].get('status')), '')}")
-        for other in by_id[oid]["counterpart_ids"]:
-            with st.expander(f"Motpart · {other}"):
-                for conflict in by_id[oid]["contradictions"]:
-                    if other in (conflict["a"], conflict["b"]):
-                        st.write(f"{conflict['slag']} · {conflict['skal']}")
-                _source(active_by_id[other])
-        _details(session, all_by_id[oid], all_by_id, cfg, places)
-    elif done:
-        st.success("Alla observationer i urvalet är granskade.")
-    else:
-        st.info("Inga ogranskade observationer matchar kön.")
-    cited_groups = {key: ids for key, ids in cited_groups.items() if any(
-        active_by_id[oid].get("status") == "ogranskad" and (event is None or
-        (active_by_id[oid].get("handelse") or {}).get("id") == event) for oid in ids)}
-    if cited_groups and reason in (None, "citerad"):
-        with st.expander("Citerade sidor med flera observationer"):
-            st.caption("Svaret pekar ut sidan. Välj en observation för att granska dess uppgift.")
-            candidates = {oid: key for key, ids in cited_groups.items() for oid in ids
-                          if active_by_id[oid].get("status") == "ogranskad" and (event is None or
-                          (active_by_id[oid].get("handelse") or {}).get("id") == event)}
-            selected = st.selectbox("Observation på citerad sida", list(candidates), index=None,
-                                    format_func=lambda oid: f"{candidates[oid][0]} · sida {candidates[oid][1]} · {oid}")
-            if selected is not None and (not visible or selected != oid):
-                _details(session, active_by_id[selected], active_by_id, cfg, places)
-
-
 def _spegla_vy() -> None:
     """``on_change``: spegla vyvalet så det överlever en körning där kontrollen saknas."""
     if st.session_state.get("mordnatten_vy"):
@@ -553,15 +489,13 @@ def _render(session, rows: list[dict], places: list[dict], cfg, mode: str) -> No
     if mode == "Identiteter":
         _render_identities(session, rows)
         return
-    if mode == "Granskningskö":
-        _render_queue(session, rows, places, cfg)
-        return
-    if mode == "Stickprov":
-        from ontologi.review_sample_ui import render_sample
+    if mode == "Granskning":
+        from ontologi.review_flow_ui import render_review
 
         all_rows = {row["id"]: row for row in rows}
-        render_sample(rows, render_source=_source,
-                      render_observation=lambda row: _details(session, row, all_rows, cfg, places))
+        render_review(session, rows, places, cfg, render_source=_source,
+                      render_details=lambda row: _details(session, row, all_rows, cfg, places),
+                      decide=lambda op, *args, **kw: _decide(session, op, *args, **kw))
         return
     all_rows = {r["id"]: r for r in rows}
     active = [r for r in rows if r.get("status") in AKTIVA_STATUS]
@@ -582,11 +516,11 @@ def _render(session, rows: list[dict], places: list[dict], cfg, mode: str) -> No
         show_stale = st.checkbox("Visa inaktuella")
     witness_ids = {i for g in groups if g["label"] in selected_witnesses for i in g["observation_ids"]}
     visible = [r for r in active
-               if (not reviewed or r["status"] in {"godkänd", "rättad"})
+               if (not reviewed or r["status"] in MANSKLIGT_GODKANDA)
                and (not selected_events or (r.get("handelse") or {}).get("id") in selected_events)
                and (not selected_witnesses or r["id"] in witness_ids)
                and (not selected_people or any(
-                   k["id"] in selected_people and k.get("status") != "avvisad"
+                   k["id"] in selected_people and k.get("status") != AVVISAD
                    for p in r.get("observerade", []) for k in p.get("kan_vara", [])))]
     LOG.debug("Urval: hämtade=%d aktiva=%d visade=%d granskade=%s händelser=%s nyckelpersoner=%s vittnesgrupper=%d",
               len(rows), len(active), len(visible), reviewed, selected_events, selected_people,
@@ -668,13 +602,13 @@ def _render(session, rows: list[dict], places: list[dict], cfg, mode: str) -> No
 
     if show_stale:
         st.subheader("Källtexten har ändrats")
-        stale = [r for r in rows if r.get("status") == "inaktuell"]
+        stale = [r for r in rows if r.get("status") == INAKTUELL]
         if not stale:
             st.info("Inga inaktuella observationer.")
         for row in stale:
             _source(row)
             if st.button("Avvisa", key=f"stale_{row['id']}"):
-                _decide(session, review.set_status, row["id"], "avvisad", tillat_inaktuell=True)
+                _decide(session, review.set_status, row["id"], AVVISAD, tillat_inaktuell=True)
 
 
 def main() -> None:

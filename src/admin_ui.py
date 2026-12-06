@@ -533,6 +533,21 @@ OPERATION_HELP: dict[str, SectionHelp] = {
             ("user", "Neo4j-användaren; lösenord hämtas ur miljön eller den lokala lösenordsfilen."),
         ),
     ),
+    "verify-mordnatten": SectionHelp(
+        "Låter en LLM kontrollera de ogranskade observationerna mot sidtexten: citatet måste stå på sidan och tolkningen bedöms mot källan. Varje svar sparas i state.db och kontrollen märker observationen som maskinkontrollerad, aldrig som granskad. Felandelen räknas per modell och kontrollversion; när den blir för hög spärras kombinationen och nya kontroller går till granskning i stället för att bli maskinkontrollerade. Kräver att mordnatten är extraherad och, för inläsning, att grafen är uppkopplad.",
+        (
+            ("dry_run", "Visar hur många observationer som väljs och en kostnadsuppskattning ur profilens priser — utan LLM-anrop och utan att något skrivs. Kör den först."),
+            ("force", "Kontrollerar om även observationer som redan kontrollerats med samma modell och kontrollversion."),
+            ("load_only", "Hoppar över LLM och läser bara in sparade kontroller i grafen igen."),
+            ("profile", "Vilken LLM-konfiguration som kontrollerar observationerna; skapas under Inställningar. Sidtexten skickas till profilens tjänst, med kostnad per anrop."),
+            ("max_observations", "Högst så många observationer per körning, kostnadsbromsen. 0 betyder ingen gräns: alla väljs, vilket kan bli dyrt. Kör Visa urval och kostnad först."),
+            ("max_error_rate", "Högsta andel felaktiga svar innan modellen spärras, t.ex. 0,05 för fem procent. Nya kontroller får då utfallet till granskning och inget blir maskinkontrollerat."),
+            ("min_judged", "Minsta antal bedömda svar innan felandelen börjar gälla, så att ett fåtal svar inte spärrar modellen."),
+            ("uri", "Adressen till instansen — tom betyder lokal Neo4j."),
+            ("user", "Neo4j-användare; standard är neo4j."),
+            ("jobs", "Hur många LLM-anrop som körs samtidigt."),
+        ),
+    ),
     "neo4j-backup": SectionHelp(
         "Sparar granskningsbeslut, rättade tider och signalement, manuella personkopplingar och platser som en JSON-kopia. Råextraktionerna läses in separat när grafen byggs om.",
         (
@@ -643,6 +658,7 @@ LEGACY_LLM_PARAMS = ("provider", "model", "base_url")
 # rescan-page --restore-reading sätts av Sidgranskningens återställningsknapp.
 ADMIN_HIDDEN_PARAMS: dict[str, tuple[str, ...]] = {
     "rescan-page": ("restore_reading",),
+    "verify-mordnatten": ("revert", "model", "verify_version"),
 }
 
 # Värdet för systemloggen i källväljaren (felloggen, se errors_log.py).
@@ -798,13 +814,18 @@ skriva programkod eller ange alla parametrar; modellen får verktygens schema.
 - `timeline`: visar tidsföljd med händelse, vittne, plats, granskningsstatus och källsida.
   En relativ tidsuppgift får en tid härledd ur en ankarhändelse, märkt
   `(härledd: …)`, och ett namn ur sidans OCR-text märks som obekräftat av titeln.
+  `bara_granskade` begränsar till mänskligt granskade; maskinkontrollerade ingår inte.
 - `find_contradictions`: visar par av motstridiga uppgifter och deras källsidor.
   Tider jämförs bara mellan uttalade klockslag, aldrig mellan härledda tider.
 - `document_context`: visar ett dokuments uppslag, hänvisningar, delar och antal
   observationer per status. Använd exakt `source` från `search_archive`.
 
 Be modellen läsa källsidan med `get_page` innan den citerar en uppgift ur grafen,
-ange status **ogranskad** när den gäller och aldrig namnge ett maskat vittne.
+ange status **ogranskad** eller **maskinkontrollerad** när den gäller och aldrig
+namnge ett maskat vittne. **Maskinkontrollerad** betyder kontrollerad av regler och
+en andra modell, inte av människa; `bara_granskade` i `timeline` och
+`find_contradictions` visar bara mänskligt granskade (godkända och rättade)
+observationer, så maskinkontrollerade ingår inte.
 
 - `get_page`: läser texten på en sida. `source` ska vara det exakta filnamnet
   från sökträffens `source`-rad, och `page` sidnumret räknat från 1. Raden visar

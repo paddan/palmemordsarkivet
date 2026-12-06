@@ -6,6 +6,7 @@ import json
 import sqlite3
 
 import db
+from ontologi import status as ostatus
 from ontologi.load_graph import extraction_hash, observation_id
 from web_log import get_logger
 
@@ -78,17 +79,40 @@ def _risk(row: dict) -> tuple[str, ...]:
     return tuple(reasons)
 
 
-def _entry(row: dict, *, random: bool = False) -> dict:
-    return {
+def machine_rows(rows: list[dict], statuses: dict[str, str]) -> list[dict]:
+    """Sidor med minst en maskinkontrollerad observation; `observation_ids` begränsas till dem.
+
+    `statuses` är grafens status per observations-id (samma rader som granskningsvyn har).
+    """
+    result = []
+    for row in _latest_rows(rows).values():
+        ids = [oid for oid in row.get("observation_ids") or []
+               if statuses.get(oid) == ostatus.MASKINKONTROLLERAD]
+        if ids:
+            result.append({**row, "observation_ids": ids})
+    return result
+
+
+def _entry(row: dict, *, random: bool = False, machine: bool = False) -> dict:
+    entry = {
         **{key: row.get(key) for key in _FIELDS},
         "reasons": ["Slumpurval"] if random else list(_risk(row)),
     }
+    if machine:
+        entry["reasons"] = ["Maskinkontrollerad"]
+        entry["observation_ids"] = list(row.get("observation_ids") or [])
+    return entry
 
 
 def build_sample(rows: list[dict], *, seed: str, random_count: int = 20,
-                 risk_count: int = 10) -> dict:
-    """Dra först slumpurvalet och välj sedan risksidor bland återstoden."""
-    if random_count < 0 or risk_count < 0:
+                 risk_count: int = 10, machine_rows: list[dict] | None = None,
+                 machine_count: int = 10) -> dict:
+    """Dra först det maskinkontrollerade stratumet, sedan slumpurvalet och risksidorna.
+
+    `machine_rows` är sidor (se `machine_rows()` ovan) vars `observation_ids` bara är
+    maskinkontrollerade id:n; stratumet är sidbaserat och dras med samma frö-hash.
+    """
+    if random_count < 0 or risk_count < 0 or machine_count < 0:
         raise ValueError("Stickprovsstorlek får inte vara negativ.")
     latest = _latest_rows(rows)
 
@@ -96,8 +120,12 @@ def build_sample(rows: list[dict], *, seed: str, random_count: int = 20,
         data = json.dumps([seed, *key], ensure_ascii=False, separators=(",", ":"))
         return hashlib.sha256(data.encode()).hexdigest(), key
 
-    random_keys = sorted(latest, key=shuffle_key)[:random_count]
-    remainder = latest.keys() - set(random_keys)
+    machine_pages = {_key(row): row for row in machine_rows or []
+                     if _key(row) in latest and row.get("observation_ids")}
+    machine_keys = sorted(machine_pages, key=shuffle_key)[:machine_count]
+    pool = {key: row for key, row in latest.items() if key not in machine_keys}
+    random_keys = sorted(pool, key=shuffle_key)[:random_count]
+    remainder = pool.keys() - set(random_keys)
     risk_rows = [latest[key] for key in remainder if _risk(latest[key])]
     risk_rows.sort(key=lambda row: (
         -bool(row.get("attempts")), -bool(row.get("varningar")),
@@ -105,12 +133,15 @@ def build_sample(rows: list[dict], *, seed: str, random_count: int = 20,
         _key(row),
     ))
     result: dict = {
-        "version": 1, "seed": seed, "population": len(latest),
+        "version": 2, "seed": seed, "population": len(latest),
         "random": [_entry(latest[key], random=True) for key in random_keys],
         "risk": [_entry(row) for row in risk_rows[:risk_count]],
+        "machine": [_entry({**latest[key], "observation_ids": machine_pages[key]["observation_ids"]},
+                           machine=True) for key in machine_keys],
     }
-    _LOG.debug("Stickprov ur %d sidor: %d slump, %d risk av %d kandidater", len(latest),
-               len(result["random"]), len(result["risk"]), len(risk_rows))
+    _LOG.debug("Stickprov ur %d sidor: %d maskin (av %d), %d slump, %d risk av %d kandidater",
+               len(latest), len(machine_keys), len(machine_pages), len(result["random"]),
+               len(result["risk"]), len(risk_rows))
     return result
 
 
@@ -122,12 +153,14 @@ def _same_revision(saved: dict, current: dict) -> bool:
 
 def compare_sample(sample: dict, rows: list[dict]) -> dict[str, list[dict]]:
     """Jämför sparade sidversioner med aktuellt underlag, oberoende av filter."""
-    if not isinstance(sample, dict) or sample.get("version") != 1:
-        raise ValueError("Urvalsfilen måste vara ett stickprovsmanifest i version 1.")
+    if not isinstance(sample, dict) or sample.get("version") not in (1, 2):
+        raise ValueError("Urvalsfilen måste vara ett stickprovsmanifest i version 1 eller 2.")
     current = _latest_rows(rows)
     groups: dict[str, list[dict]] = {}
     seen: set[tuple[str, int]] = set()
-    for label in ("random", "risk"):
+    # Version 1 saknar det maskinkontrollerade stratumet.
+    labels = ("random", "risk") if sample["version"] == 1 else ("random", "risk", "machine")
+    for label in labels:
         entries = sample.get(label)
         if not isinstance(entries, list) or len(entries) > 100:
             raise ValueError("Urvalsfilen innehåller en ogiltig stickprovsgrupp.")
@@ -137,6 +170,10 @@ def compare_sample(sample: dict, rows: list[dict]) -> dict[str, list[dict]]:
                     or not saved["pdf_stem"] or type(saved.get("sida")) is not int
                     or saved["sida"] < 1 or _key(saved) in seen):
                 raise ValueError("Urvalsfilen innehåller en ogiltig eller upprepad sida.")
+            ids = saved.get("observation_ids")
+            if label == "machine" and (not isinstance(ids, list) or len(ids) > 500
+                                       or not all(isinstance(i, str) for i in ids)):
+                raise ValueError("Urvalsfilen innehåller ogiltiga observations-id:n.")
             key = _key(saved)
             seen.add(key)
             live = current.get(key)

@@ -15,14 +15,16 @@ from ontologi.tider import effektiv_tid_harledning
 if TYPE_CHECKING:
     from ontologi.config import OntologiConfig
 
+from ontologi.status import AKTIVA, AVVISAD, MANSKLIGT_GODKANDA, UTESLUTNA, cypher, lista
+
 HAVERSINE_R = 6_371_000
 _KATEGORIER = ("kroppsbyggnad", "hår", "klädsel", "färg", "övrigt")
-_GILTIGA_STATUSAR = {"ogranskad", "godkänd", "rättad"}
+_GILTIGA_STATUSAR = AKTIVA
 
-_OBSERVATIONER_CYPHER = """
+_OBSERVATIONER_CYPHER = cypher("""
 MATCH (o:Observation)-[:KÄLLA]->(s:Sida)
-WHERE ($med_inaktuella OR NOT o.status IN ['avvisad', 'inaktuell'])
-  AND (NOT $bara_granskade OR o.status IN ['godkänd', 'rättad'])
+WHERE ($med_inaktuella OR NOT o.status IN $uteslutna)
+  AND (NOT $bara_granskade OR o.status IN $godkanda)
   AND ($stem IS NULL OR s.stem = $stem)
 OPTIONAL MATCH (d:Dokument)-[:HAR_SIDA]->(s)
 OPTIONAL MATCH (o)-[:AVSER]->(h:Händelse)
@@ -47,7 +49,7 @@ WITH o, s, d, h, k, v, collect(DISTINCT su.id) AS samma_uppgift,
        {person_id: p.id, id: n.id, namn: n.namn, status: kv.status} END) AS kandidater
 WHERE ($nyckelperson_id IS NULL OR any(kandidat IN kandidater
                                         WHERE kandidat.id = $nyckelperson_id
-                                          AND kandidat.status <> 'avvisad'))
+                                          AND kandidat.status <> @AVVISAD))
 RETURN o.id AS id, o.status AS status, o.granskad_at AS granskad_at,
        o.tid_typ AS tid_typ, o.tid_fran AS tid_fran, o.tid_till AS tid_till,
        o.tid_text AS tid_text, o.relation_riktning AS relation_riktning,
@@ -69,7 +71,7 @@ RETURN o.id AS id, o.status AS status, o.granskad_at AS granskad_at,
        vittneskopplingar, samma_uppgift, s.stem AS stem, s.sida AS sida, d.nr AS nr, d.titel AS titel,
        personer, egenskaper, kandidater
 ORDER BY o.id
-"""
+""")
 
 
 def _las(tx, query: str, **params) -> list[dict]:
@@ -85,7 +87,8 @@ def fetch_observations(
     """Hämta en formad rad per observation; läsningen ändrar inte grafen."""
     params = {"handelse_id": handelse_id, "stem": stem,
               "nyckelperson_id": nyckelperson_id, "bara_granskade": bara_granskade,
-              "med_inaktuella": med_inaktuella}
+              "med_inaktuella": med_inaktuella,
+              "uteslutna": lista(UTESLUTNA), "godkanda": lista(MANSKLIGT_GODKANDA)}
     data = session.execute_read(lambda tx: _las(tx, _OBSERVATIONER_CYPHER, **params))
     result = []
     for row in data:
@@ -197,7 +200,7 @@ def _identiteter(row: dict) -> dict[str, list[dict]]:
     found: dict[str, list[dict]] = defaultdict(list)
     for person in row.get("observerade", []):
         for link in person.get("kan_vara", []):
-            if link.get("id") and link.get("status") != "avvisad":
+            if link.get("id") and link.get("status") != AVVISAD:
                 found[link["id"]].append(person)
     return found
 
@@ -281,7 +284,7 @@ def spridning(rows: list[dict], nyckelperson_id: str) -> dict[str, list[dict]]:
         if not _aktiv(row):
             continue
         for person in row.get("observerade", []):
-            if not any(link.get("id") == nyckelperson_id and link.get("status") != "avvisad"
+            if not any(link.get("id") == nyckelperson_id and link.get("status") != AVVISAD
                        for link in person.get("kan_vara", [])):
                 continue
             for signal in person.get("signalement", []):

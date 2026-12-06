@@ -103,3 +103,47 @@ render_sample([
     assert not app.exception
     assert [el.value for el in app.text if el.value.startswith("PDF ")] == ["PDF A:1"]
     assert [el.value for el in app.text if el.value.startswith("Åtgärder")] == ["Åtgärder för aktuell"]
+
+
+def _machine_pages():
+    rows = [_row("A", observation_ids=["a1", "a2"]), _row("B", observation_ids=["b1"]),
+            _row("C", observation_ids=["c1"]), _row("D", observation_ids=["d1"])]
+    statuses = {"a1": "maskinkontrollerad", "a2": "ogranskad", "b1": "ogranskad",
+                "c1": "godkänd", "d1": "maskinkontrollerad"}
+    return rows, statuses
+
+
+def test_machine_stratum_draws_pages_with_machine_checked():
+    from ontologi.review_sample import machine_rows
+
+    rows, statuses = _machine_pages()
+    machine = machine_rows(rows, statuses)
+    result = build_sample(rows, seed="x", random_count=0, risk_count=0,
+                          machine_rows=machine, machine_count=10)
+    assert result["version"] == 2
+    assert {e["pdf_stem"]: e["observation_ids"] for e in result["machine"]} == {
+        "A": ["a1"], "D": ["d1"]}
+    # Maskinsidor ingår inte också i slumpurvalet.
+    again = build_sample(rows, seed="x", random_count=10, risk_count=0,
+                         machine_rows=machine, machine_count=10)
+    assert {e["pdf_stem"] for e in again["random"]} == {"B", "C"}
+
+
+def test_same_seed_same_machine_sample():
+    from ontologi.review_sample import machine_rows
+
+    rows = [_row(f"S{i}", observation_ids=[f"o{i}"]) for i in range(12)]
+    statuses = {f"o{i}": "maskinkontrollerad" for i in range(12)}
+    machine = machine_rows(rows, statuses)
+    first = build_sample(rows, seed="s", machine_rows=machine, machine_count=4)
+    second = build_sample(rows[::-1], seed="s", machine_rows=machine[::-1], machine_count=4)
+    assert first["machine"] == second["machine"] and len(first["machine"]) == 4
+
+
+def test_v1_manifest_still_loads():
+    rows = [_row("A"), _row("B")]
+    v1 = json.loads(json.dumps(build_sample(rows, seed="x")))
+    v1["version"] = 1
+    v1.pop("machine")
+    groups = compare_sample(v1, rows)
+    assert set(groups) == {"random", "risk"}

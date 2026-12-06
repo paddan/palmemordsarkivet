@@ -2,8 +2,14 @@
 
 from collections import defaultdict
 
+from ontologi.status import AKTIVA, MANSKLIGT_GRANSKADE, MASKINKONTROLLERAD, OGRANSKAD
+
 CITED_PAGES_KEY = "mordnatten_cited_pages"
-_ACTIVE_STATES = frozenset({"ogranskad", "godkänd", "rättad"})
+_ACTIVE_STATES = AKTIVA
+
+# Skälens ordning (och därmed prioritet 1–5): motsägelse, citerad, maskinförslag,
+# osäkerhet, oklar attribution.
+REASON_ORDER = ("motsägelse", "citerad", "maskinförslag", "osäkerhet", "oklar attribution")
 
 
 def resolve_cited_rows(
@@ -20,22 +26,28 @@ def resolve_cited_rows(
     return unique_ids, groups
 
 
-REVIEWED_STATES = frozenset({"godkänd", "rättad", "avvisad"})
+# Mänskligt granskade — ``maskinkontrollerad`` är aldrig klar i kön.
+REVIEWED_STATES = MANSKLIGT_GRANSKADE
 
 
 def build_queue(
     rows: list[dict], contradictions: list[dict], *, cited_ids: set[str] | None = None,
-    include_reviewed: bool = False,
+    include_reviewed: bool = False, verifications: dict[str, dict] | None = None,
 ) -> list[dict]:
-    """Prioritera ogranskade observationer och ge varje rad sina granskningsskäl.
+    """Prioritera observationer och ge varje rad sina granskningsskäl.
 
-    Med ``include_reviewed`` tas även redan granskade observationer (godkända,
-    rättade, avvisade) med samma skäl med, efter de ogranskade och märkta
+    Kön tar med ogranskade observationer som har ett skäl, samt
+    maskinkontrollerade som ingår i en motsägelse (de behåller sin status men
+    ska ses över). Skälet `maskinförslag` gäller en ogranskad vars kontrollrad
+    har utfallet `till_granskning`.
+
+    Med ``include_reviewed`` tas även mänskligt granskade observationer
+    (godkända, rättade, avvisade) med samma skäl med, efter de öppna och märkta
     ``klar`` — så att det syns vad som är gjort i stället för att posten bara
-    försvinner ur kön.
+    försvinner ur kön. En maskinkontrollerad är aldrig ``klar``.
     """
     active = {r["id"]: r for r in rows if r["status"] in _ACTIVE_STATES}
-    considered = {r["id"]: r for r in rows if r["status"] == "ogranskad"
+    considered = {r["id"]: r for r in rows if r["status"] in (OGRANSKAD, MASKINKONTROLLERAD)
                   or (include_reviewed and r["status"] in REVIEWED_STATES)}
     by_observation: dict[str, list[dict]] = defaultdict(list)
     for pair in contradictions:
@@ -45,26 +57,38 @@ def build_queue(
             by_observation[b].append(pair)
 
     cited = cited_ids or set()
+    checks = verifications or {}
     queue: list[dict] = []
     for oid, row in considered.items():
-        witness = row.get("vittne") or {}
-        unclear_witness = witness.get("typ") not in {"vittne", "maskad"} or (
-            witness.get("typ") == "vittne" and not witness.get("namn")
-        )
+        status = row["status"]
         pairs = by_observation.get(oid, [])
-        reasons_with_rank = [
-            (1, "motsägelse", bool(pairs)),
-            (2, "osäkerhet", bool(str(row.get("osakerhet") or "").strip())),
-            (2, "oklar attribution", unclear_witness),
-            (3, "citerad", oid in cited),
-        ]
-        ranked = [(rank, reason) for rank, reason, present in reasons_with_rank if present]
-        if ranked:
+        verification = checks.get(oid)
+        present: set[str] = set()
+        if pairs:
+            present.add("motsägelse")
+        # En maskinkontrollerad kommer bara med via en motsägelse; övriga skäl
+        # gäller ogranskade (och granskade när de visas som klara).
+        if status != MASKINKONTROLLERAD:
+            witness = row.get("vittne") or {}
+            unclear_witness = witness.get("typ") not in {"vittne", "maskad"} or (
+                witness.get("typ") == "vittne" and not witness.get("namn")
+            )
+            if oid in cited:
+                present.add("citerad")
+            if verification and verification.get("outcome") == "till_granskning":
+                present.add("maskinförslag")
+            if str(row.get("osakerhet") or "").strip():
+                present.add("osäkerhet")
+            if unclear_witness:
+                present.add("oklar attribution")
+        reasons = [r for r in REASON_ORDER if r in present]
+        if reasons:
             counterpart_ids = {p["b"] if p["a"] == oid else p["a"] for p in pairs}
-            queue.append({"observation_id": oid, "reasons": [reason for _, reason in ranked],
-                          "priority": ranked[0][0], "counterpart_ids": sorted(counterpart_ids),
-                          "contradictions": pairs, "status": row["status"],
-                          "klar": row["status"] != "ogranskad"})
+            queue.append({"observation_id": oid, "reasons": reasons,
+                          "priority": REASON_ORDER.index(reasons[0]) + 1,
+                          "counterpart_ids": sorted(counterpart_ids),
+                          "contradictions": pairs, "verification": verification,
+                          "status": status, "klar": status in REVIEWED_STATES})
 
     return sorted(queue, key=lambda item: (
         item["klar"], item["priority"], considered[item["observation_id"]]["stem"],

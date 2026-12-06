@@ -17,11 +17,12 @@ from typing import Any, TypeGuard
 import errors_log
 from graph.review_service import connect_graph
 from ontologi.identity_review import approval_conflicts, lock_witnesses, rejection_conflicts
+from ontologi.status import AVVISAD, GODKAND, INAKTUELL, MANSKLIGT_GRANSKADE, lista
 from ontologi.tider import NARHETER, RIKTNINGAR
 from operations.context import ensure_terminal_context
 from operations.exceptions import OperationFailed
 
-_STATUS = ("godkänd", "avvisad", "rättad")
+_STATUS = tuple(lista(MANSKLIGT_GRANSKADE))
 VERSION = 2
 # Tidsmodellen (uppgift 5): typ, klockslag och relativ tid; versionen höjdes till 2
 # när fälten tillkom, eftersom en version 1-kopia saknar dem och inte kan återställa dem.
@@ -120,7 +121,7 @@ def _validate(data: dict) -> None:
                 ids += ("observation_id",)
             if any(not isinstance(row.get(k), str) or not row[k] for k in ids):
                 raise ValueError(f"Id saknas i {group}.")
-            statuses = _STATUS if group == "observationer" else ("godkänd", "avvisad")
+            statuses = _STATUS if group == "observationer" else (GODKAND, AVVISAD)
             if group in ("observationer", "kan_vara", "samma_person") and row.get("status") not in statuses:
                 raise ValueError(f"Ogiltig granskningsstatus i {group}.")
             if group == "observationer" and any(k not in row for k in _OBS_FIELDS):
@@ -202,7 +203,7 @@ def _restore_properties(row: dict, fields: tuple[str, ...]) -> dict:
 
 def _restore_identity(tx, row: dict) -> bool:
     a, b = sorted((row["from_id"], row["to_id"]))
-    conflicts = approval_conflicts if row["status"] == "godkänd" else rejection_conflicts
+    conflicts = approval_conflicts if row["status"] == GODKAND else rejection_conflicts
     if conflicts(tx, a, b):
         return False
     params = {"a": a, "b": b}
@@ -242,14 +243,14 @@ def restore_review(session, data: dict) -> dict[str, int]:
             counts["kartplatser"] += 1
         for row in data.get("observationer", []):
             found = tx.run("""
-                MATCH (o:Observation {id:$id}) WHERE o.status <> 'inaktuell'
+                MATCH (o:Observation {id:$id}) WHERE o.status <> $inaktuell
                 OPTIONAL MATCH (h:Händelse {id:$handelse_id})
                 OPTIONAL MATCH (k:Kartplats {id:$kartplats_id})
                 WITH o, h, k WHERE ($handelse_id IS NULL OR h IS NOT NULL)
                     AND ($kartplats_id IS NULL OR k IS NOT NULL)
                 RETURN o.id AS id
                 """, id=row["id"], handelse_id=row["handelse_id"],
-                           kartplats_id=row["kartplats_id"]).data()
+                           kartplats_id=row["kartplats_id"], inaktuell=INAKTUELL).data()
             if not found:
                 counts["saknas"] += 1
                 continue
@@ -273,10 +274,10 @@ def restore_review(session, data: dict) -> dict[str, int]:
             found = tx.run("""
                 MATCH (o:Observation {id:$observation_id})-[:OBSERVERADE]->(:ObserveradPerson)
                       -[:SIGNALEMENT]->(e:Egenskap {id:$id})
-                WHERE o.status <> 'inaktuell'
+                WHERE o.status <> $inaktuell
                 SET e += $props RETURN e.id AS id
                 """, id=row["id"], observation_id=row["observation_id"],
-                           props=_restore_properties(row, _SIG_FIELDS)).data()
+                           props=_restore_properties(row, _SIG_FIELDS), inaktuell=INAKTUELL).data()
             counts["signalement" if found else "saknas"] += 1
         for group, kind, source, target in (
             ("kan_vara", "KAN_VARA", "ObserveradPerson", "Nyckelperson"),
@@ -284,13 +285,13 @@ def restore_review(session, data: dict) -> dict[str, int]:
         ):
             group_rows = data.get(group, [])
             if group == "samma_person":
-                group_rows = sorted(group_rows, key=lambda row: row["status"] != "avvisad")
+                group_rows = sorted(group_rows, key=lambda row: row["status"] != AVVISAD)
             for row in group_rows:
                 if group == "samma_person":
                     counts["samma_person" if _restore_identity(tx, row) else "saknas"] += 1
                     continue
                 start = ("MATCH (o:Observation)-[:OBSERVERADE]->(a:ObserveradPerson {id:$from_id}) "
-                         "WHERE o.status <> 'inaktuell' WITH DISTINCT a " if group == "kan_vara"
+                         "WHERE o.status <> $inaktuell WITH DISTINCT a " if group == "kan_vara"
                          else f"MATCH (a:{source} {{id:$from_id}}) ")
                 manual = group == "kan_vara" and row.get("kalla") == "granskning"
                 action = "MERGE" if manual else "MATCH"
@@ -298,6 +299,7 @@ def restore_review(session, data: dict) -> dict[str, int]:
                                f"{action} (a)-[r:{kind}]->(b) "
                                "SET r.status=$status, r.granskad_at=$granskad_at, r.kalla=$kalla "
                                "RETURN r.status AS status",
+                               inaktuell=INAKTUELL,
                                **{k: row.get(k) for k in ("from_id", "to_id", "status", "granskad_at", "kalla")}).data()
                 counts[group if found else "saknas"] += 1
         return counts

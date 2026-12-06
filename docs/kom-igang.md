@@ -251,7 +251,15 @@ och kartan. Välj en observation, öppna PDF:en på den angivna sidan och gransk
 uppgiften. Filtret **Bara granskade** visar godkända och rättade observationer.
 Motsägelserna visar båda källorna så att du kan jämföra dem.
 
-I **Stickprov** väljer du profil, modell och tidsintervallet för en
+Under **Granskning** går du igenom observationerna i tre steg. ① Förbered visar
+hur många som är kvar och låter dig köra en maskinkontroll med en annan modell än
+den som extraherade. ② Granska visar en post i taget med maskinens förslag och
+skäl. Du godkänner, rättar eller avvisar, och nästa post visas direkt. ③ Kontrollera
+kvalitet visar hur ofta maskinen haft fel i stickprovet. Maskinens bedömningar
+märks som maskinkontrollerade och räknas inte som mänskligt granskade. Kör
+`./verify_mordnatten.sh --dry-run --profile "<profil>"` för att se urval och kostnad.
+
+I stickprovet (steg ③) väljer du profil, modell och tidsintervallet för en
 extraktionskörning. Slumpurvalet ger ett brett underlag och riskurvalet pekar
 ut möjliga fel. Spara urvalsfilen och öppna den igen för att återgå till samma
 sidor. Välj alla profiler och en modell om du också vill fånga misslyckade

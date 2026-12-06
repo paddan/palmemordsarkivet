@@ -329,3 +329,26 @@ def test_backup_rejects_invalid_time_model():
     with pytest.raises(ValueError, match="riktning"):
         backup.restore_review(session, _empty() | {"observationer": [obs]})
     session.execute_write.assert_not_called()
+
+
+def test_backup_skips_machine_checked():
+    tx = Mock()
+    tx.run.return_value.data.return_value = []
+    session = Mock()
+    session.execute_read.side_effect = lambda fn: fn(tx)
+
+    data = backup.export_review(session)
+
+    statusar = [set(call.kwargs["status"]) for call in tx.run.call_args_list
+                if "status" in call.kwargs]
+    assert statusar and all("maskinkontrollerad" not in s and "ogranskad" not in s
+                            for s in statusar)
+    backup._validate(data)  # en export utan fel kastar inte
+
+
+def test_restore_rejects_machine_checked_status():
+    session = Mock()
+    data = _empty() | {"observationer": [{"id": "o", "status": "maskinkontrollerad"}]}
+    with pytest.raises(ValueError):
+        backup.restore_review(session, data)
+    session.execute_write.assert_not_called()

@@ -43,12 +43,14 @@ import errors_log
 from backends import BACKENDS
 from graph import viz
 from ontologi import llm as _llm
+from ontologi import status, verify_graph
 from ontologi.config import OntologiConfig, handelser_fingeravtryck, load_config
 from ontologi.extraction import SYSTEM_PROMPT, build_prompt, parse_response, text_hash
 from ontologi.handelser_store import check_belagg
 from ontologi.load_graph import load_ontology
 from ontologi.selection import PageRef, select_pages, series_of
 from ontologi.sidtext import split_pages
+from ontologi.status import LANKBESLUT, OMEXTRAHERBARA, lista
 from operations.exceptions import OperationCancelled, OperationFailed
 
 SOK_TOPP = 20
@@ -60,9 +62,9 @@ _GRAF_NERE = "Grafen svarar inte — kör igen med --load-only när Neo4j är ig
 
 _GRANSKADE_CYPHER = """
 MATCH (o:Observation)-[:KÄLLA]->(s:Sida)
-WHERE o.status <> 'ogranskad' OR EXISTS {
+WHERE NOT o.status IN $omextraherbara OR EXISTS {
     MATCH (o)-[:OBSERVERADE]->(:ObserveradPerson)-[r:KAN_VARA]->(:Nyckelperson)
-    WHERE r.status IN ['godkänd', 'avvisad']
+    WHERE r.status IN $lankbeslut
 }
 RETURN DISTINCT s.stem AS stem, s.sida AS sida
 """
@@ -117,6 +119,7 @@ class Deps:
     search: Callable[[list[str], int], list[tuple[str, int]]] = _default_search
     driver_factory: Callable[..., Any] = _default_driver
     load: Callable[..., dict[str, int]] = load_ontology
+    project: Callable[[Any, list[dict]], int] = verify_graph.project
     password: Callable[[], str | None] = viz.resolve_password
     load_config: Callable[[], OntologiConfig] = load_config
 
@@ -195,7 +198,9 @@ def _reviewed(deps: Deps, uri: str, user: str, ctx) -> set[tuple[str, int]] | st
         with deps.driver_factory(uri, auth=(user, password)) as driver:
             driver.verify_connectivity()
             with driver.session() as session:
-                rows = session.run(_GRANSKADE_CYPHER).data()
+                rows = session.run(
+                    _GRANSKADE_CYPHER, omextraherbara=lista(OMEXTRAHERBARA),
+                    lankbeslut=lista(LANKBESLUT)).data()
     except _neo4j_fel() as exc:
         return f"grafen svarar inte ({type(exc).__name__})"
     granskade = {(r["stem"], int(r["sida"])) for r in rows}
@@ -386,6 +391,28 @@ def _log_warnings(varningar: list[str], ctx) -> None:
                 level="debug")
 
 
+def _project(session, deps: Deps, cfg: OntologiConfig, ctx) -> None:
+    """Sätt tillbaka maskinkontrollerad-status ur state.db efter en inläsning.
+
+    Bara den gällande kontrollversionen projiceras: en äldre version som sade
+    ``maskinkontrollerad`` får inte överstyra en nyare som sade ``till_granskning``.
+    """
+    with closing(state_db.connect()) as conn:
+        state_db.init_schema(conn)
+        alla = state_db.list_ontology_verifications(conn)
+    kontroller = [r for r in alla
+                  if r["outcome"] == status.MASKINKONTROLLERAD and not r["revoked_at"]
+                  and r["verify_version"] == cfg.verify_version]
+    if len(alla) > len(kontroller):
+        ctx.log(f"projicerar {len(kontroller)} av {len(alla)} kontroller "
+                f"(version {cfg.verify_version}, ej återkallade, utfall maskinkontrollerad)",
+                level="debug")
+    n = deps.project(session, kontroller)
+    ctx.log(f"projicerade {n} maskinkontrollerade observationer "
+            f"(av {len(kontroller)} sparade kontroller)",
+            level="info" if n else "debug")
+
+
 def _load(rows: list[dict], cfg: OntologiConfig, deps: Deps, uri: str, user: str,
           ctx) -> bool:
     """Läs in raderna i grafen; False (med varning) om grafen inte svarar."""
@@ -401,6 +428,7 @@ def _load(rows: list[dict], cfg: OntologiConfig, deps: Deps, uri: str, user: str
             driver.verify_connectivity()
             with driver.session() as session:
                 deps.load(session, rows, cfg, ctx=ctx)
+                _project(session, deps, cfg, ctx)
     except _neo4j_fel() as exc:
         ctx.log(f"{_GRAF_NERE} ({type(exc).__name__})", level="warning")
         return False
@@ -419,12 +447,12 @@ def _rows_for(keys: list[tuple[str, int]] | None) -> list[dict]:
 
 def _warn_stale_belagg(cfg: OntologiConfig, text_dir: Path, ctx) -> None:
     """En varning när belägg inte längre stämmer mot sidtexten (aldrig tyst)."""
-    fel = [(h.id, b, status) for h in cfg.handelser for b in h.belagg
-           if (status := check_belagg(b, text_dir)) != "ok"]
+    fel = [(h.id, b, utfall) for h in cfg.handelser for b in h.belagg
+           if (utfall := check_belagg(b, text_dir)) != "ok"]
     if not fel:
         return
-    hid, b, status = fel[0]
-    ctx.log(f"Första belägget som inte stämmer: {hid} {b.stem} s. {b.sida} ({status}).",
+    hid, b, utfall = fel[0]
+    ctx.log(f"Första belägget som inte stämmer: {hid} {b.stem} s. {b.sida} ({utfall}).",
             level="debug")
     ctx.log(f"{len(fel)} belägg stämmer inte längre mot sidtexten "
             f"(första: {b.stem} s. {b.sida}, {hid}).", level="warning")

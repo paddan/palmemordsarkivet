@@ -67,6 +67,7 @@ from typing import Any
 
 from ontologi.config import OntologiConfig
 from ontologi.extraction import PLATSHALLARE_RE, normalize_text
+from ontologi.status import OMEXTRAHERBARA, UTESLUTNA, cypher, lista
 from ontologi.titelnamn import ar_initialer
 
 ONTOLOGY_CONSTRAINTS = [
@@ -84,7 +85,8 @@ ONTOLOGY_CONSTRAINTS = [
 ]
 
 SAMMA_UPPGIFT_TROSKEL = 0.9
-_UTESLUTNA_STATUSAR = ["avvisad", "inaktuell"]
+_UTESLUTNA_STATUSAR = lista(UTESLUTNA)
+_OMEXTRAHERBARA = lista(OMEXTRAHERBARA)
 
 # ── Referensnoder ────────────────────────────────────────────────────────────
 
@@ -144,12 +146,12 @@ OPTIONAL MATCH (s:Sida {id: $sid})
 RETURN count(s) AS finns
 """
 
-_TA_BORT_OGRANSKADE_CYPHER = """
+_TA_BORT_OGRANSKADE_CYPHER = cypher("""
 MATCH (o:Observation)-[:KÄLLA]->(:Sida {id: $sid})
-WHERE o.extraktion_hash <> $hash AND o.status = 'ogranskad'
+WHERE o.extraktion_hash <> $hash AND o.status IN $omextraherbara
   AND NOT EXISTS {
     MATCH (o)-[:OBSERVERADE]->(:ObserveradPerson)-[r:KAN_VARA]->(:Nyckelperson)
-    WHERE r.status IN ['godkänd', 'avvisad']
+    WHERE r.status IN @LANKBESLUT
   }
 OPTIONAL MATCH (o)-[:OBSERVERADE]->(p:ObserveradPerson)
 OPTIONAL MATCH (p)-[:SIGNALEMENT]->(e:Egenskap)
@@ -158,18 +160,18 @@ FOREACH (x IN es | DETACH DELETE x)
 FOREACH (x IN ps | DETACH DELETE x)
 FOREACH (x IN os | DETACH DELETE x)
 RETURN size(os) AS n
-"""
+""")
 
-_MARKERA_INAKTUELLA_CYPHER = """
+_MARKERA_INAKTUELLA_CYPHER = cypher("""
 MATCH (o:Observation)-[:KÄLLA]->(:Sida {id: $sid})
-WHERE o.extraktion_hash <> $hash AND o.status <> 'inaktuell'
-  AND (o.status <> 'ogranskad' OR EXISTS {
+WHERE o.extraktion_hash <> $hash AND o.status <> @INAKTUELL
+  AND (NOT o.status IN $omextraherbara OR EXISTS {
     MATCH (o)-[:OBSERVERADE]->(:ObserveradPerson)-[r:KAN_VARA]->(:Nyckelperson)
-    WHERE r.status IN ['godkänd', 'avvisad']
+    WHERE r.status IN @LANKBESLUT
   })
-SET o.status = 'inaktuell'
+SET o.status = @INAKTUELL
 RETURN count(o) AS n
-"""
+""")
 
 # Vittnen och maskade uppgifter i dokumentet som inte längre bär någon
 # observation. Ett vittne med t.ex. ett SAMMA_PERSON-förslag behålls.
@@ -191,11 +193,11 @@ WHERE o.extraktion_hash = $hash
 RETURN o.id AS id
 """
 
-_OBSERVATION_CYPHER = """
+_OBSERVATION_CYPHER = cypher("""
 MATCH (s:Sida {id: $sid})
 UNWIND $rows AS row
 MERGE (o:Observation {id: row.id})
-ON CREATE SET o.status = 'ogranskad'
+ON CREATE SET o.status = @OGRANSKAD
 SET o.stem = row.stem, o.sida = row.sida,
     o.tid_typ = row.tid_typ, o.tid_text = row.tid_text,
     o.tid_fran = row.tid_fran, o.tid_till = row.tid_till,
@@ -205,7 +207,7 @@ SET o.stem = row.stem, o.sida = row.sida,
     o.extraktion_hash = row.extraktion_hash, o.text_hash = row.text_hash,
     o.schemaversion = row.schemaversion
 MERGE (o)-[:KÄLLA]->(s)
-"""
+""")
 
 _VITTNE_CYPHER = """
 UNWIND $rows AS row
@@ -265,20 +267,20 @@ SET e.typ = row.typ, e.varde_text = row.varde_text,
 MERGE (p)-[:SIGNALEMENT]->(e)
 """
 
-_KAN_VARA_CYPHER = """
+_KAN_VARA_CYPHER = cypher("""
 UNWIND $rows AS row
 MATCH (p:ObserveradPerson {id: row.person_id})
 MATCH (n:Nyckelperson {id: row.nyckelperson_id})
 MERGE (p)-[r:KAN_VARA]->(n)
-ON CREATE SET r.status = 'ogranskad'
-"""
+ON CREATE SET r.status = @OGRANSKAD
+""")
 
 # ── Länkförslag ──────────────────────────────────────────────────────────────
 
 # Bara Vittne (aldrig MaskadUppgift) vars namn kommer från dokumentets titel och
 # inte är initialer; en kant per par, från lägre till högre id. Sidnamn (OCR) och
 # initialer ger aldrig förslag — ägarbeslut.
-_SAMMA_PERSON_CYPHER = """
+_SAMMA_PERSON_CYPHER = cypher("""
 MATCH (v:Vittne)
 WHERE v.namn_norm IS NOT NULL AND v.namn_kalla = 'titel' AND v.initialer = false
 WITH v.namn_norm AS namn_norm, collect(v) AS vs
@@ -287,9 +289,9 @@ UNWIND vs AS a
 UNWIND vs AS b
 WITH a, b
 WHERE a.stem <> b.stem AND a.id < b.id AND NOT (a)-[:SAMMA_PERSON]-(b)
-CREATE (a)-[:SAMMA_PERSON {status: 'ogranskad', skal: 'titelnamn'}]->(b)
+CREATE (a)-[:SAMMA_PERSON {status: @OGRANSKAD, skal: 'titelnamn'}]->(b)
 RETURN count(*) AS n
-"""
+""")
 
 _HANDELSE_IDS_CYPHER = "MATCH (h:Händelse) RETURN h.id AS id ORDER BY id"
 
@@ -300,14 +302,14 @@ MATCH (o)-[:KÄLLA]->(s:Sida)
 RETURN DISTINCT o.id AS id, s.stem AS stem, o.utdrag AS utdrag
 """
 
-_SAMMA_UPPGIFT_CYPHER = """
+_SAMMA_UPPGIFT_CYPHER = cypher("""
 UNWIND $pairs AS pair
 MATCH (a:Observation {id: pair[0]})
 MATCH (b:Observation {id: pair[1]})
 WITH a, b WHERE NOT (a)-[:SAMMA_UPPGIFT]-(b)
-CREATE (a)-[:SAMMA_UPPGIFT {status: 'ogranskad'}]->(b)
+CREATE (a)-[:SAMMA_UPPGIFT {status: @OGRANSKAD}]->(b)
 RETURN count(*) AS n
-"""
+""")
 
 
 def slug(namn: str) -> str:
@@ -484,8 +486,10 @@ def write_page(tx, extraction: dict, *, ctx=None) -> dict[str, int]:
         raise ValueError(f"Sida-noden saknas för {stem!r} sida {sida} "
                          "(dokumentlagret är inte inläst)")
 
-    borttagna = _n(tx, _TA_BORT_OGRANSKADE_CYPHER, sid=sid, hash=hash_)
-    inaktuella = _n(tx, _MARKERA_INAKTUELLA_CYPHER, sid=sid, hash=hash_)
+    borttagna = _n(tx, _TA_BORT_OGRANSKADE_CYPHER, sid=sid, hash=hash_,
+               omextraherbara=_OMEXTRAHERBARA)
+    inaktuella = _n(tx, _MARKERA_INAKTUELLA_CYPHER, sid=sid, hash=hash_,
+                    omextraherbara=_OMEXTRAHERBARA)
     if borttagna:
         tx.run(_STADA_MASKADE_CYPHER, stem=stem).consume()
         tx.run(_STADA_VITTNEN_CYPHER, stem=stem).consume()

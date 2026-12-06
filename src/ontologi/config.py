@@ -21,6 +21,8 @@ NUMERISKA = {"längd": "cm", "ålder": "år"}
 HANDELSER_FIL = "ankarhandelser.json"
 MARGINAL_FIL = "tidsmarginaler.json"
 MARGINAL_NYCKLAR = ("strax", "en stund", "obestämd")
+# Fälten den andra modellen bedömer (delas av kontroll.json-valideringen och verify_llm).
+KONTROLLFALT = ("tid", "handelse", "plats", "observerade", "signalement")
 
 _TID = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 
@@ -71,6 +73,9 @@ class OntologiConfig:
     urval: Urval
     platser: list[dict]
     tidsmarginaler: dict[str, tuple[int, int]] = field(default_factory=dict)
+    # Den andra modellens prompttexter och svarsschema (kontroll.json).
+    kontroll: dict = field(default_factory=dict)
+    verify_version: int = 1
 
     @property
     def obelagda(self) -> tuple[str, ...]:
@@ -265,6 +270,22 @@ def _tidsmarginaler(fil: str, data: object) -> dict[str, tuple[int, int]]:
     return ut
 
 
+def _kontroll(fil: str, data: object) -> tuple[dict, int]:
+    """Den andra modellens texter och schema; saknade nycklar ger ValueError."""
+    k = _objekt(fil, data, {"verify_version", "system", "instruktion", "schema"})
+    v = k["verify_version"]
+    if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+        raise _fel(fil, f"verify_version måste vara ett positivt heltal (fick {v!r})")
+    _strang(fil, k["system"], "system")
+    _strang(fil, k["instruktion"], "instruktion")
+    if not isinstance(k["schema"], dict):
+        raise _fel(fil, "schema måste vara ett JSON-objekt")
+    falt = k["schema"].get("falt")
+    if not isinstance(falt, dict) or set(falt) != set(KONTROLLFALT):
+        raise _fel(fil, f"schema.falt måste ha exakt fälten {', '.join(KONTROLLFALT)}")
+    return k, v
+
+
 def load_config(root: Path = ROOT) -> OntologiConfig:
     """Läser och validerar ontologins fyra filer samt kartans platser."""
     mapp = root / "data" / "ontologi"
@@ -284,4 +305,6 @@ def load_config(root: Path = ROOT) -> OntologiConfig:
     platser = _las(root / "data" / "karta" / "platser.json")
     if not isinstance(platser, list):
         raise _fel("platser.json", "förväntade en lista")
-    return OntologiConfig(version, sch["schema"], handelser, personer, urval, platser, marginaler)
+    kontroll, verify_version = _kontroll("kontroll.json", _las(mapp / "kontroll.json"))
+    return OntologiConfig(version, sch["schema"], handelser, personer, urval, platser, marginaler,
+                          kontroll=kontroll, verify_version=verify_version)

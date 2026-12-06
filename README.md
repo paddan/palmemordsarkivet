@@ -179,7 +179,12 @@ att fälla ut), och **Öppna PDF** öppnar OCR-PDF:en på rätt sida med citatet
 gulmarkerat. **Identiteter** samlar vittnesposter med samma eller liknande namn
 ("Engström" och "Stig Engström"); varje post godkänns eller avvisas för sig mot en
 referenspost, och listan visar hur många beslut som återstår per grupp.
-**Granskningskön** visar vad som är kvar att granska och vad som är klart.
+**Granskning** leder dig genom tre steg: ① *Förbered* låter regler och en andra
+LLM-modell maskinkontrollera de ogranskade observationerna mot källsidan
+(`./verify_mordnatten.sh`), ② *Granska* visar en post i taget med maskinens förslag,
+status och hur mycket som är kvar och klart, och ③ *Kontrollera kvalitet* tar
+stickprov och mäter maskinens felandel. En **maskinkontrollerad** observation är
+aldrig mänskligt granskad och märks alltid så.
 
 `./extract_mordnatten.sh` läser utvalda arkivsidor och lägger in observationerna
 som **ogranskade** uppgifter. Kör med `--dry-run` för att se urval och beräknad

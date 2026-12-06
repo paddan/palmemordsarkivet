@@ -279,6 +279,63 @@ def test_reviewed_unreachable_neo4j_is_a_warning(miljo) -> None:
     assert any(lvl == "warning" for lvl, _ in sink.rader)
 
 
+def _kontroll(oid: str, outcome: str = "maskinkontrollerad", version: int = 1) -> dict:
+    return {
+        "observation_id": oid, "pdf_stem": STAM, "sida": 1, "text_hash": "h",
+        "extraction_schemaversion": 1, "verify_version": version, "profile": "P",
+        "model": "m", "rules": {}, "verdict": {}, "outcome": outcome, "reasons": "",
+        "cost_usd": 0.0,
+    }
+
+
+def _spara_extraktion(conn) -> None:
+    db.upsert_ontology_extraction(conn, {
+        "pdf_stem": STAM, "sida": 1, "text_hash": "h", "schemaversion": 1,
+        "profile": "Test", "model": "m", "raw": "{}",
+        "parsed": {"observationer": []}, "n_observationer": 0,
+    })
+
+
+def test_load_only_restores_machine_checked(miljo) -> None:
+    projicerade: list[list[dict]] = []
+    miljo["deps"].project = lambda session, rader: projicerade.append(list(rader)) or len(rader)
+    with closing(db.connect()) as conn:
+        db.init_schema(conn)
+        _spara_extraktion(conn)
+        db.upsert_ontology_verification(conn, _kontroll("a"))
+        db.upsert_ontology_verification(conn, _kontroll("b"))
+        db.upsert_ontology_verification(conn, _kontroll("c", outcome="till_granskning"))
+        conn.execute("UPDATE ontology_verifications SET revoked_at='2026-01-01' "
+                     "WHERE observation_id='b'")
+        conn.commit()
+    rc, _ = _kor(miljo, load_only=True)
+    assert rc == 0
+    assert [[r["observation_id"] for r in rader] for rader in projicerade] == [["a"]]
+
+
+def test_old_verify_version_not_projected(miljo) -> None:
+    projicerade: list[list[dict]] = []
+    miljo["deps"].project = lambda session, rader: projicerade.append(list(rader)) or len(rader)
+    with closing(db.connect()) as conn:
+        db.init_schema(conn)
+        _spara_extraktion(conn)
+        db.upsert_ontology_verification(conn, _kontroll("a", version=0))
+        db.upsert_ontology_verification(conn, _kontroll("a", outcome="till_granskning"))
+    _kor(miljo, load_only=True)
+    assert projicerade == [[]]
+
+
+def test_graph_down_projects_nothing(miljo) -> None:
+    anrop: list = []
+    miljo["deps"].project = lambda session, rader: anrop.append(rader) or 0
+    miljo["deps"].driver_factory = lambda uri, auth: _FakeDriver(down=True)
+    with closing(db.connect()) as conn:
+        db.init_schema(conn)
+        _spara_extraktion(conn)
+    rc, _ = _kor(miljo, load_only=True)
+    assert rc == 0 and anrop == []
+
+
 def test_load_only_skips_llm(miljo, monkeypatch) -> None:
     with closing(db.connect()) as conn:
         db.init_schema(conn)
@@ -582,3 +639,51 @@ def test_changed_event_list_reextracts_unreviewed_pages(miljo) -> None:
     rc, _ = _kor(miljo)
     assert rc == 0
     assert len(miljo["spy"].prompter) == 3
+
+
+class _StatusSession(_FakeSession):
+    """Fake som tolkar frågeparametrarna som Cypher: granskad = status utanför ``omextraherbara``."""
+
+    def __init__(self, sidor: list[tuple[str, int, str]]) -> None:
+        super().__init__([])
+        self.sidor = sidor
+        self.params: dict = {}
+
+    def run(self, query, **params):
+        self.params = params
+        omextraherbara = set(params["omextraherbara"])
+        return _Result([{"stem": s, "sida": n} for s, n, status in self.sidor
+                        if status not in omextraherbara])
+
+
+def test_page_with_only_machine_checked_is_not_reviewed(miljo) -> None:
+    session = _StatusSession([("A", 1, "maskinkontrollerad"), ("A", 2, "ogranskad"),
+                              ("A", 3, "godkänd"), ("B", 1, "avvisad")])
+
+    class _Driver(_FakeDriver):
+        def session(self):
+            return session
+
+    miljo["deps"].driver_factory = lambda uri, auth: _Driver()
+    granskade = orun._reviewed(miljo["deps"], "bolt://x", "neo4j", _ctx(RecordingSink()))
+
+    assert granskade == {("A", 3), ("B", 1)}
+    assert "maskinkontrollerad" in session.params["omextraherbara"]
+    assert "ogranskad" in session.params["omextraherbara"]
+    assert set(session.params["lankbeslut"]) == {"godkänd", "avvisad"}
+
+
+@pytest.mark.neo4j
+def test_reviewed_cypher_ignores_machine_checked_in_graph(neo4j_session) -> None:
+    from ontologi.status import LANKBESLUT, OMEXTRAHERBARA, lista
+
+    neo4j_session.run("""
+        CREATE (s1:Sida {stem:'A', sida:1}), (s2:Sida {stem:'A', sida:2}),
+               (s3:Sida {stem:'A', sida:3})
+        CREATE (:Observation {id:'o1', status:'maskinkontrollerad'})-[:KÄLLA]->(s1)
+        CREATE (:Observation {id:'o2', status:'ogranskad'})-[:KÄLLA]->(s2)
+        CREATE (:Observation {id:'o3', status:'godkänd'})-[:KÄLLA]->(s3)
+    """).consume()
+    rows = neo4j_session.run(orun._GRANSKADE_CYPHER, omextraherbara=lista(OMEXTRAHERBARA),
+                             lankbeslut=lista(LANKBESLUT)).data()
+    assert {(r["stem"], r["sida"]) for r in rows} == {("A", 3)}

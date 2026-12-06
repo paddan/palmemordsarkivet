@@ -248,6 +248,32 @@ def reset_mordnatten_adapter(context, params: Mapping) -> None:
     _raise_on_failure("reset-mordnatten", rc)
 
 
+def verify_mordnatten_adapter(context, params: Mapping) -> None:
+    """Maskinkontrollera mordnattens observationer och läs in resultatet i grafen."""
+    from ontologi.verify_run import run_verify_mordnatten
+
+    # 0 betyder aktuell kontrollversion; None skickas då vidare till körningen.
+    verify_version = params["verify_version"] or None
+    rc = run_verify_mordnatten(
+        profile=params["profile"],
+        max_observations=params["max_observations"],
+        dry_run=params["dry_run"],
+        force=params["force"],
+        load_only=params["load_only"],
+        revert=params["revert"],
+        model=params["model"],
+        verify_version=verify_version,
+        max_error_rate=params["max_error_rate"],
+        min_judged=params["min_judged"],
+        jobs=params["jobs"],
+        uri=params["uri"],
+        user=params["user"],
+        text_dir=params["text_dir"],
+        context=context,
+    )
+    _raise_on_failure("verify-mordnatten", rc)
+
+
 def llm_correct_adapter(context, params: Mapping) -> None:
     import llm_correct
 

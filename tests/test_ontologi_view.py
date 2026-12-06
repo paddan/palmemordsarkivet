@@ -127,3 +127,22 @@ def test_witness_text_shows_name_source():
     # Maskerade vittnen är oförändrade.
     assert witness_text(rad(vittne={"typ": "maskad", "namn": "X", "namn_kalla": "sida",
                                     "kategori": "vittne"})) == "maskat vittne · vittne"
+
+
+def test_timeline_marks_machine_checked_distinctly():
+    from ontologi.view import timeline_frame
+
+    rows = timeline_frame([rad("a"), rad("b", status="maskinkontrollerad"),
+                           rad("c", status="godkänd"), rad("d", status="rättad")])
+    markering = {r["id"]: r["markering"] for r in rows}
+    assert markering["b"] == "maskinkontrollerad"
+    assert markering["a"] == "ogranskad"
+    assert markering["c"] == markering["d"] == "godkänd"
+    assert len(set(markering.values())) == 3
+
+
+def test_markering_never_marks_unexpected_status_as_human_approved():
+    from ontologi.view import markering
+
+    assert markering("avvisad") == markering("konstig") == markering("") == "ogranskad"
+    assert markering("godkänd") == markering("rättad") == "godkänd"

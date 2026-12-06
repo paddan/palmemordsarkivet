@@ -24,6 +24,7 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 import requests
+from pydantic import Field
 
 logger = logging.getLogger(__name__)
 
@@ -1046,6 +1047,11 @@ def web_search(
     return text
 
 
+# Samma text som i Utredning.OPENAI_TOOLS (bevakas av tests/test_mcp_server.py).
+BARA_GRANSKADE_VISA = "Visa endast mänskligt granskade (godkända och rättade) observationer; maskinkontrollerade ingår inte."
+BARA_GRANSKADE_JAMFOR = "Jämför endast mänskligt granskade (godkända och rättade) observationer; maskinkontrollerade ingår inte."
+
+
 @mcp.tool()
 def timeline(
     handelse: Annotated[str, "Ankarhändelsens id. Tomt för alla."] = "",
@@ -1053,7 +1059,7 @@ def timeline(
     nyckelperson: Annotated[str, "Nyckelpersonens id. Tomt för alla."] = "",
     fran: Annotated[str, "Tidsfönstrets början som HH:MM."] = "",
     till: Annotated[str, "Tidsfönstrets slut som HH:MM."] = "",
-    bara_granskade: Annotated[bool, "Visa endast godkända och rättade observationer."] = False,
+    bara_granskade: Annotated[bool, Field(description=BARA_GRANSKADE_VISA)] = False,
 ) -> str:
     """Hämta observationer om ett tidsförlopp. Härledda tider (ur relativa uppgifter) märks som härledda och namnets källa anges när namnet kommer ur sidans OCR-text. Läs källsidan med get_page före citat."""
     from ontologi.graph_tools import tool_timeline
@@ -1067,7 +1073,7 @@ def timeline(
 def find_contradictions(
     handelse: Annotated[str, "Ankarhändelsens id. Tomt för alla."] = "",
     slag: Annotated[str, "tid, plats eller signalement. Tomt för alla."] = "",
-    bara_granskade: Annotated[bool, "Jämför endast godkända och rättade observationer."] = False,
+    bara_granskade: Annotated[bool, Field(description=BARA_GRANSKADE_JAMFOR)] = False,
 ) -> str:
     """Hitta motstridiga uppgifter. Tider jämförs bara mellan uttalade klockslag, aldrig härledda tider. Läs båda källsidorna med get_page före citat."""
     from ontologi.graph_tools import tool_contradictions

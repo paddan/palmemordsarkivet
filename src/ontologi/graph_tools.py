@@ -14,6 +14,7 @@ from web_log import get_logger
 
 from .config import OntologiConfig, load_config
 from .queries import fetch_observations, find_contradictions, timeline, with_effective_times
+from .status import cypher
 from .tool_text import (
     GRAF_INLEDNING,
     format_contradictions,
@@ -178,10 +179,10 @@ MATCH (d:Dokument {stem: $stem})-[:INGÅR_I]->(u:Uppslag)
 OPTIONAL MATCH (u)<-[:INGÅR_I]-(andra:Dokument) WHERE andra <> d
 RETURN u.kod AS kod, count(DISTINCT andra) AS antal
 """
-_DOC_STATUS_COUNTS = """
+_DOC_STATUS_COUNTS = cypher("""
 MATCH (:Dokument {stem: $stem})-[:HAR_SIDA]->(:Sida)<-[:KÄLLA]-(o:Observation)
-RETURN coalesce(o.status, 'ogranskad') AS status, count(DISTINCT o) AS antal
-"""
+RETURN coalesce(o.status, @OGRANSKAD) AS status, count(DISTINCT o) AS antal
+""")
 
 
 def _source_missing(source: str) -> str:
@@ -216,11 +217,11 @@ def tool_document_context(*, source: str) -> str:
     return format_document_context({"document": doc, "relations": relations, "status_counts": statuses})
 
 
-_HANDELSE_STEMS = """
+_HANDELSE_STEMS = cypher("""
 MATCH (:Händelse {id: $handelse})<-[:AVSER]-(o:Observation)-[:KÄLLA]->(:Sida)<-[:HAR_SIDA]-(d:Dokument)
-WHERE coalesce(o.status, 'ogranskad') IN ['ogranskad', 'godkänd', 'rättad']
+WHERE coalesce(o.status, @OGRANSKAD) IN @AKTIVA
 RETURN DISTINCT d.stem AS stem
-"""
+""")
 _UPPSLAG_STEMS = """
 MATCH (d:Dokument)-[:INGÅR_I]->(u:Uppslag)
 WHERE replace(replace(toUpper(u.kod), '-', ''), ' ', '') = $uppslag

@@ -11,8 +11,15 @@ from datetime import datetime
 
 from karta import build_timestamped_geojson
 from ontologi.identity_review import confirmed_identities
+from ontologi.status import (
+    AKTIVA,
+    GODKAND,
+    MANSKLIGT_GODKANDA,
+    MASKINKONTROLLERAD,
+    OGRANSKAD,
+)
 
-AKTIVA_STATUS = {"ogranskad", "godkänd", "rättad"}
+AKTIVA_STATUS = AKTIVA
 
 
 def witness_text(row: dict) -> str:
@@ -46,6 +53,15 @@ def time_text(row: dict) -> str:
     return text + (" (härledd)" if row.get("tid_harledd") else "")
 
 
+def markering(status: str) -> str:
+    """Tidslinjens markering: ogranskad, maskinkontrollerad eller godkänd (människa)."""
+    if status == MASKINKONTROLLERAD:
+        return str(MASKINKONTROLLERAD)
+    if status in MANSKLIGT_GODKANDA:
+        return str(GODKAND)
+    return str(OGRANSKAD)  # allt oväntat räknas aldrig som mänskligt godkänt
+
+
 def timeline_frame(rows: list[dict]) -> list[dict]:
     """Gör aktiva observationer med effektiv tid till datarader för Altair."""
     result = []
@@ -59,7 +75,8 @@ def timeline_frame(rows: list[dict]) -> list[dict]:
         event = row.get("handelse") or {}
         result.append({"id": row["id"], "handelse": event.get("namn") or "Okänd händelse",
                        "ordning": event.get("ordning", 999), "start": start, "slut": end,
-                       "status": row["status"], "vittne_text": witness_text(row),
+                       "status": row["status"], "markering": markering(row["status"]),
+                       "vittne_text": witness_text(row),
                        "harledd": bool(row.get("tid_harledd")), "tid_text": time_text(row)})
     return sorted(result, key=lambda r: (r["start"], r["ordning"], r["id"]))
 

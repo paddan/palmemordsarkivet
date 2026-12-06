@@ -1020,3 +1020,32 @@ def test_search_profiles_speglar_konfigurationen(monkeypatch) -> None:
     }
     assert valbara[1]["provider"] == "openai"
     assert mcp_server.search_profiles(None) == []
+
+
+def test_bara_granskade_description_synced() -> None:
+    """MCP- och OpenAI-beskrivningen av bara_granskade är identisk och säger att
+    maskinkontrollerade observationer inte ingår."""
+    import ast
+    import asyncio
+
+    kalla = Path(__file__).resolve().parents[1] / "src" / "Utredning.py"
+    scheman = next(node.value for node in ast.parse(kalla.read_text(encoding="utf-8")).body
+                   if isinstance(node, ast.AnnAssign)
+                   and getattr(node.target, "id", "") == "OPENAI_TOOLS")
+    namn = ("timeline", "find_contradictions")
+    openai = {p["function"]["name"]: p["function"]["parameters"]["properties"]["bara_granskade"]
+              ["description"] for p in ast.literal_eval(scheman) if p["function"]["name"] in namn}
+    mcp = {t.name: t.inputSchema["properties"]["bara_granskade"]["description"]
+           for t in asyncio.run(mcp_server.mcp.list_tools()) if t.name in namn}
+    assert openai.keys() == mcp.keys() == set(namn)
+    for n in namn:
+        assert openai[n] == mcp[n]
+        assert "maskinkontrollerad" in mcp[n] and "mänskligt" in mcp[n]
+
+
+def test_prompt_explains_machine_checked() -> None:
+    import prompts
+
+    assert "maskinkontrollerad" in prompts.MCP_SYSTEM_PROMPT
+    assert "inte av människa" in prompts.MCP_SYSTEM_PROMPT
+    assert "mänskligt granskade" in prompts.MCP_SYSTEM_PROMPT

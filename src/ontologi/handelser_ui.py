@@ -294,7 +294,7 @@ def _ratta(h: Ankarhandelse, handelser: list[Ankarhandelse], spara: dict[str, An
     if skicka:
         ny = dataclasses.replace(h, namn=namn.strip(), tid_fran=fran.strip(),
                                  tid_till=till.strip(), beskrivning=beskrivning.strip())
-        _spara(_ersatt(handelser, ny), **spara, handelse_id=h.id, atgard="rättad",
+        _spara(_ersatt(handelser, ny), **spara, handelse_id=h.id, atgard="ändrad",
                notis="Händelsen sparad.")
 
 

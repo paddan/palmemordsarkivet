@@ -14,10 +14,10 @@ from typing import Literal
 
 from ontologi.config import NUMERISKA, SIGNALEMENT_TYPER
 from ontologi.load_graph import slug
+from ontologi.status import AVVISAD, GODKAND, INAKTUELL, RATTAD, cypher
 from ontologi.tider import NARHETER, RIKTNINGAR
 from web_log import get_logger
 
-GRANSKNINGSSTATUS = ("godkänd", "avvisad", "rättad")
 _TID = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 TIDSTYPER = ("klockslag", "relativ", "saknas")
 _TID_FALT = ("tid_typ", "tid_fran", "tid_till",
@@ -30,7 +30,7 @@ def _nu() -> str:
 
 
 def _status(status: str) -> None:
-    if status not in ("godkänd", "avvisad"):
+    if status not in (GODKAND, AVVISAD):
         raise ValueError("Status måste vara godkänd eller avvisad")
 
 
@@ -50,7 +50,7 @@ def _observation(tx, oid: str, *, tillat_inaktuell: bool = False) -> dict:
     if not rows:
         _LOG.debug("Observation %s saknas; granskningen avbryts", oid)
         raise ValueError(f"Observationen saknas: {oid}")
-    if rows[0]["o"].get("status") == "inaktuell" and not tillat_inaktuell:
+    if rows[0]["o"].get("status") == INAKTUELL and not tillat_inaktuell:
         _LOG.debug("Observation %s är inaktuell; granskningen avbryts", oid)
         raise ValueError(f"Observationen är inaktuell: {oid}")
     return rows[0]
@@ -76,7 +76,7 @@ def set_status(session, observation_id: str, status: str, *, tillat_inaktuell: b
 
     def skriv(tx):
         row = _observation(tx, observation_id,
-                           tillat_inaktuell=tillat_inaktuell and status == "avvisad")
+                           tillat_inaktuell=tillat_inaktuell and status == AVVISAD)
         _reviewed(tx, observation_id, status)
         _LOG.debug("Observation %s: status %s -> %s", observation_id,
                    row["o"].get("status"), status)
@@ -158,7 +158,7 @@ def correct_observation(session, observation_id: str, *, tid_typ: str, tid_fran:
                riktning=riktning, narhet=narhet, ankare=ankare).consume()
         _koppla(tx, observation_id, "AVSER", "Händelse", handelse_id)
         _koppla(tx, observation_id, "PLATS", "Kartplats", kartplats_id)
-        _reviewed(tx, observation_id, "rättad")
+        _reviewed(tx, observation_id, RATTAD)
         _LOG.debug("Observation %s: rättad tidstyp %s -> %s, tid %s–%s -> %s–%s, relation %s/%s/%s "
                    "-> %s/%s/%s, händelse %s -> %s, plats %s -> %s",
                    observation_id, row["o"].get("tid_typ"), tid_typ,
@@ -182,7 +182,7 @@ def _lankagare(tx, kind: str, from_id: str, to_id: str) -> None:
         """, id=from_id).data()
         if not rows:
             raise ValueError("Den observerade personen saknar ägarobservation")
-    if any(r["status"] == "inaktuell" for r in rows):
+    if any(r["status"] == INAKTUELL for r in rows):
         _LOG.debug("Länk %s %s -> %s: inaktuell ägarobservation, ingen ändring",
                    kind, from_id, to_id)
         raise ValueError("Länken tillhör en inaktuell observation")
@@ -190,7 +190,7 @@ def _lankagare(tx, kind: str, from_id: str, to_id: str) -> None:
 
 def set_link_status(session, kind: Literal["KAN_VARA", "SAMMA_PERSON"],
                     from_id: str, to_id: str,
-                    status: Literal["godkänd", "avvisad"]) -> None:
+                    status: str) -> None:
     """Granska en befintlig kant; SAMMA_PERSON gäller bara namngivna vittnen."""
     _status(status)
     if kind not in ("KAN_VARA", "SAMMA_PERSON"):
@@ -208,7 +208,7 @@ def set_link_status(session, kind: Literal["KAN_VARA", "SAMMA_PERSON"],
             )
 
             lock_witnesses(tx)
-            conflicts = approval_conflicts if status == "godkänd" else rejection_conflicts
+            conflicts = approval_conflicts if status == GODKAND else rejection_conflicts
             if conflicts(tx, from_id, to_id):
                 raise ValueError("Länken saknas, har fel nodtyper eller strider mot tidigare identitetsbeslut")
         _lankagare(tx, kind, from_id, to_id)
@@ -227,12 +227,12 @@ def add_kan_vara(session, observerad_person_id: str, nyckelperson_id: str) -> No
         _lankagare(tx, "KAN_VARA", observerad_person_id, nyckelperson_id)
         _finns(tx, "ObserveradPerson", observerad_person_id)
         _finns(tx, "Nyckelperson", nyckelperson_id)
-        tx.run("""
+        tx.run(cypher("""
             MATCH (p:ObserveradPerson {id:$pid}), (n:Nyckelperson {id:$nid})
             MERGE (p)-[r:KAN_VARA]->(n)
             ON CREATE SET r.kalla='granskning'
-            SET r.status='godkänd', r.granskad_at=$at
-        """, pid=observerad_person_id, nid=nyckelperson_id, at=_nu()).consume()
+            SET r.status=@GODKAND, r.granskad_at=$at
+        """), pid=observerad_person_id, nid=nyckelperson_id, at=_nu()).consume()
         _LOG.debug("KAN_VARA %s -> %s godkänd; källmärkning sätts bara vid skapande",
                    observerad_person_id, nyckelperson_id)
 
@@ -279,7 +279,7 @@ def place_unknown_location(session, observation_id: str, *, namn: str,
             # säkerhetskopian, även när referensnoden fanns sedan tidigare.
             tx.run("MATCH (k:Kartplats {id:$id}) SET k.kalla='granskning'", id=pid).consume()
         _koppla(tx, observation_id, "PLATS", "Kartplats", pid)
-        _reviewed(tx, observation_id, "rättad")
+        _reviewed(tx, observation_id, RATTAD)
         _LOG.debug("Observation %s: plats %s -> %s (%s, %s); originalet bevarat",
                    observation_id, row["kartplats_id"], pid, lat, lon)
 
@@ -321,7 +321,7 @@ def correct_signalement(session, observation_id: str, signalement_id: str, *,
         _original(tx, observation_id, row)
         tx.run("MATCH (e:Egenskap {id:$id}) SET e += $values",
                id=signalement_id, values=update).consume()
-        _reviewed(tx, observation_id, "rättad")
+        _reviewed(tx, observation_id, RATTAD)
         _LOG.debug("Observation %s: signalement %s rättat (%s -> %s); första originalet bevaras",
                    observation_id, signalement_id, original.get("typ"), typ)
 

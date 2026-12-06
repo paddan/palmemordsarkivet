@@ -756,3 +756,34 @@ def test_name_source_title_wins_in_same_document(neo4j_session, cfg) -> None:
     v = _one(neo4j_session, "MATCH (v:Vittne {id: 'A#anna hage'}) "
              "RETURN v.namn_kalla AS k, v.namn_ocr AS o")
     assert v["k"] == "titel" and v["o"] == "Anna Hagc"
+
+
+@pytest.mark.neo4j
+def test_reextraction_removes_machine_checked(neo4j_session, cfg) -> None:
+    _documents(neo4j_session, "A")
+    gammal = _ext("A", 1, "1" * 64, [_obs(0)])
+    load_graph.load_ontology(neo4j_session, [gammal], cfg, ctx=_ctx())
+    neo4j_session.run("MATCH (o:Observation) SET o.status = 'maskinkontrollerad'").consume()
+    gammalt_id = _one(neo4j_session, "MATCH (o:Observation) RETURN o.id AS id")["id"]
+
+    ny = _ext("A", 1, "2" * 64, [_obs(0)])
+    res = load_graph.load_ontology(neo4j_session, [ny], cfg, ctx=_ctx())
+
+    assert res["borttagna"] == 1 and res["inaktuella"] == 0
+    kvar = neo4j_session.run("MATCH (o:Observation) RETURN o.id AS id, o.status AS s").data()
+    assert gammalt_id not in {r["id"] for r in kvar}
+    assert {r["s"] for r in kvar} == {"ogranskad"}
+
+
+@pytest.mark.neo4j
+def test_reextraction_marks_machine_checked_with_decided_link_stale(neo4j_session, cfg) -> None:
+    _documents(neo4j_session, "A")
+    gammal = _ext("A", 1, "1" * 64, [_obs(0, observerade=[_person()])])
+    load_graph.load_ontology(neo4j_session, [gammal], cfg, ctx=_ctx())
+    neo4j_session.run("MATCH (o:Observation) SET o.status = 'maskinkontrollerad'").consume()
+    neo4j_session.run("MATCH ()-[r:KAN_VARA]->() SET r.status = 'godkänd'").consume()
+
+    ny = _ext("A", 1, "2" * 64, [_obs(0)])
+    res = load_graph.load_ontology(neo4j_session, [ny], cfg, ctx=_ctx())
+
+    assert res["inaktuella"] == 1 and res["borttagna"] == 0

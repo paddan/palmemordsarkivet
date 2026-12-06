@@ -8,14 +8,16 @@ from datetime import UTC, datetime
 
 import streamlit as st
 
+import db
 from casebook_ui import state_conn
-from ontologi.review_sample import build_sample, compare_sample, load_rows
+from ontologi.review_sample import build_sample, compare_sample, load_rows, machine_rows
+from ontologi.status import INAKTUELL, MANSKLIGT_GRANSKADE
 from web_log import get_logger
 
 _LOG = get_logger("mordnatten")
 _STATE_KEY = "mordnatten_sample_manifest"
-_GROUPS = (("random", "Slumpurval"), ("risk", "Riskurval"))
-_BEDOMDA = {"godkänd", "rättad", "avvisad"}
+_GROUPS = (("machine", "Maskinkontrollerade"), ("random", "Slumpurval"), ("risk", "Riskurval"))
+_BEDOMDA = MANSKLIGT_GRANSKADE
 
 
 def _time(value: str) -> datetime:
@@ -32,7 +34,7 @@ def _in_window(row: dict, start: datetime | None, end: datetime | None) -> bool:
     return (start is None or start <= at) and (end is None or at < end)
 
 
-def _choose_sample(rows: list[dict]) -> None:
+def _choose_sample(rows: list[dict], graph_rows: list[dict]) -> None:
     with st.form("mordnatten_sample_definition"):
         profile_col, model_col = st.columns(2)
         profile = profile_col.selectbox("Profil", ["", *sorted({r["profile"] for r in rows if r.get("profile")})],
@@ -43,8 +45,9 @@ def _choose_sample(rows: list[dict]) -> None:
         start = start_col.text_input("Från och med (UTC)", placeholder="2026-11-29T12:00:00")
         end = end_col.text_input("Före (UTC)", placeholder="2026-11-29T13:00:00")
         st.caption("Välj alla profiler och en modell för att få med misslyckade försök. Felräkningen saknar profil.")
-        seed_col, random_col, risk_col = st.columns(3)
+        seed_col, machine_col, random_col, risk_col = st.columns(4)
         seed = seed_col.text_input("Frö", value="mordnatten")
+        machine_count = machine_col.number_input("Maskinkontrollerade", min_value=0, max_value=100, value=10)
         random_count = random_col.number_input("Slumpurval", min_value=0, max_value=100, value=20)
         risk_count = risk_col.number_input("Riskurval", min_value=0, max_value=100, value=10)
         submit = st.form_submit_button("Ta stickprov")
@@ -57,12 +60,48 @@ def _choose_sample(rows: list[dict]) -> None:
             raise ValueError("Starttiden måste ligga före sluttiden.")
         picked = [row for row in rows if (not profile or row.get("profile") == profile)
                   and (not model or row.get("model") == model) and _in_window(row, start_at, end_at)]
-        sample = build_sample(picked, seed=seed, random_count=int(random_count), risk_count=int(risk_count))
+        statuses = {row["id"]: row["status"] for row in graph_rows}
+        sample = build_sample(picked, seed=seed, random_count=int(random_count), risk_count=int(risk_count),
+                              machine_rows=machine_rows(picked, statuses), machine_count=int(machine_count))
     except ValueError:
         st.error("Ange ett giltigt ISO-tidsintervall där start ligger före slut, eller lämna fälten tomma.")
         return
     sample["criteria"] = {"profile": profile, "model": model, "start": start, "end": end}
     st.session_state[_STATE_KEY] = sample
+    _record_draws(sample)
+
+
+def _record_draws(sample: dict) -> None:
+    """Spara de dragna maskinkontrollerade observationerna med modell och kontrollversion.
+
+    Modell och version hämtas ur observationens gällande (ej återkallade) kontroll;
+    id:n utan kontroll hoppas över. Anslutningen öppnas och stängs här.
+    """
+    ids = [oid for entry in sample.get("machine") or [] for oid in entry.get("observation_ids") or []]
+    if not ids:
+        return
+    try:
+        conn = db.connect()
+    except sqlite3.Error as exc:
+        _LOG.warning("Stickprovsdragningar sparades inte: state.db kunde inte öppnas (%s)", type(exc).__name__)
+        return
+    try:
+        db.init_schema(conn)
+        latest = {}
+        for item in db.list_ontology_verifications(conn):  # sorterade på version: den senaste vinner
+            latest[item["observation_id"]] = item
+        draws = [{"observation_id": oid, "seed": sample["seed"], "model": latest[oid]["model"],
+                  "verify_version": latest[oid]["verify_version"], "drawn_at": None}
+                 for oid in ids if oid in latest]
+        skipped = len(ids) - len(draws)
+        if draws:
+            db.record_sample_draws(conn, draws)
+        _LOG.debug("Stickprovsdragningar: frö=%s sparade=%d utan kontroll=%d", sample["seed"],
+                   len(draws), skipped)
+    except sqlite3.Error as exc:
+        _LOG.warning("Stickprovsdragningar sparades inte: feltyp=%s", type(exc).__name__)
+    finally:
+        conn.close()
 
 
 def _open_sample(rows: list[dict]) -> None:
@@ -80,6 +119,7 @@ def _open_sample(rows: list[dict]) -> None:
         st.error("Kunde inte läsa filen som ett sparat stickprov.")
         return
     st.session_state[_STATE_KEY] = sample
+    _record_draws(sample)
 
 
 def _source_status(entry: dict) -> str:
@@ -95,7 +135,9 @@ def _sample_observations(entry: dict, rows_by_id: dict) -> list[dict]:
     if entry["change"] != "oförändrad":
         return []
     ids = entry["current"].get("observation_ids") or []
-    return [rows_by_id[oid] for oid in ids if oid in rows_by_id and rows_by_id[oid]["status"] != "inaktuell"]
+    if "observation_ids" in entry:  # maskinstratumet: bara de dragna id:na
+        ids = [oid for oid in ids if oid in set(entry["observation_ids"])]
+    return [rows_by_id[oid] for oid in ids if oid in rows_by_id and rows_by_id[oid]["status"] != INAKTUELL]
 
 
 def _render_results(groups: dict[str, list[dict]], graph_rows: list[dict],
@@ -104,6 +146,8 @@ def _render_results(groups: dict[str, list[dict]], graph_rows: list[dict],
     rows_by_id = {row["id"]: row for row in graph_rows}
     pages: dict[tuple[str, int], tuple[str, dict, list[dict]]] = {}
     for group, label in _GROUPS:
+        if group not in groups:  # version 1 saknar maskinstratumet
+            continue
         entries = groups[group]
         st.markdown(f"**{label}**")
         n_reviewed = 0
@@ -165,7 +209,7 @@ def render_sample(rows: list[dict], *, render_source: Callable[[dict], None],
         _LOG.error("Stickprovsunderlag kunde inte läsas: %s", type(exc).__name__)
         st.error("Kunde inte läsa extraktionsunderlaget.")
         return
-    _choose_sample(source_rows)
+    _choose_sample(source_rows, rows)
     _open_sample(source_rows)
     sample = st.session_state.get(_STATE_KEY)
     if sample is None:

@@ -6,6 +6,7 @@ import json
 from collections import defaultdict
 from datetime import UTC, datetime
 
+from ontologi.status import AVVISAD, GODKAND, OGRANSKAD, cypher
 from web_log import get_logger
 
 _LOG = get_logger("mordnatten")
@@ -54,7 +55,7 @@ def _pairs(witnesses: dict) -> dict[tuple[str, str], set[str]]:
         for link in witness.get("links", []):
             b = link["id"]
             if a != b and b in witnesses:
-                pairs[_pair(a, b)].add(link.get("status") or "ogranskad")
+                pairs[_pair(a, b)].add(link.get("status") or OGRANSKAD)
     return pairs
 
 
@@ -86,8 +87,8 @@ def plan_groups(witnesses: list[dict]) -> list[dict]:
     for witness in named.values():
         grouped[name_key(witness["namn"])].append(witness)
     pairs = _pairs(by_id)
-    approved = {pair for pair, status in pairs.items() if "godkänd" in status}
-    rejected = {pair for pair, status in pairs.items() if "avvisad" in status}
+    approved = {pair for pair, status in pairs.items() if GODKAND in status}
+    rejected = {pair for pair, status in pairs.items() if AVVISAD in status}
     components = _components(by_id, approved)
     result = []
     for name, members in sorted(grouped.items()):
@@ -124,10 +125,10 @@ def decision_status(group: dict, a: str, b: str) -> str:
     """
     comps = _group_components(group, (a, b))
     if b in comps[a]:
-        return "godkänd"
+        return str(GODKAND)
     if any((x in comps[a] and y in comps[b]) or (y in comps[a] and x in comps[b])
            for x, y in group["rejected_pairs"]):
-        return "avvisad"
+        return str(AVVISAD)
     return "obeslutad"
 
 
@@ -146,25 +147,25 @@ def confirmed_identities(witnesses: list[dict]) -> list[list[dict]]:
     named = _named(witnesses)
     by_id = {w["id"]: w for w in witnesses if not w.get("maskad") and w.get("typ", "vittne") == "vittne"}
     pairs = _pairs(by_id)
-    approved = {p for p, statuses in pairs.items() if "godkänd" in statuses}
-    rejected = {p for p, statuses in pairs.items() if "avvisad" in statuses}
+    approved = {p for p, statuses in pairs.items() if GODKAND in statuses}
+    rejected = {p for p, statuses in pairs.items() if AVVISAD in statuses}
     components = _components(by_id, approved)
     groups = {tuple(sorted({i} if _violations(components[i], rejected) else components[i] & named.keys()))
               for i in named}
     return [[named[i] for i in group] for group in sorted(groups)]
 
 
-_READ = """
+_READ = cypher("""
 MATCH (w:Vittne)
 OPTIONAL MATCH (w)-[r:SAMMA_PERSON]->(v:Vittne)
 WITH w, collect(CASE WHEN v IS NULL THEN null ELSE {id:v.id, namn:v.namn, status:r.status} END) AS links
 OPTIONAL MATCH (w)<-[:LÄMNAD_AV]-(o:Observation)-[:KÄLLA]->(s:Sida)
-WHERE o.status <> 'inaktuell' AND o.status <> 'avvisad'
+WHERE o.status <> @INAKTUELL AND o.status <> @AVVISAD
 RETURN w.id AS id, w.namn AS namn, w.stem AS stem, links,
        collect(CASE WHEN o IS NULL THEN null ELSE
            {id:o.id, stem:o.stem, sida:o.sida, hash:o.extraktion_hash} END) AS sources
 ORDER BY id
-"""
+""")
 
 
 def load_witnesses(session) -> list[dict]:
@@ -184,8 +185,8 @@ def lock_witnesses(tx) -> None:
 
 
 def _roles(pairs):
-    return ({p for p, values in pairs.items() if "godkänd" in values},
-            {p for p, values in pairs.items() if "avvisad" in values})
+    return ({p for p, values in pairs.items() if GODKAND in values},
+            {p for p, values in pairs.items() if AVVISAD in values})
 
 
 def approval_conflicts(tx, a: str, b: str) -> bool:
@@ -224,12 +225,12 @@ def reject_identity_pair(session, anchor_id: str, member_id: str) -> None:
             RETURN count(r) AS found, collect(r.status) AS statuses""", a=a, b=b).single()
         if not row:
             raise ValueError("Minst en vittnespost saknas.")
-        if row["statuses"] == ["avvisad"]:
+        if row["statuses"] == [AVVISAD]:
             return
         clause = ("MATCH (a)-[r:SAMMA_PERSON]-(b)" if row["found"] else
                   "MERGE (a)-[r:SAMMA_PERSON]->(b) ON CREATE SET r.kalla='granskning'")
         tx.run("MATCH (a:Vittne {id:$a}), (b:Vittne {id:$b}) " + clause +
-               " SET r.status='avvisad', r.granskad_at=$at, r.beslutsorsak='manuell_avvisning'",
+               cypher(" SET r.status=@AVVISAD, r.granskad_at=$at, r.beslutsorsak='manuell_avvisning'"),
                a=a, b=b, at=datetime.now(UTC).isoformat()).consume()
         _LOG.debug("Identitetsbeslut %s–%s: manuell avvisning", a, b)
 
@@ -321,7 +322,7 @@ def apply_identity_group(session, *, anchor_id: str, member_ids: list[str],
         for i in plan["add"] + plan["approve"]:
             a, b = _pair(anchor_id, i)
             proof = plan["evidence"][i]
-            props = {"status": "godkänd", "granskad_at": at, "beslutsorsak": proof["regel"],
+            props = {"status": GODKAND, "granskad_at": at, "beslutsorsak": proof["regel"],
                      "belagg_stem": proof.get("stem"), "belagg_sida": proof.get("sida"),
                      "belagg_observation_id": proof.get("observation_id")}
             if i in plan["add"]:
