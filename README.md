@@ -241,6 +241,8 @@ Full pipeline. Neo4j körs i podman och startas av `./web.sh`.
   detalj: nedladdning, OCR (Tesseract/Surya, valfri Surya 2-layout), indexering, RAG/MCP, state-databasen,
   kunskapsgrafen (Neo4j via podman), ontologin för mordnatten, LLM-konfiguration, filöversikt och
   tester.
+- **[Designbeslut](docs/designbeslut.md)** — icke-uppenbara beslut, invarianter
+  och fallgropar per område, för den som ändrar koden.
 
 ## Licens
 
