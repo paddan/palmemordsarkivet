@@ -125,3 +125,8 @@ def test_candidate_payload_maps_source_place_and_time():
         "place_match": "fuzzy",
         "model": "test-model",
     }
+
+
+def test_parse_deeply_nested_json_returns_empty():
+    """Python 3.11 ger RecursionError, inte JSONDecodeError, vid djup nästling."""
+    assert parse_map_observation_extraction('{"a":' * 5000 + "}") == []

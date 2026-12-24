@@ -65,6 +65,9 @@ def test_invalid_json_raises_page_error(cfg):
         v.parse_verdict("inget json", SIDA, cfg)
     with pytest.raises(LlmPageError):
         v.parse_verdict('{"falt": {"tid": {}}}', SIDA, cfg)
+    # Djup nästling ger RecursionError, inte JSONDecodeError, i Python 3.11.
+    with pytest.raises(LlmPageError):
+        v.parse_verdict('{"a":' * 5000 + "}", SIDA, cfg)
 
 
 def test_prompt_contains_schema_and_catalogs(cfg):

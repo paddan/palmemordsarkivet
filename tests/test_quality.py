@@ -120,7 +120,10 @@ def test_histogram_counts_documents_and_pages(tmp_path) -> None:
     files_dir = tmp_path / "files"
     files_dir.mkdir()
     (txt_dir / "bra.txt").write_text(GOOD_TEXT, encoding="utf-8")
-    (txt_dir / "skrap.txt").write_text(JUNK_TEXT + "\f" + GOOD_TEXT + "\f", encoding="utf-8")
+    # Dubbelt skräp: dokumentpoängen ska hamna under 10 även utan hunspell, vars
+    # ordbokskontroll bara kan sänka poängen (CI saknar hunspell).
+    (txt_dir / "skrap.txt").write_text(
+        JUNK_TEXT * 2 + "\f" + GOOD_TEXT + "\f", encoding="utf-8")
 
     env = os.environ.copy()
     env["STATE_DB"] = str(tmp_path / "state.db")

@@ -78,7 +78,7 @@ def parse_extraction(raw: str) -> dict:
         return {"entiteter": [], "relationer": []}
     try:
         data = json.loads(m.group(0))
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):  # RecursionError: djupt nästlad skräputdata
         return {"entiteter": [], "relationer": []}
     ents = [
         {"typ": e["typ"], "namn": e["namn"].strip()}

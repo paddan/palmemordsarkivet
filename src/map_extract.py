@@ -18,7 +18,7 @@ def parse_map_observation_extraction(raw: str) -> list[dict]:
         return []
     try:
         data = json.loads(match.group(0))
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):  # RecursionError: djupt nästlad skräputdata
         return []
     out: list[dict] = []
     for item in data.get("observationer", []):

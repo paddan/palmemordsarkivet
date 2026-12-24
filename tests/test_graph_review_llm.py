@@ -289,3 +289,10 @@ def test_run_llm_review_limits_pages_and_persists_only_suggestions(tmp_path, mon
     assert suggestions[0]["status"] == "pending"
     assert decisions == []
     assert context.progress_values == [(1, 1, "A sida 1")]
+
+
+def test_parse_deeply_nested_json_returns_empty() -> None:
+    """Python 3.11 ger RecursionError, inte JSONDecodeError, vid djup nästling."""
+    from graph.review_llm import parse_suggestions
+
+    assert parse_suggestions('{"a":' * 5000 + "}", [], "") == []

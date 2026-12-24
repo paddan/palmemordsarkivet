@@ -64,6 +64,10 @@ def parse_entity_list(raw: str) -> list[str]:
         except json.JSONDecodeError:
             pos = start + 1
             continue
+        except RecursionError:
+            # Djupt nästlad skräputdata. Avbryt direkt: varje ny '['-position
+            # skulle slå i rekursionstaket igen och göra skanningen långsam.
+            return []
         if isinstance(candidate, list):
             data = candidate
             break

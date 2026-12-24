@@ -158,7 +158,11 @@ def _json_objekt(raw: str) -> object:
     start = raw.find("{")
     if start < 0:
         raise ValueError("inget JSON-objekt")
-    obj, _ = json.JSONDecoder().raw_decode(raw[start:])
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(raw[start:])
+    except RecursionError as exc:
+        # Djupt nästlad skräputdata; anroparna hanterar ValueError per sida.
+        raise ValueError("för djupt nästlad JSON") from exc
     return obj
 
 

@@ -51,7 +51,7 @@ def _json_object(raw: str) -> dict | None:
         return None
     try:
         value = json.loads(match.group(0))
-    except (json.JSONDecodeError, TypeError):
+    except (json.JSONDecodeError, RecursionError, TypeError):  # RecursionError: djupt nästlad skräputdata
         return None
     return value if isinstance(value, dict) else None
 

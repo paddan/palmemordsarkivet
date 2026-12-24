@@ -629,7 +629,7 @@ def is_useful(chunk: str, markdown: bool = False) -> bool:
     return alnum / len(text) >= MIN_ALNUM_RATIO
 
 
-def _table_exists(db: lancedb.LanceDBConnection, name: str) -> bool:
+def _table_exists(db: lancedb.DBConnection, name: str) -> bool:
     # lancedb ≥0.20 returnerar ListTablesResponse (Pydantic), inte en ren lista.
     result = db.list_tables()
     names = result.tables if hasattr(result, "tables") else list(result)

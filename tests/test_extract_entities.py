@@ -281,3 +281,8 @@ def test_extract_doc_parallel_jobs_process_all_pages(tmp_path, monkeypatch) -> N
     assert sorted(seen) == [1, 2, 3, 4, 5, 6]
     assert len(list(db.iter_doc_entities(conn))) == 6
     assert 1 < in_flight["max"] <= 3  # faktiskt parallellt men max 3
+
+
+def test_parse_deeply_nested_json_returns_empty() -> None:
+    """Python 3.11 ger RecursionError, inte JSONDecodeError, vid djup nästling."""
+    assert parse_extraction('{"a":' * 5000 + "}") == {"entiteter": [], "relationer": []}
