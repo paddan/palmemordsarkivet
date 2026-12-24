@@ -96,8 +96,8 @@ regressionstest (naturlig del av samma ändring, inte en separat Fas 2-post).
 - **Fix:** Lägg till ett integrationstest som kör `run_ocr_pages` mot en liten
   fixture-PDF och verifierar Surya-fallback-logiken (en sida redan försökt i
   `pdf_pages` ska inte köras om).
-- [x] Klar (avgränsat till `detect_redactions_file`-orkestreringen; `run_ocr_pages`s
-  OCR-motordispatch kvarstår otestad, se uppföljning nedan)
+- [x] Klar: `detect_redactions_file`-orkestreringen, och `run_ocr_pages`s motorval i
+  `tests/test_ocr_pages_dispatch.py` (`surya-layout` och `llm-vision` har egna testfiler)
 
 ## Fas 3
 
