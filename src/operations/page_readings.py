@@ -16,8 +16,8 @@ from pathlib import Path
 import db as state_db
 import llm_vision
 from normalize_text import markdown_is_fresh, normalize
+from page_quality import score_page
 from page_review import WHOLE_FILE_ENGINE, file_page
-from quality import score_text
 
 from .context import OperationContext
 from .exceptions import OperationFailed
@@ -41,8 +41,8 @@ _connect = connect
 
 
 def comparison_score(text: str) -> float:
-    """Jämförelsepoäng för en sidtext: normaliserad text, utan hunspell."""
-    return float(score_text(normalize(text), use_hunspell=False)["score"])
+    """Jämförelsepoäng för en sidtext: samma poäng som kvalitetssteget ger en sida."""
+    return float(score_page(normalize(text))["score"])
 
 
 def archive_current(

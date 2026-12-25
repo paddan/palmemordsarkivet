@@ -841,6 +841,21 @@ text `merge_wpu` raderat som sämre dubblett (`page_review.is_removed_duplicate`
 väljare, och `rescan-page` vägrar dem — `merge_one(create_missing=True)` hade annars
 byggt en textfil av bara den omskannade sidan, en ofullständig dubblett i indexet.
 
+**Sidpoäng och språk (`src/page_quality.py`)**: sidans poäng (`quality_pages`) är andelen kända ord, inte
+teckenstatistik. Datum, diarienummer, klockslag, förkortningar, namn (versal begynnelsebokstav) och `[MASKAD]`
+räknas inte. 80 % kända ord ger 70 poäng, omskanningens tröskel. Orden prövas mot svenska plus sidans språk:
+`detect_language` räknar vanliga småord (sv, en, no, da, de, af, fr) och svarar `None` för listor och korta
+sidor. Svenska prövas med hunspell, övriga språk med ordlistan ur Tesseracts språkmodell (`dawg2wordlist`),
+så inget extra behöver installeras. Med färre än tio ord att pröva, eller utan ordlista, gäller
+teckenpoängen (`quality.score_text`), som också är kvar som **dokumentpoäng**. `language`, `known_words` och
+`loop_share` ligger i radens `payload`. **Slingor:** en OCR-modell som fastnar skriver riktiga ord om och om
+igen ("of the state of the state"), så ordlistan märker det inte. `loop_share` hittar upprepningar om minst
+20 ord och sätter poängen under 50. Mätt 2026-12-25: 1 881 sidor i 962 dokument, alla lästa med Surya, och
+1 808 av dem hade godkänd poäng med den gamla metoden. Svagheten: skräp som bara består av korta fragment
+räknas inte som ord och drar därför inte ner poängen.
+**Provat och bortvalt:** att läsa om sidor på andra språk med rätt Tesseract-modell. På 114 sidor blev
+medelpoängen lägre än den gällande läsningens för alla språk utom danska, där skillnaden var 1,5 poäng.
+
 **Massomskanning (`src/operations/rescan_pages.py`, `page_readings.py`, `llm_vision.py`)**:
 `rescan-pages` skannar om alla sidor under `--threshold` (poäng ur `quality_pages`; bildsidor
 och opoängsatta utelämnas) och är ett vanligt skrivande jobb. **`--empty-pages`** väljer i stället
@@ -859,7 +874,8 @@ identiteten) är **inte** en ny motor och väljer ingenting på nytt. Raderade d
 vars PDF saknas väljs aldrig. `--max-pages` tar de sämsta sidorna först och `--dry-run` skriver
 bara urvalet — det är kostnadsbromsen för `llm-vision`. **Behåll den bättre läsningen:** den gällande
 läsningen arkiveras före OCR (samma `archive_current` som `rescan-page`); därefter jämförs ny och
-gammal text med `page_readings.comparison_score` (normaliserad text, kvalitetspoäng utan hunspell).
+gammal text med `page_readings.comparison_score` (sidpoängen på normaliserad text, se nedan). Poängen är
+en andel, så en ny läsning som tappat mer än hälften av den läsbara texten (`MIN_KEPT_TEXT`) förkastas ändå.
 En sämre, **lika bra** eller tom ny läsning som faktiskt skrevs förkastas — bara en strikt högre
 poäng vinner. Oavgjort räknas inte som förbättring, eftersom en provkörning med `vision` "förbättrade"
 20 av 20 sidor, men 15 var 0 mot 0 (kodlistor) och vision-texten var sämre än Suryas. Poängen är en

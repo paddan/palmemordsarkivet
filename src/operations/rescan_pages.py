@@ -212,6 +212,15 @@ def _page_count_or_zero(root: Path, stem: str, ctx: OperationContext) -> int:
         return 0
 
 
+# En ny läsning måste ha minst så stor andel av den gamlas läsbara text.
+MIN_KEPT_TEXT = 0.5
+
+
+def _readable_amount(text: str, score: float) -> float:
+    """Tecken vägda med poängen: brus och slingor räknas knappt som text."""
+    return score * sum(1 for c in text.replace("[MASKAD]", "") if c.isalnum())
+
+
 # Läsningar av tomma sidor med färre ord än så prövas mot ordlistan (_is_readable).
 DICTIONARY_CHECK_BELOW_WORDS = 20
 MIN_KNOWN_WORDS = 0.5
@@ -319,9 +328,15 @@ def _resolve_page(
     # behåller den gällande läsningen; den nya sparas som underkänd i historiken.
     # ``force``: användaren har valt bort jämförelsen — den nya läsningen blir
     # gällande ändå, och den gamla finns kvar i historiken för återställning.
-    keep_new = force or new_score > old_score
+    # Poängen är en andel rätta ord, så en läsning som tappat det mesta av sidan kan
+    # få högre poäng än den fullständiga: jämför därför också mängden läsbar text.
+    lost_text = (_readable_amount(after["text"], new_score)
+                 < MIN_KEPT_TEXT * _readable_amount(old["text"], old_score))
+    keep_new = force or (new_score > old_score and not lost_text)
     verdict = ("force, behåller ny" if force and new_score <= old_score
                else "behåller ny" if keep_new
+               else "ny läsning har tappat text, behåller gammal"
+               if lost_text and new_score > old_score
                else "lika poäng, behåller gammal" if new_score == old_score
                else "behåller gammal")
     ctx.log(f"rescan-pages {stem} s{page}: ny {after['engine']} poäng {new_score:.1f} "

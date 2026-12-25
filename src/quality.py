@@ -37,6 +37,7 @@ ROOT = Path(os.environ.get("ROOT") or Path(__file__).resolve().parents[1])
 TEXT_DIR = Path(os.environ.get("TEXT_DIR") or (ROOT / "generated" / "text"))
 FILES_DIR = Path(os.environ.get("FILES_DIR") or (ROOT / "downloaded" / "files"))
 MIN_TEXT_CHARS = int(os.environ.get("MIN_TEXT_CHARS", "200"))  # samma tröskel som scripts/ocr.py
+WARM_FILES = 500  # filer vars ord slås upp i ordlistan i ett svep
 MIN_PAGE_ALNUM = 30  # sidor med färre alfanumeriska tecken = bildsida, hoppa re-OCR
 
 VOWELS = set("aeiouyåäöAEIOUYÅÄÖ")
@@ -256,12 +257,17 @@ def run_quality(
     prefix += "…"
     ctx.log(prefix)
 
+    from page_quality import is_image_page, score_page, warm_dictionary  # noqa: PLC0415 - cirkulär
+
     t0 = time.monotonic()
     new_rows: list[dict] = []  # för terminal-stats nedan
 
     for i, f in enumerate(files_to_score, 1):
         ctx.check_cancelled()
         ctx.progress(i, len(files_to_score), f.name)
+        if per_page and i % WARM_FILES == 1:
+            warm_dictionary(p.read_text(encoding="utf-8", errors="replace")
+                            for p in files_to_score[i - 1:i - 1 + WARM_FILES] if p.is_file())
         if i % 10 == 0 or i == len(files_to_score):
             elapsed = time.monotonic() - t0
             rate = i / elapsed if elapsed else 0
@@ -308,9 +314,8 @@ def run_quality(
         if per_page:
             pages = text.split("\f") if "\f" in text else [text]
             for p_idx, page_text in enumerate(pages, start=1):
-                p_scored = score_text(page_text, use_hunspell=False)
-                alnum = sum(1 for c in page_text if c.isalnum())
-                image_page = alnum < MIN_PAGE_ALNUM
+                p_scored = score_page(page_text)
+                image_page = is_image_page(page_text)
                 state_db.record_quality_page(
                     conn, pdf_stem=f.stem, page_num=p_idx,
                     score=(100.0 if image_page else p_scored["score"]),

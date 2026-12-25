@@ -536,7 +536,7 @@ skannar om **alla sidor under en poängtröskel** med vald motor som ett vanligt
 bakgrundsjobb och **behåller den bättre läsningen** per sida. Dokumenten tas ett i
 taget (flera samtidigt för `llm-vision` och `tesseract`); för varje dokument arkiveras de gällande
 läsningarna, sidorna OCR:as med `ocr_pages.py --pages … --force`, och den nya läsningen
-jämförs mot den gamla med kvalitetspoängen (normaliserad text, utan hunspell). Bara en
+jämförs mot den gamla med kvalitetspoängen (samma sidpoäng som `quality.py --per-page` ger). Bara en
 strikt högre poäng behåller den nya läsningen; en sämre, lika bra eller tom ny läsning
 förkastas (lika poäng, t.ex. 0 mot 0 för en kodlista som heuristiken inte kan bedöma, är
 inget belägg för en förbättring): den sparas i historiken med skälet `rejected`
@@ -2388,6 +2388,7 @@ nollställning), **LLM-profiler** och **Inställningar** (sökvägar och prompta
 | `scripts/merge_pages.py` → `src/merge_pages.py` | Slå ihop per-sida-text från `state.db` in i `generated/text/<stem>.txt` |
 | `scripts/build_user_words.py` → `src/build_user_words.py` | Bygg `tessdata/swe.user-words.auto` från `generated/text/*.txt` |
 | `scripts/quality.py` → `src/quality.py` | Heuristisk kvalitetsbedömning av `generated/text/*.txt` (`--per-page` finns) |
+| `src/page_quality.py` | Sidpoäng, språk och påhittade slingor per sida (används av `quality.py --per-page` och `rescan-pages`) |
 | `scripts/normalize.py` → `src/normalize_text.py` | Regelbaserad OCR-normalisering (körs automatiskt av `scripts/ocr.py`) |
 | `scripts/llm_correct.py` → `src/llm_correct.py` | LLM-korrektion av dåliga OCR-sidor via Claude Haiku |
 | `scripts/detect_redactions.py` → `src/operations/detect_redactions.py` | Kör redaktionsdetektering på befintliga text/OCR-par, parallellt i separata processer (`--jobs`) — aldrig trådar, eftersom PDFium inte är trådsäkert; dör en arbetsprocess körs de drabbade filerna om en i taget så att bara den skyldiga filen blir ett fel |
@@ -2460,6 +2461,12 @@ nollställning), **LLM-profiler** och **Inställningar** (sökvägar och prompta
 ```
 
 Poäng 0–100 per fil, inkrementellt (bara filer vars `text_mtime` är nyare än `scored_at`). `--top` och `--histogram` läser ur `quality`-tabellen och fungerar även när inget behöver poängsättas om. Histogrammet visar dokument (`quality`) och sidor (`quality_pages`, bildsidor utelämnade eftersom de får 100) med en kumulativ kolumn, så antalet under 50, 70 osv. kan läsas av direkt; sidraderna kräver en tidigare körning med `--per-page`. Därefter kommer två tabeller med antal, median, medel och antal under 10/30/50/70/90: sidor per OCR-motor och dokument per källtyp. Motorerna heter `tesseract` (sidor utan egen `pdf_pages`-rad, som Tesseract läste som hel fil, plus omskannade Tesseract-sidor), `surya-lines` (radbaserad Surya, lagrad som `surya`), `surya-layout`, `vision`, `llm-vision`, `llm` (LLM-rättad OCR-text) och `textlager` (original-PDF:ens egen text, ingen OCR); en motor syns bara när den har sidor. Jämför inte motorerna rakt av: Surya körs bara på sidor som Tesseract läste dåligt, så Surya-gruppen är de svåra sidorna och de dåliga Tesseract-läsningarna finns inte längre kvar, och en omskannad sida räknas bara under motorn som vann. Notera att `text-layer` inte automatiskt innebär god kvalitet — vissa PDF:er har gammalt OCR-skräp inbäddat. Sortera på `score`, inte källa. Dåliga textlager rättas med `.venv/bin/python scripts/ocr.py --redo --mode files`.
+
+**Sidpoängen** (`--per-page`, `src/page_quality.py`) räknas på ett annat sätt än filens: den är andelen ord
+som finns i ordlistan för sidans språk, utan datum, diarienummer, förkortningar och namn. 80 % kända ord ger
+70 poäng. Sidor där OCR:en hittat på text i slingor får under 50. Språket (`sv`, `en`, `no`, `da`, `de`, `af`,
+`fr` eller tomt) sparas i `quality_pages.payload`. Efter en ändring av poängen: kör
+`scripts/quality.py --rebuild --per-page`.
 
 Valfritt: installera hunspell + sv_SE-ordlista för att fylla i `pct_swe`-kolumnen (`brew install hunspell` + ordlistfiler från LibreOffice/dictionaries).
 

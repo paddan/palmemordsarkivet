@@ -87,6 +87,7 @@ py-modules = [
     "download",
     "dokumentmeta",
     "duplicates",
+    "page_quality",
     "download_wpu",
     "quality",
     "page_review",

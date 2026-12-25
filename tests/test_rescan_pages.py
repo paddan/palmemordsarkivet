@@ -858,3 +858,24 @@ def test_tesseract_documents_are_read_in_parallel(root, quality_calls) -> None:
     summary, _ = _scan(root, fake, engine="tesseract", jobs=2)
 
     assert summary.improved == 2
+
+
+def test_short_reading_does_not_replace_a_full_page(root, quality_calls, monkeypatch) -> None:
+    """Poängen är en andel: en rad med rätta ord slår annars en hel sida med några fel."""
+    monkeypatch.setattr("operations.rescan_pages.comparison_score",
+                        lambda text: 100.0 if text == LANG else 60.0)
+    full = " ".join([LANG] * 5) + " med några fel"
+    _pdf_doc(root, "doc", {1: full}, score=60, rows={1: full})
+
+    summary, _ = _scan(root, _FakeOcr({"doc": {1: LANG}}))
+
+    assert (summary.improved, summary.kept_old) == (0, 1)
+
+
+def test_short_reading_replaces_an_invented_loop(root, quality_calls) -> None:
+    loop = "of the state " * 60
+    _pdf_doc(root, "doc", {1: loop}, score=20, rows={1: loop})
+
+    summary, _ = _scan(root, _FakeOcr({"doc": {1: LANG}}))
+
+    assert summary.improved == 1
