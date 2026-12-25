@@ -876,6 +876,10 @@ bara urvalet — det är kostnadsbromsen för `llm-vision`. **Behåll den bättr
 läsningen arkiveras före OCR (samma `archive_current` som `rescan-page`); därefter jämförs ny och
 gammal text med `page_readings.comparison_score` (sidpoängen på normaliserad text, se nedan). Poängen är
 en andel, så en ny läsning som tappat mer än hälften av den läsbara texten (`MIN_KEPT_TEXT`) förkastas ändå.
+Högre poäng räcker inte heller i övrigt (`is_better_reading`): en oläslig sida (under 50) ersätts bara av en
+läsbar (minst 70), utom när den gamla är en påhittad slinga, där 50 räcker. En läsning med för få ord att pröva
+slår aldrig en med ord, och en läsning som tappat mer än en fjärdedel av talen i en tabell (diarienummer, datum) förkastas.
+Reglerna kommer ur en provomgång på 400 sidor, där 253 byttes ut, många av dem handstil och liggarrader som blev sämre.
 En sämre, **lika bra** eller tom ny läsning som faktiskt skrevs förkastas — bara en strikt högre
 poäng vinner. Oavgjort räknas inte som förbättring, eftersom en provkörning med `vision` "förbättrade"
 20 av 20 sidor, men 15 var 0 mot 0 (kodlistor) och vision-texten var sämre än Suryas. Poängen är en

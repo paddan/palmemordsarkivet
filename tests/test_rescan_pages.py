@@ -862,8 +862,8 @@ def test_tesseract_documents_are_read_in_parallel(root, quality_calls) -> None:
 
 def test_short_reading_does_not_replace_a_full_page(root, quality_calls, monkeypatch) -> None:
     """Poängen är en andel: en rad med rätta ord slår annars en hel sida med några fel."""
-    monkeypatch.setattr("operations.rescan_pages.comparison_score",
-                        lambda text: 100.0 if text == LANG else 60.0)
+    monkeypatch.setattr("operations.rescan_pages.scored_page", lambda text: {
+        "score": 100.0 if text == LANG else 60.0, "known_words": 0.9, "loop_share": 0.0})
     full = " ".join([LANG] * 5) + " med några fel"
     _pdf_doc(root, "doc", {1: full}, score=60, rows={1: full})
 
@@ -879,3 +879,48 @@ def test_short_reading_replaces_an_invented_loop(root, quality_calls) -> None:
     summary, _ = _scan(root, _FakeOcr({"doc": {1: LANG}}))
 
     assert summary.improved == 1
+
+
+@pytest.mark.parametrize("old, new, better", [
+    # (poäng, andel kända ord, slingandel) för gammal och ny läsning
+    ((40, 0.60, 0), (85, 0.90, 0), True),
+    ((85, 0.90, 0), (40, 0.60, 0), False),
+    ((8, 0.38, 0), (50, None, 0), False),    # handstil: brus utan ord slog en läsning med ord
+    ((8, 0.38, 0), (90, None, 0), False),
+    ((2, 0.30, 0), (8, 0.40, 0), False),     # två oläsliga läsningar
+    ((10, None, 0), (60, 0.73, 0), False),   # lista: tecken och ord går inte att jämföra
+    ((10, None, 0), (90, 0.93, 0), True),
+    ((10, None, 0), (45, None, 0), False),
+    ((10, None, 0), (80, None, 0), True),
+    ((20, 0.99, 0.6), (75, None, 0), True),  # en slinga är påhittad: orden bevisar inget
+    ((20, 0.99, 0.6), (30, 0.50, 0), False),
+    ((1, 0.30, 0), (59, 0.73, 0), False),    # en oläslig sida ersätts bara av en läsbar
+    ((55, 0.70, 0), (65, 0.77, 0), True),
+    ((20, 0.99, 0.6), (59, 0.73, 0), True),
+])
+def test_only_a_comparable_and_readable_reading_wins(old, new, better) -> None:
+    from operations.rescan_pages import is_better_reading
+
+    def scored(values):
+        score, known, loop = values
+        return {"score": score, "known_words": known, "loop_share": loop}
+
+    text = "a" * 400
+    assert is_better_reading(text, scored(new), text, scored(old)) is better
+
+
+def test_reading_that_lost_the_numbers_is_rejected() -> None:
+    """Liggarens rader: diarienummer och datum syns inte i poängen men är hela innehållet."""
+    from operations.rescan_pages import is_better_reading
+
+    rows = [(f"D {14890 + n}", f"1993-03-{n:02d}") for n in range(1, 13)]
+    old = "\n".join(f"{number} {date} tildelat redivisat" for number, date in rows)
+    lost = "\n".join(f"{number if n % 5 else ''} {date} tilldelat redovisat och avslutat"
+                     if n % 2 else "tilldelat redovisat" for n, (number, date) in enumerate(rows))
+    kept = "\n".join(f"{number} {date} tilldelat redovisat" for number, date in rows)
+    bad = {"score": 0.0, "known_words": 0.2, "loop_share": 0.0}
+    good = {"score": 100.0, "known_words": 1.0, "loop_share": 0.0}
+
+    assert not is_better_reading(lost, good, old, bad)
+    assert not is_better_reading(lost, good, old, bad | {"loop_share": 0.3})
+    assert is_better_reading(kept, good, old, bad)

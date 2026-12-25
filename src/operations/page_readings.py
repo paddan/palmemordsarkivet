@@ -42,7 +42,13 @@ _connect = connect
 
 def comparison_score(text: str) -> float:
     """Jämförelsepoäng för en sidtext: samma poäng som kvalitetssteget ger en sida."""
-    return float(score_page(normalize(text))["score"])
+    return float(scored_page(text)["score"])
+
+
+def scored_page(text: str) -> dict:
+    """``score_page`` på normaliserad text, så att två motorers läsningar går att jämföra."""
+    scored: dict = score_page(normalize(text))
+    return scored
 
 
 def archive_current(

@@ -11,7 +11,8 @@ Urvalet (``select_pages``) är rent läsande. Körningen (``rescan_pages`` /
 3. avgör utfallet per sida ur ``pdf_pages``-radens ögonblicksbild före och efter:
    oförändrad rad = misslyckad sida (historikraden tas bort, gällande läsning
    orörd); annars jämförs den nya läsningen mot den arkiverade med
-   ``comparison_score``; bara en strikt högre poäng vinner, en sämre eller lika bra ny läsning förkastas (``reject_new_reading``),
+   ``is_better_reading``; bara en läsning som säkert är bättre vinner, annars förkastas
+   den nya (``reject_new_reading``),
 4. slår in sidorna som fick en ny gällande läsning i textfilen
    (``merge_and_normalize(only_pages=…)``).
 
@@ -37,6 +38,7 @@ huvudtråden.
 
 from __future__ import annotations
 
+import re
 import threading
 from collections import Counter
 from collections.abc import Callable
@@ -64,7 +66,6 @@ from .page_readings import (
     VISION_ENGINE,
     archive_current,
     check_vision_profile,
-    comparison_score,
     forget_failed_attempt,
     load_vision_profile,
     ocr_argv,
@@ -72,6 +73,7 @@ from .page_readings import (
     reject_new_reading,
     rescore_documents,
     row_snapshot,
+    scored_page,
 )
 from .page_readings import connect as _connect
 
@@ -221,6 +223,48 @@ def _readable_amount(text: str, score: float) -> float:
     return score * sum(1 for c in text.replace("[MASKAD]", "") if c.isalnum())
 
 
+# Från så många tal kontrolleras att den nya läsningen har kvar dem.
+MIN_NUMBERS = 10
+MIN_KEPT_NUMBERS = 0.75
+_NUMBER_RE = re.compile(r"\d{3,}")
+
+
+def _lost_numbers(new_text: str, old_text: str) -> bool:
+    """Om en tabell tappat för många av talen (diarienummer, årtal); poängen räknar dem inte."""
+    old = Counter(_NUMBER_RE.findall(old_text))
+    kept = old & Counter(_NUMBER_RE.findall(new_text))
+    return old.total() >= MIN_NUMBERS and kept.total() < MIN_KEPT_NUMBERS * old.total()
+
+
+# Under den här poängen är en sida i praktiken oläslig, och skillnaden mellan två
+# sådana läsningar är slump.
+MIN_USEFUL_SCORE = 50
+READABLE_SCORE = 70
+
+
+def is_better_reading(new_text: str, new: dict, old_text: str, old: dict) -> bool:
+    """Om den nya läsningen säkert är bättre än den gamla (``new``/``old`` från ``scored_page``).
+
+    Högre poäng räcker inte: poängen är en andel, så en läsning som tappat det mesta av
+    sidan kan få högre poäng än den fullständiga. Dessutom har en läsning med för få
+    ord teckenpoäng (``known_words`` är ``None``), som inte går att jämföra med en
+    ordpoäng: på handskrivna sidor slog brus annars en läsning med riktiga ord. En
+    oläslig sida ersätts därför bara av en läsbar, om den inte är en påhittad slinga.
+    """
+    if new["score"] <= old["score"]:
+        return False
+    if _readable_amount(new_text, new["score"]) < (
+            MIN_KEPT_TEXT * _readable_amount(old_text, old["score"])):
+        return False
+    if new["known_words"] is None and old["known_words"] is not None and not old["loop_share"]:
+        return False
+    if _lost_numbers(new_text, old_text):
+        return False
+    comparable = new["known_words"] is not None and (
+        old["loop_share"] or (old["known_words"] is not None and old["score"] >= MIN_USEFUL_SCORE))
+    return bool(new["score"] >= (MIN_USEFUL_SCORE if comparable else READABLE_SCORE))
+
+
 # Läsningar av tomma sidor med färre ord än så prövas mot ordlistan (_is_readable).
 DICTIONARY_CHECK_BELOW_WORDS = 20
 MIN_KNOWN_WORDS = 0.5
@@ -302,7 +346,8 @@ def _resolve_page(
         ctx.log(f"rescan-pages {stem} s{page}: ingen ny läsning (pdf_pages-raden "
                 "oförändrad) — sidan räknas som misslyckad", level="debug")
         return "failed"
-    new_score = comparison_score(after["text"])
+    new_page = scored_page(after["text"])
+    new_score = float(new_page["score"])
     old = None
     if reading_id is not None:
         with _connect() as conn:
@@ -312,7 +357,8 @@ def _resolve_page(
                 f"{new_score:.1f}) — ingen tidigare läsning att jämföra med, behåller ny",
                 level="debug")
         return "improved"
-    old_score = comparison_score(old["text"])
+    old_page = scored_page(old["text"])
+    old_score = float(old_page["score"])
     if empty_min_score is not None:
         readable = force or _is_readable(after["text"], new_score, empty_min_score)
         ctx.log(f"rescan-pages {stem} s{page}: tom sida, ny {after['engine']} poäng "
@@ -328,15 +374,11 @@ def _resolve_page(
     # behåller den gällande läsningen; den nya sparas som underkänd i historiken.
     # ``force``: användaren har valt bort jämförelsen — den nya läsningen blir
     # gällande ändå, och den gamla finns kvar i historiken för återställning.
-    # Poängen är en andel rätta ord, så en läsning som tappat det mesta av sidan kan
-    # få högre poäng än den fullständiga: jämför därför också mängden läsbar text.
-    lost_text = (_readable_amount(after["text"], new_score)
-                 < MIN_KEPT_TEXT * _readable_amount(old["text"], old_score))
-    keep_new = force or (new_score > old_score and not lost_text)
+    keep_new = force or is_better_reading(after["text"], new_page, old["text"], old_page)
     verdict = ("force, behåller ny" if force and new_score <= old_score
                else "behåller ny" if keep_new
-               else "ny läsning har tappat text, behåller gammal"
-               if lost_text and new_score > old_score
+               else "högre poäng men inte säkert bättre, behåller gammal"
+               if new_score > old_score
                else "lika poäng, behåller gammal" if new_score == old_score
                else "behåller gammal")
     ctx.log(f"rescan-pages {stem} s{page}: ny {after['engine']} poäng {new_score:.1f} "

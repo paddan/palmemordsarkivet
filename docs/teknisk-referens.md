@@ -537,7 +537,9 @@ bakgrundsjobb och **behåller den bättre läsningen** per sida. Dokumenten tas 
 taget (flera samtidigt för `llm-vision` och `tesseract`); för varje dokument arkiveras de gällande
 läsningarna, sidorna OCR:as med `ocr_pages.py --pages … --force`, och den nya läsningen
 jämförs mot den gamla med kvalitetspoängen (samma sidpoäng som `quality.py --per-page` ger). Bara en
-strikt högre poäng behåller den nya läsningen; en sämre, lika bra eller tom ny läsning
+läsning som säkert är bättre behålls: den ska ha högre poäng, vara läsbar (minst 70 om den gamla
+var oläslig, minst 50 om den gamla var en påhittad slinga) och ha kvar minst hälften av texten och
+tre fjärdedelar av talen; en sämre, lika bra eller tom ny läsning
 förkastas (lika poäng, t.ex. 0 mot 0 för en kodlista som heuristiken inte kan bedöma, är
 inget belägg för en förbättring): den sparas i historiken med skälet `rejected`
 ("underkänd vid jämförelse" i Sidgranskning) och den gamla läsningen återställs; saknade
