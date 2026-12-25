@@ -31,7 +31,7 @@ from operations.models import OperationDefinition, ParameterDefinition
 from operations.registry import OperationRegistry
 
 # Absolut sökväg: AppTest löser relativa sökvägar mot testfilen, inte cwd.
-ADMIN_PAGE = ROOT / "src" / "pages" / "8_Admin.py"
+ADMIN_PAGE = ROOT / "src" / "sidor" / "8_Admin.py"
 
 
 def _llm_settings_app(tmp_path, monkeypatch) -> object:

@@ -8,7 +8,6 @@ import hashlib
 import html
 import json
 import re
-import subprocess
 import tempfile
 import time
 import webbrowser
@@ -20,6 +19,7 @@ import casebook_export as _casebook_export
 import citations as _citations
 import db as _state_db
 import web_log as _web_log
+from duplicates import also_in_label
 
 
 def state_conn():
@@ -37,13 +37,6 @@ def find_pdf(root: Path, source_txt: str) -> Path | None:
         if p.is_file():
             return p
     return None
-
-
-def find_txt(root: Path, source_txt: str) -> Path | None:
-    """Hitta extraherad textfil för en chunk."""
-    stem = source_txt[:-4] if source_txt.endswith(".txt") else source_txt
-    p = root / "generated" / "text" / f"{stem}.txt"
-    return p if p.is_file() else None
 
 
 def resolve_pdf_query_path(root: Path, token: str | list[str] | tuple[str, ...]) -> Path | None:
@@ -216,13 +209,6 @@ def open_pdf_in_browser(path: Path, page: int | str | None = None) -> None:
         st.error("Kan inte öppna PDF i webbläsare.")
 
 
-def _open_path(path: Path) -> None:
-    try:
-        subprocess.Popen(["open", str(path)])
-    except OSError as e:
-        st.error(f"Kan inte öppna fil: {e}")
-
-
 def render_pdf_opener(root: Path) -> None:
     """Installera den dolda PDF-openern som inline-citatlänkar riktas till."""
     st.markdown(
@@ -377,32 +363,32 @@ def render_annotation_widget(conn, source: dict, key: str) -> None:
 
 
 def render_source_cards(root: Path, sources: list[dict], conn, *, key_prefix: str) -> None:
-    """Rendera källkort med samma PDF/text-knappar som Utredning-vyn."""
+    """Källkort: läs i appen, öppna PDF:en utanför, bokmärk och anteckna."""
     for i, source in enumerate(sources):
         raw_source = str(source.get("source") or "")
         if not raw_source:
             continue
         pdf = find_pdf(root, raw_source)
-        txt = find_txt(root, raw_source)
         with st.container(border=True):
             cols = st.columns([5, 2, 2, 2])
             with cols[0]:
                 st.markdown(f"**{source_display_title(source)}**")
                 st.caption(raw_source)
+                copies = also_in_label(source)
+                if copies:
+                    st.caption(f"Finns även i: {copies}")
             with cols[1]:
+                st.page_link(
+                    "sidor/10_Läs.py", label="Läs", icon=":material/menu_book:",
+                    query_params=_citations.reader_params(raw_source, source.get("page")),
+                )
+            with cols[2]:
                 if pdf and st.button(
                     "Öppna PDF",
                     key=f"{key_prefix}_pdf_{i}",
                     use_container_width=True,
                 ):
                     open_pdf_in_browser(pdf, page=source.get("page"))
-            with cols[2]:
-                if txt and st.button(
-                    "Öppna text",
-                    key=f"{key_prefix}_txt_{i}",
-                    use_container_width=True,
-                ):
-                    _open_path(txt)
             with cols[3]:
                 bookmark_source_button(conn, source, f"{key_prefix}_bookmark_{i}")
             render_annotation_widget(conn, source, f"{key_prefix}_annot_{i}")
@@ -416,7 +402,7 @@ def render_graph_restore_link(entities: list[dict]) -> None:
     names = ", ".join(c["namn"] for c in centers)
     label = casebook_entry_title({"question": f"Återskapa graf: {names}"}, max_chars=96)
     st.page_link(
-        "pages/3_Graf.py",
+        "sidor/3_Graf.py",
         label=label,
         icon=":material/account_tree:",
         query_params=graph_centers_query_params(centers),
@@ -587,7 +573,7 @@ def _render_bookmarks(root: Path, bookmarks: list[dict], conn) -> None:
 def _render_annotations(root: Path, annotations: list[dict], conn) -> None:
     if not annotations:
         st.info("Inga anteckningar ännu. Skriv anteckningar via källkortens "
-                "✏️-ruta i Utredning, Jämförelse eller Maskeringar.")
+                "✏️-ruta i Fråga eller Läs.")
         return
     for a in annotations:
         with st.container(border=True):

@@ -3,7 +3,7 @@
 Vanlig RAG syntetiserar bort konflikter; det här är ett "korsförhörsläge" som
 i stället letar efter var källorna säger emot varandra om ett ämne. Modulen
 bygger prompten deterministiskt ur sökträffarna (testbart); själva LLM-anropet
-sker i ``pages/6_Jämförelse.py``.
+sker i ``Utredning.py`` (läget Jämför källor).
 """
 
 from __future__ import annotations

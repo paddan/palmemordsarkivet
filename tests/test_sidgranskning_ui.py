@@ -23,7 +23,7 @@ import casebook_ui
 import db
 from surya_layout import BlockKind, FormField, LayoutBlock, blocks_to_json, layout_to_json
 
-SIDA = Path(__file__).resolve().parents[1] / "src" / "pages" / "9_Sidgranskning.py"
+SIDA = Path(__file__).resolve().parents[1] / "src" / "sidor" / "9_Sidgranskning.py"
 STEM = "Nr 2 — Testdokument"
 ANNAN = "Nr 1 — Annat dokument"
 

@@ -50,6 +50,8 @@ _SOKVAL_DEFAULT: dict[str, Any] = {
     # skickas till modellen, så fler kandidater kostar inga tokens.
     "rag_top_k": 50,
     "rag_top_n": 6,
+    # Jämförelsen behöver fler källor att ställa mot varandra än ett vanligt svar.
+    "jmf_top_n": 8,
     "rag_facets": [],
     "rag_fuzzy_on": False,
     "rag_fuzzy_threshold": 0.70,
@@ -141,7 +143,8 @@ def _aterstall_sokval(key: str, standard: Any = None) -> None:
 # vilken flik som är aktiv, så sidofältet kan inte veta om RAG-läget är valt.
 MODE_RAG = "Fråga arkivet (RAG)"
 MODE_MCP = "Utredningsläge (MCP)"
-_MODES = [MODE_RAG, MODE_MCP]
+MODE_COMPARE = "Jämför källor"
+_MODES = [MODE_RAG, MODE_MCP, MODE_COMPARE]
 
 # Token & kostnad ska ligga fäst i botten av sidofältet, inte bara sist i
 # innehållet, och inte flytta sig när sökvalen expanderas/minimeras. Panelen
@@ -193,6 +196,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backends as _backends  # noqa: E402
 import casebook_ui as _casebook_ui  # noqa: E402
 import citations as _citations  # noqa: E402
+import compare as _compare  # noqa: E402
 import config as _llm_config  # noqa: E402
 import db as _state_db  # noqa: E402
 import facets as _facets  # noqa: E402
@@ -237,6 +241,9 @@ from claude_agent_sdk import (  # noqa: E402
     query,
 )
 from ingest import _table_exists  # noqa: E402
+
+import live_answer as _live_answer  # noqa: E402
+from duplicates import collapse_duplicates, hit_sources  # noqa: E402
 
 _log = web_log.get_logger("utredning")
 
@@ -331,7 +338,7 @@ def _render_ontologifilter(prefix: str) -> dict[str, str]:
     return {"handelse": handelse, "uppslag": uppslag.strip()}
 
 
-def _render_rag_settings() -> dict[str, Any]:
+def _render_rag_settings(top_n_key: str = "rag_top_n") -> dict[str, Any]:
     """RAG-lägets sökinställningar (reranker, top-K/N, sökfilter) i sidofältet.
 
     Anropas bara när RAG-läget är valt. Returnerar valen så att
@@ -372,14 +379,14 @@ def _render_rag_settings() -> dict[str, Any]:
             "(bättre täckning) men långsammare. Utan reranker används bara de "
             "första top-N av dessa.",
         )
-        _aterstall_sokval("rag_top_n")
+        _aterstall_sokval(top_n_key)
         top_n = st.slider(
             "Skicka top-N till AI",
             1,
             30,
-            key="rag_top_n",
+            key=top_n_key,
             on_change=_spara_sokval,
-            args=("rag_top_n",),
+            args=(top_n_key,),
             help="Antal chunks (efter ev. reranking) som faktiskt skickas som "
             "kontext till språkmodellen. Högre N → mer underlag men längre "
             "prompt, högre kostnad och risk att modellen tappar fokus.",
@@ -541,7 +548,7 @@ def _render_mcp_sokmodell(profiles: dict | None, web_search: bool) -> str:
                 "Anthropic `web_search` i Messages-API:et) och profilens modell "
                 "gör själva anropet. En billig profil räcker: sökträffarna kommer "
                 "från sökmotorn, inte från modellen. Förstahandsvalet ställs in i "
-                "**Admin → Inställningar → LLM-konfigurationer**."
+                "**Admin → Inställningar**."
             ),
         )
         vald_profil = profil_etikett.get(sokmodell_etikett, "")
@@ -564,7 +571,7 @@ def _render_mcp_sokmodell(profiles: dict | None, web_search: bool) -> str:
             help=(
                 "Webbsök kräver en LLM-konfiguration vars leverantör har en "
                 "sök-API (OpenRouter, OpenAI eller Anthropic). Lägg till en sådan "
-                "i Admin → Inställningar → LLM-konfigurationer."
+                "i Admin → Inställningar."
             ),
         )
         vald_profil = ""
@@ -705,14 +712,14 @@ def linkify_citations(text: str, known_sources: set[str] | None = None) -> str:
 
 _index_ready = _table_exists(lancedb.connect(str(ROOT / "generated" / "lancedb")), TABLE)
 if not _index_ready:
-    _casebook_ui.render_page_header("Palmemordsarkivet", "fråga arkivet med källhänvisningar")
+    _casebook_ui.render_page_header("Fråga", "svar ur arkivet med källhänvisningar")
 _casebook_ui.stop_without_index(_index_ready, "utredning")
 table, embed_model = load()
 # Kompakt sidhuvud (delas med övriga sidor via casebook_ui); indexstorleken
 # står i metadelen i stället för på en egen rad.
 _casebook_ui.render_page_header(
-    "Palmemordsarkivet",
-    f"fråga arkivet med källhänvisningar · index: {table.count_rows():,} chunks",
+    "Fråga",
+    f"svar ur arkivet med källhänvisningar · index: {table.count_rows():,} chunks",
 )
 _casebook_ui.show_empty_index_notice(table.count_rows(), "utredning")
 
@@ -724,13 +731,16 @@ _casebook_ui.render_pdf_opener(ROOT)
 # sidan alltid har ett läge att visa (session_state behåller dock None, eftersom
 # en widgetnyckel inte får skrivas om i samma körning — kontrollen kan därför se
 # tom ut medan RAG-läget körs).
+# Streamlit glömmer widgetvärden vid sidbyte; ``valt_lage`` minns läget, annars
+# hamnar man i RAG-läget med ett pågående utredningssvar dolt.
+st.session_state.setdefault("main_mode", st.session_state.get("valt_lage", MODE_RAG))
 mode = st.segmented_control(
     "Läge",
     _MODES,
-    default=MODE_RAG,
     key="main_mode",
     label_visibility="collapsed",
 ) or MODE_RAG
+st.session_state["valt_lage"] = mode
 
 st.markdown(_SIDEBAR_BOTTOM_CSS, unsafe_allow_html=True)
 
@@ -958,12 +968,21 @@ def active_tools(web_search: bool) -> list[Any]:
     ]
 
 
-def _record_usage(cfg: dict, usage: dict | None, cost: float | None = None) -> None:
+def _record_usage(
+    cfg: dict, usage: dict | None, cost: float | None = None, profile: str | None = None,
+) -> None:
     """Bokför ett avslutat LLM-anrop i sessionens räknare och i state.db.
 
     Kostnaden används som leverantören rapporterar den när den finns (Claude
     Agent SDK:s ``total_cost_usd``), annars räknas den ur profilens priser.
-    Saknas båda bokförs token ändå, och raden märks då som ofullständig."""
+    Saknas båda bokförs token ändå, och raden märks då som ofullständig.
+
+    Inuti ett bakgrundssvar finns varken session eller sidofält: då läggs anropet
+    i svarets ``usage`` och bokförs av ``_follow_answer`` med startprofilen."""
+    live = _live_answer.current()
+    if live is not None:
+        live.usage.append((cfg, usage, cost))
+        return
     # Även ett anrop helt utan rapporterad usage bokförs: en endpoint som inte
     # skickar usage ska räknas som ett anrop, inte döljas som "0 anrop". Utan
     # token blir kostnaden okänd i stället för noll.
@@ -974,7 +993,7 @@ def _record_usage(cfg: dict, usage: dict | None, cost: float | None = None) -> N
     _llm_usage.add_usage(
         st.session_state.setdefault("llm_usage_session", {}), usage, cost
     )
-    profile = str(st.session_state.get("llm_profile") or "")
+    profile = profile or str(st.session_state.get("llm_profile") or "")
     if not profile:
         # Utan profilnamn finns ingen räknare att spara mot.
         return
@@ -1052,7 +1071,7 @@ with st.sidebar:
             st.stop()
         backend_name = backend["backend_name"]
         _profile_runtime_key = _llm_config.profile_cache_key(_profile_name, _profile)
-        st.caption("Hantera profiler i **Admin → Inställningar → LLM-inställningar**.")
+        st.caption("Hantera profiler i **Admin → Inställningar**.")
         show_graph = st.toggle(
             "Visa kunskapsgraf",
             value=True,
@@ -1066,9 +1085,8 @@ with st.sidebar:
         # tillbaka samma dict. `mode` är normaliserat till RAG (kontrollen kan
         # avmarkeras), så det finns alltid ett komplett set att skicka in.
         sokval: dict[str, Any] = (
-            _render_rag_settings() if mode == MODE_RAG else _render_mcp_settings(
-                _all_llm["profiles"]
-            )
+            _render_mcp_settings(_all_llm["profiles"]) if mode == MODE_MCP
+            else _render_rag_settings("jmf_top_n" if mode == MODE_COMPARE else "rag_top_n")
         )
     # Token & kostnad är ett syskon till den scrollbar innehållscontainern.
     # Den skapas sist, men CSS gör bottenplatsen fysisk i stället för bara
@@ -1094,6 +1112,9 @@ elif backend.get("env") and not os.environ.get(backend["env"]):
 ss = st.session_state
 ss.setdefault("question", "")
 ss.setdefault("hits", None)
+# Pågående svar per läge (se _start_answer); None när inget skrivs.
+ss.setdefault("rag_live", None)
+ss.setdefault("mcp_live", None)
 ss.setdefault("answer", "")
 # Profilen/modellen som faktiskt genererade `answer` — skilt från sidofältets
 # nuvarande `llm_profile`-val, som kan ha bytts sedan svaret skapades.
@@ -1330,9 +1351,15 @@ async def stream_mcp(
     return new_session_id, search_count
 
 
+def _single_answer_prompt(cfg: dict) -> str:
+    """Systemprompten för ett svar utan verktyg: RAG eller jämförelsen."""
+    prompt: str = _compare.COMPARE_SYSTEM_PROMPT if cfg.get("compare") else rag_prompt()
+    return prompt
+
+
 async def stream_claude(user_msg: str, placeholder, parts: list[str], cfg: dict) -> None:
     options = ClaudeAgentOptions(
-        system_prompt=rag_prompt(),
+        system_prompt=_single_answer_prompt(cfg),
         model=cfg["model"],
         allowed_tools=[],
         thinking=ThinkingConfigAdaptive(type="adaptive"),
@@ -1369,14 +1396,14 @@ async def stream_openai(user_msg: str, placeholder, parts: list[str], cfg) -> No
             stream = await client.chat.completions.create(
                 model=model,
                 messages=[
-                    {"role": "system", "content": rag_prompt()},
+                    {"role": "system", "content": _single_answer_prompt(cfg)},
                     {"role": "user", "content": user_msg},
                 ],
                 stream=True,
                 # Be om tokenräkningen i ett eget slut-chunk (stöds av
                 # OpenAI-kompatibla servrar).
                 stream_options={"include_usage": True},
-                # Profilens modellinställningar (Admin → LLM-konfiguration).
+                # Profilens modellinställningar (Admin → Inställningar).
                 **_llm_config.sampling_kwargs(cfg),
             )
         except NotFoundError as exc:
@@ -1385,7 +1412,9 @@ async def stream_openai(user_msg: str, placeholder, parts: list[str], cfg) -> No
                 hint = f"\n\n**Tips:** Kontrollera att endpoint-URL:en är rätt (`{base_url}`)."
             elif "not found" in str(exc).lower():
                 hint = f"\n\n**Tips:** Modellen `{model}` finns inte. Välj ett annat modellnamn."
-            st.error(f"404 från {base_url}: {exc}{hint}")
+            # Som text, inte st.error: anropet körs i en egen tråd utan sida.
+            parts.append(f"*404 från {base_url}: {exc}*{hint}")
+            placeholder.markdown("".join(parts))
             return
         async for chunk in stream:
             # Usage kommer i ett sista chunk som saknar choices — läs den innan
@@ -1413,40 +1442,82 @@ async def stream_openai(user_msg: str, placeholder, parts: list[str], cfg) -> No
             placeholder.markdown("".join(parts))
 
 
-async def stream_to_string(hits, q, cfg, placeholder=None) -> str:
-    user_msg = f"Utdrag ur arkivet:\n\n{format_context(hits)}\n\n---\n\nFråga: {q}"
-    if placeholder is None:
-        placeholder = st.empty()
+async def stream_to_string(hits, q, cfg, placeholder) -> str:
+    """RAG-svarets råtext; ``_finish_answer`` länkar citaten när det är klart."""
+    user_msg = (_compare.build_compare_prompt(q, hits) if cfg.get("compare") else
+                f"Utdrag ur arkivet:\n\n{format_context(hits)}\n\n---\n\nFråga: {q}")
     parts: list[str] = []
     if cfg["kind"] == "claude":
         await stream_claude(user_msg, placeholder, parts, cfg)
     else:
         await stream_openai(user_msg, placeholder, parts, cfg)
-    known = {h["source"] for h in hits}
-    raw_answer = "".join(parts)
-    _record_cited_pages(raw_answer, known)
-    final = linkify_citations(raw_answer, known_sources=known)
-    placeholder.markdown(final, unsafe_allow_html=True)
-    return final
+    return "".join(parts)
+
+
+def _finish_answer(raw: str, known: set[str]) -> str:
+    """Kom ihåg de citerade sidorna och gör citaten till länkar."""
+    _record_cited_pages(raw, known)
+    return linkify_citations(raw, known_sources=known or None)
+
+
+def _start_answer(work: Any, **info: Any) -> dict[str, Any]:
+    """Starta ``work(live)`` i bakgrunden; svaret överlever sidbyte och klick."""
+    return {"live": _live_answer.LiveAnswer.start(work),
+            "profile": str(ss.get("llm_profile") or ""), **info}
+
+
+def _cancel_answer(key: str) -> None:
+    """Avbryt ett pågående svar som ingen längre väntar på."""
+    pending = ss.get(key)
+    if pending:
+        pending["live"].cancel()
+        _log.debug("%s: pågående svar avbrutet", key)
+    ss[key] = None
+
+
+def _follow_answer(key: str, placeholder: Any, status_box: Any = None) -> dict[str, Any]:
+    """Visa svaret medan det skrivs och vänta in det. Nollställer ``key`` när det är klart.
+
+    Byter användaren sida avbryts bara den här väntan: Streamlit stoppar skriptet
+    vid nästa ``ss``-läsning, svaret fortsätter och nästa körning tar vid."""
+    pending: dict[str, Any] = ss[key]
+    live = pending["live"]
+    shown = ""
+    steps = 0
+    finished = False
+    while not finished:
+        finished = live.wait(0.15)
+        ss.get(key)  # avbrottspunkt även när modellen är tyst
+        if live.text != shown:
+            shown = live.text
+            placeholder.markdown(shown)
+        for step in live.steps[steps:]:
+            steps += 1
+            if status_box is not None:
+                status_box.write(step)
+    ss[key] = None
+    for cfg, usage, cost in live.usage:
+        _record_usage(cfg, usage, cost, profile=pending["profile"])
+    if status_box is not None and live.label:
+        status_box.update(label=live.label, state=live.state, expanded=False)
+    return pending
 
 
 async def stream_mcp_to_string(
-    q: str, resume_id: str | None, cfg: dict, search: dict,
+    q: str, resume_id: str | None, cfg: dict, search: dict, live: Any,
 ) -> tuple[str, str | None, dict, set[str], bool]:
-    """Svar, session_id, föreslagna spår, källorna i verktygssvaren och om anropet
+    """Råtext, session_id, föreslagna spår, källorna i verktygssvaren och om anropet
     lyckades.
 
     ``proposal`` har alltid spårformen (även när verktyget inte anropades eller
     anropet föll), så anroparen slipper skilja på tomt och saknat. ``ok`` är
     falskt när anropet föll — då markeras ett Gräv-spår inte som grävt."""
-    status_box = st.status("Söker i arkivet…", expanded=True)
-    text_placeholder = st.empty()
     parts: list[str] = []
     tool_sources: set[str] = set()
     proposal: dict = {"leads": [], "counter_question": None}
     try:
         new_id, search_count = await stream_mcp(
-            q, status_box, text_placeholder, parts, resume_id, cfg, search,
+            q, live, live, parts, resume_id, cfg, search,
             tool_sources=tool_sources, proposal=proposal,
         )
     except Exception as exc:
@@ -1458,20 +1529,17 @@ async def stream_mcp_to_string(
             )
         else:
             msg = f"*Fel i utredningsläget: {exc}*"
-        status_box.update(label="Fel i utredningsläget", state="error", expanded=False)
-        text_placeholder.markdown(msg)
+        live.update(label="Fel i utredningsläget", state="error", expanded=False)
+        live.markdown(msg)
         return msg, None, {"leads": [], "counter_question": None}, tool_sources, False
     _log.debug("utredningsläget (Claude): %d källor i verktygssvaren", len(tool_sources))
     raw_answer = "".join(parts)
-    _record_cited_pages(raw_answer, tool_sources)
-    final = linkify_citations(raw_answer, known_sources=tool_sources or None)
-    text_placeholder.markdown(final, unsafe_allow_html=True)
-    status_box.update(
+    live.update(
         label=_tool_status_label(search_count),
         state="complete",
         expanded=False,
     )
-    return final, new_id, proposal, tool_sources, True
+    return raw_answer, new_id, proposal, tool_sources, True
 
 
 def _run_tool(name: str, arguments: dict, search: dict) -> tuple[str, float | None]:
@@ -1781,25 +1849,15 @@ async def stream_openai_mcp(
 
 
 async def stream_openai_mcp_to_string(
-    cfg: dict, messages: list[Any], search: dict
-) -> tuple[str, dict, set[str], bool]:
-    """Svar, föreslagna spår, källorna i samtalets verktygssvar och om anropet
-    lyckades."""
-    status_box = st.status("Söker i arkivet…", expanded=True)
-    text_placeholder = st.empty()
+    cfg: dict, messages: list[Any], search: dict, live: Any,
+) -> tuple[str, None, dict, set[str], bool]:
+    """Som ``stream_mcp_to_string``, utan session_id: minnet är ``messages``."""
     parts: list[str] = []
     proposal: dict = {"leads": [], "counter_question": None}
-    ok = await stream_openai_mcp(
-        status_box, text_placeholder, parts, cfg, messages, search, proposal=proposal
-    )
+    ok = await stream_openai_mcp(live, live, parts, cfg, messages, search, proposal=proposal)
     known = _tool_sources_from_messages(messages)
     _log.debug("utredningsläget (OpenAI): %d källor i verktygssvaren", len(known))
-    raw_answer = "".join(parts)
-    if ok:
-        _record_cited_pages(raw_answer, known)
-    final = linkify_citations(raw_answer, known_sources=known or None)
-    text_placeholder.markdown(final, unsafe_allow_html=True)
-    return final, proposal, known, ok
+    return "".join(parts), None, proposal, known, ok
 
 
 # CSS-animerad "tänker"-indikator: pulsande stjärna + roterande ord.
@@ -1898,8 +1956,7 @@ def _render_graph_panel(nodes: list[dict], state_key: str,
         ss[extra_key] = []
         st.rerun()
 
-    # Dokumentnoder som klickbara PDF-länkar — samma ?pdf=-mekanism som
-    # citatlänkarna i svaret (laddas i den gömda pdf_opener-iframen).
+    # Dokumentnoder som länkar till läsvyn, som citatlänkarna i svaret.
     doc_nodes = sorted((n for n in nodes if n["type"] == "Dokument"),
                        key=lambda n: n["namn"])
     if doc_nodes:
@@ -1908,7 +1965,7 @@ def _render_graph_panel(nodes: list[dict], state_key: str,
         for n in doc_nodes:
             pdf = _casebook_ui.find_pdf(ROOT, n["stem"])
             label = _html.escape(str(n["namn"]))
-            links.append(_citations.pdf_anchor(pdf, label, title=n["stem"])
+            links.append(_citations.reader_anchor(pdf, label, title=n["stem"])
                          if pdf else label)
         st.markdown("<br>".join(links), unsafe_allow_html=True)
     return height
@@ -2125,10 +2182,10 @@ def _escape_markdown(text: str) -> str:
 
 
 def _lead_source_markdown(belagg: dict) -> str:
-    """Ett belägg som PDF-länk när filen kan lösas, annars som text.
+    """Ett belägg som länk till läsvyn när filen kan lösas, annars som text.
 
     Källnamnet kommer från modellen och escapas innan det går in i HTML:en
-    (``pdf_anchor`` kräver en HTML-säker etikett). En källa som inte kan lösas
+    (``reader_anchor`` kräver en HTML-säker etikett). En källa som inte kan lösas
     förblir text — aldrig en gissad länk, samma regel som citaten."""
     source = str(belagg.get("source") or "")
     sida = belagg.get("page")
@@ -2137,10 +2194,10 @@ def _lead_source_markdown(belagg: dict) -> str:
     if pdf is None:
         _log.debug("spårbelägg utan PDF: %s — visas som text", source)
         return _html.escape(etikett)
-    lank: str = _citations.pdf_anchor(
+    lank: str = _citations.reader_anchor(
         pdf,
         _html.escape(etikett, quote=False),
-        title=f"Öppna {source}",
+        title=f"Läs {source}",
         page=int(sida) if sida else None,
     )
     return lank
@@ -2182,7 +2239,7 @@ def _render_lead_card(spar: dict, turn_idx: int) -> None:
         knapp_nyckel = f"lead_{lead_id}_{turn_idx}"
         if spar.get("status") == _utredningsspar.STATUS_GRAVD:
             st.button("Grävt", key=knapp_nyckel, disabled=True)
-        elif lead_id == ss.get("pending_lead_id"):
+        elif lead_id in (ss.get("pending_lead_id"), (ss.get("mcp_live") or {}).get("grav_id")):
             # Frågan körs i den här körningen; en andra klickning skulle avbryta den.
             st.button("Gräver…", key=knapp_nyckel, disabled=True)
         else:
@@ -2317,6 +2374,7 @@ def _render_mcp_tab(settings: dict[str, Any]) -> None:
         )
     with _new:
         if st.button("Ny konversation", use_container_width=True):
+            _cancel_answer("mcp_live")
             st.session_state.chat_history = []
             st.session_state.mcp_session_id = None
             st.session_state.openai_chat_messages = []
@@ -2338,7 +2396,12 @@ def _render_mcp_tab(settings: dict[str, Any]) -> None:
     for turn_idx, turn in enumerate(ss.chat_history):
         _render_chat_turn(turn, turn_idx)
 
-    chat_q = st.chat_input("Ställ en fråga till utredningsassistenten…")
+    chat_q = st.chat_input("Ställ en fråga till utredningsassistenten…",
+                           disabled=bool(ss.mcp_live))
+    if ss.mcp_live:
+        with st.chat_message("assistant"):
+            _finish_mcp_turn()
+        st.rerun()
     grav_id: int | None = None
     if chat_q and chat_q.strip():
         # En skriven fråga går före en köad Gräv-fråga, som då släpps.
@@ -2358,8 +2421,6 @@ def _render_mcp_tab(settings: dict[str, Any]) -> None:
     chat_q = chat_q.strip()
 
     ss.chat_history.append({"role": "user", "text": chat_q, "sources": []})
-    with st.chat_message("user"):
-        st.markdown(chat_q)
     # Spårsammanfattningen går med till modellen (så grävda spår inte föreslås
     # igen och öppna spår kan återknytas) men visas aldrig i chatten:
     # chat_history bär bara operatörens egen text.
@@ -2374,31 +2435,38 @@ def _render_mcp_tab(settings: dict[str, Any]) -> None:
         ]
     )
     modellfraga = f"{sammanfattning}\n\n{chat_q}" if sammanfattning else chat_q
-    with st.chat_message("assistant"):
-        centers: list[dict] | None = []
-        if backend["kind"] == "claude":
-            answer, new_id, proposal, tool_sources, ok = asyncio.run(
-                stream_mcp_to_string(modellfraga, ss.mcp_session_id, backend, settings)
-            )
-            ss.mcp_session_id = new_id
-        else:
-            if not ss.openai_chat_messages:
-                ss.openai_chat_messages.append(
-                    {"role": "system", "content": mcp_prompt()}
-                )
-            ss.openai_turn_starts.append(len(ss.openai_chat_messages))
-            ss.openai_chat_messages.append(
-                {"role": "user", "content": modellfraga}
-            )
-            answer, proposal, tool_sources, ok = asyncio.run(
-                stream_openai_mcp_to_string(backend, ss.openai_chat_messages, settings)
-            )
-        if show_graph:
-            # Lat: grafen byggs först när toggeln öppnas. Samma state_key som
-            # turen får i historiken efter append.
-            centers = _render_answer_graph(
-                answer, f"turn_{len(ss.chat_history)}", known_sources=tool_sources
-            )
+    info: dict[str, Any] = {"grav_id": grav_id, "kind": backend["kind"],
+                            "backend_name": backend_name, "model": backend["model"]}
+    if backend["kind"] == "claude":
+        resume_id = ss.mcp_session_id
+        ss.mcp_live = _start_answer(
+            lambda live: stream_mcp_to_string(modellfraga, resume_id, backend, settings, live),
+            **info)
+    else:
+        if not ss.openai_chat_messages:
+            ss.openai_chat_messages.append({"role": "system", "content": mcp_prompt()})
+        messages = ss.openai_chat_messages
+        ss.openai_turn_starts.append(len(messages))
+        messages.append({"role": "user", "content": modellfraga})
+        ss.mcp_live = _start_answer(
+            lambda live: stream_openai_mcp_to_string(backend, messages, settings, live), **info)
+    st.rerun()
+
+
+def _finish_mcp_turn() -> None:
+    """Vänta in det pågående utredningssvaret och lägg det i historiken."""
+    status_box = st.status("Söker i arkivet…", expanded=True)
+    pending = _follow_answer("mcp_live", st.empty(), status_box)
+    grav_id = pending["grav_id"]
+    try:
+        raw, new_id, proposal, tool_sources, ok = pending["live"].result()
+    except Exception as exc:  # noqa: BLE001 — frågan ska få ett svar i historiken
+        log_error("ask.mcp", pending["model"], str(exc))
+        raw, new_id, ok = f"*Fel i utredningsläget: {exc}*", None, False
+        proposal, tool_sources = {"leads": [], "counter_question": None}, set()
+    answer = _finish_answer(raw, tool_sources) if ok else _html.escape(raw, quote=False)
+    if pending["kind"] == "claude":
+        ss.mcp_session_id = new_id
 
     # Beläggen kontrolleras mot alla källor som setts i verktygssvar under
     # konversationen. Ett återanvänt spår behåller sina första belägg — de slås
@@ -2425,20 +2493,40 @@ def _render_mcp_tab(settings: dict[str, Any]) -> None:
             "role": "assistant",
             "text": answer,
             "sources": extract_cited_sources(answer, tool_sources),
-            "centers": centers,
-            "backend_name": backend_name,
-            "model": backend["model"],
+            "centers": [],
+            "backend_name": pending["backend_name"],
+            "model": pending["model"],
             "lead_ids": lead_ids,
             "counter_question": proposal.get("counter_question"),
         }
     )
-    if backend["kind"] != "claude":
+    if pending["kind"] != "claude":
         _trim_openai_chat_history(ss)
-    st.rerun()
 
 
-def _render_rag_tab(settings: dict[str, Any]) -> None:
-    """RAG-läget: en fråga, fast pipeline, ett svar.
+class _AnswerState:
+    """Ett läges fråga, träffar och svar i ``session_state``, med eget prefix.
+
+    RAG och jämförelsen delar kropp men inte svar: byter man läge ligger det
+    andra lägets svar kvar."""
+
+    def __init__(self, prefix: str) -> None:
+        object.__setattr__(self, "prefix", prefix)
+        for name, value in (("question", ""), ("hits", None), ("answer", ""),
+                            ("answer_centers", []), ("answer_backend_name", ""),
+                            ("answer_model", ""), ("rerank_metrics", None), ("rag_live", None)):
+            ss.setdefault(prefix + name, value)
+
+    def __getattr__(self, name: str) -> Any:
+        return ss[self.prefix + name]
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        ss[self.prefix + name] = value
+
+
+def _render_rag_tab(settings: dict[str, Any], *, compare: bool = False) -> None:
+    """RAG-läget: en fråga, fast pipeline, ett svar. Jämförelsen (``compare``)
+    är samma flöde med en instruktion som letar motstridiga uppgifter.
 
     Sökinställningarna ritas i sidofältet (bara när det här läget är valt) och
     kommer in färdiga via ``settings``."""
@@ -2450,12 +2538,21 @@ def _render_rag_tab(settings: dict[str, Any]) -> None:
     fuzzy_on: bool = settings["fuzzy_on"]
     fuzzy_threshold: float = settings["fuzzy_threshold"]
 
-    with st.form("ask"):
-        q = st.text_input("Din fråga", placeholder="Vem är Stig Engström?")
-        submitted = st.form_submit_button("Fråga", type="primary")
+    prefix = "jmf_" if compare else ""
+    state = _AnswerState(prefix)
+    live_key = f"{prefix}rag_live"
+    if compare:
+        st.caption("AI:n ställer källorna mot varandra och visar var de säger emot varandra.")
+    with st.form(f"{prefix}ask"):
+        q = st.text_input(
+            "Ämne att jämföra källorna kring" if compare else "Din fråga",
+            placeholder="Vart sprang gärningsmannen efter skotten?" if compare
+            else "Vem är Stig Engström?")
+        submitted = st.form_submit_button("Jämför" if compare else "Fråga", type="primary")
 
     if submitted and q.strip():
-        ss.question = q
+        _cancel_answer(live_key)
+        state.question = q
         with st.status("Söker i indexet…", expanded=False) as status:
             # Facetter prefiltrerar vektorsökningen så dokument utanför ofiltrerade
             # topp-K ändå kan ytas; samla valda entiteters stems först.
@@ -2488,7 +2585,7 @@ def _render_rag_tab(settings: dict[str, Any]) -> None:
                                 label="Inga dokument matchar filtret — ta bort händelse- eller uppslagsfiltret.",
                                 state="error",
                             )
-                            ss.hits, ss.answer, ss.rerank_metrics = None, "", None
+                            state.hits, state.answer, state.rerank_metrics = None, "", None
                             return
                         status.update(label="Söker bland dokument som matchar filtret…")
             where = _facets.sources_where_clause(facet_stems)
@@ -2511,14 +2608,14 @@ def _render_rag_tab(settings: dict[str, Any]) -> None:
                     )
                 else:
                     status.update(label="Inga träffar", state="error")
-                ss.hits, ss.answer, ss.rerank_metrics = None, "", None
+                state.hits, state.answer, state.rerank_metrics = None, "", None
                 return  # avbryt bara den här fliken, inte chatten
-            ss.rerank_metrics = None
+            state.rerank_metrics = None
             if reranker_mode == "bge":
                 status.update(label="Omrankar med BGE…")
                 started = time.perf_counter()
-                hits = rerank(q, hits, top_n)
-                ss.rerank_metrics = {
+                hits = rerank(q, hits, len(hits))
+                state.rerank_metrics = {
                     "name": "BGE",
                     "model": RERANK_MODEL,
                     "seconds": time.perf_counter() - started,
@@ -2527,77 +2624,62 @@ def _render_rag_tab(settings: dict[str, Any]) -> None:
             elif reranker_mode == "jev":
                 status.update(label="Omrankar med Jev via OpenRouter…")
                 try:
-                    hits, ss.rerank_metrics = rerank_jev(q, hits, top_n)
+                    hits, state.rerank_metrics = rerank_jev(q, hits, len(hits))
                 except (RuntimeError, ValueError) as exc:
                     log_error("ask.rerank_jev", q[:80], str(exc))
                     status.update(label=f"Jev-rerankingen misslyckades: {exc}", state="error")
-                    ss.hits, ss.answer, ss.rerank_metrics = None, "", None
+                    state.hits, state.answer, state.rerank_metrics = None, "", None
                     return
             else:
-                hits = hits[:top_n]
-                ss.rerank_metrics = {"name": "Ingen"}
+                state.rerank_metrics = {"name": "Ingen"}
+            found = len(hits)
+            hits = collapse_duplicates(hits, top_n)
+            _log.debug("RAG: %d träffar blev %d olika texter, %d kopior hänvisas", found,
+                       len(hits), sum(len(h["also_in"]) for h in hits))
             status.update(
                 label=f"Hittade {len(hits)} relevanta chunks", state="complete"
             )
-        ss.hits = hits
-        if ss.rerank_metrics:
-            st.caption(format_rerank_metrics(ss.rerank_metrics))
+        state.hits, state.answer, state.answer_centers = hits, "", []
+        state.answer_backend_name = backend_name
+        state.answer_model = backend["model"]
+        cfg = {**backend, "compare": compare}
+        state.rag_live = _start_answer(lambda live: stream_to_string(hits, q, cfg, live))
 
-        st.subheader(f"Svar ({backend_name})")
-        # Skapa placeholders i skärmordning (svar → graf → källor) innan
-        # asyncio.run() blockerar — _src_slot ersätter omedelbart ev. gamla
-        # källexpander från föregående sökning.
-        _stream_slot = st.empty()
-        _graph_slot = st.empty()
-        _src_slot = st.empty()
-        _stream_slot.markdown(_THINKING_HTML, unsafe_allow_html=True)
-        ss.answer = asyncio.run(stream_to_string(hits, q, backend, _stream_slot))
-        ss.answer_backend_name = backend_name
-        ss.answer_model = backend["model"]
-        with _src_slot.container():
-            _render_rag_sources(hits, "sub")
-        ss.answer_centers = []
-        if show_graph:
-            with _graph_slot.container():
-                # Lat: entitetsextraktionen körs först när användaren öppnar grafen.
-                ss.answer_centers = _render_answer_graph(
-                    ss.answer, "rag", known_sources={hit["source"] for hit in hits}
-                )
-        _casebook_ui.render_casebook_save(
-            casebook_conn,
-            question=q,
-            answer=ss.answer,
-            mode="rag",
-            backend_name=ss.answer_backend_name,
-            model=ss.answer_model,
-            sources=hits,
-            centers=ss.answer_centers,
-            key="rag_current",
-        )
+    if not state.hits:
+        return
+    st.markdown(f"**{_escape_markdown(state.question)}**")
+    if state.rerank_metrics:
+        st.caption(format_rerank_metrics(state.rerank_metrics))
+    if state.rag_live:
+        stream_slot = st.empty()
+        stream_slot.markdown(_THINKING_HTML, unsafe_allow_html=True)
+        _render_rag_sources(state.hits, f"{prefix}sub")
+        pending = _follow_answer(live_key, stream_slot)
+        try:
+            state.answer = _finish_answer(pending["live"].result(), hit_sources(state.hits))
+        except Exception as exc:  # noqa: BLE001 — källorna ska synas även utan svar
+            log_error("ask.rag", state.answer_model, str(exc))
+            state.answer = f"*Fel vid anrop till {state.answer_model}: {_html.escape(str(exc))}*"
+        st.rerun()
 
-    # Rendera resultat från session_state vid rerun från PDF-knappar (ej ny sökning).
-    # Bara i RAG-läget — MCP-chatten renderar sina källor inline per tur.
-    if ss.hits and not (submitted and q.strip()):
-        if ss.rerank_metrics:
-            st.caption(format_rerank_metrics(ss.rerank_metrics))
-        st.subheader("Svar")
-        st.markdown(ss.answer, unsafe_allow_html=True)
-        if show_graph:
-            ss.answer_centers = _render_answer_graph(
-                ss.answer, "rag", known_sources={hit["source"] for hit in ss.hits}
-            )
-        _casebook_ui.render_casebook_save(
-            casebook_conn,
-            question=ss.question,
-            answer=ss.answer,
-            mode="rag",
-            backend_name=ss.answer_backend_name,
-            model=ss.answer_model,
-            sources=ss.hits,
-            centers=ss.answer_centers,
-            key="rag_cached",
+    st.markdown(state.answer, unsafe_allow_html=True)
+    if show_graph:
+        # Lat: entitetsextraktionen körs först när användaren öppnar grafen.
+        state.answer_centers = _render_answer_graph(
+            state.answer, f"{prefix}rag", known_sources=hit_sources(state.hits)
         )
-        _render_rag_sources(ss.hits, "cached")
+    _casebook_ui.render_casebook_save(
+        casebook_conn,
+        question=f"Jämförelse: {state.question}" if compare else state.question,
+        answer=state.answer,
+        mode="jämförelse" if compare else "rag",
+        backend_name=state.answer_backend_name,
+        model=state.answer_model,
+        sources=state.hits,
+        centers=state.answer_centers,
+        key=f"{prefix}rag_cached",
+    )
+    _render_rag_sources(state.hits, f"{prefix}cached")
 
 
 # Bara den valda lägeskroppen ritas (lägesväljaren högst upp sparar valet).
@@ -2605,4 +2687,4 @@ def _render_rag_tab(settings: dict[str, Any]) -> None:
 if mode == MODE_MCP:
     _render_mcp_tab(sokval)
 else:
-    _render_rag_tab(sokval)
+    _render_rag_tab(sokval, compare=mode == MODE_COMPARE)

@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     start_neo4j()
-    cmd = [str(streamlit), "run", str(ROOT / "src" / "Utredning.py"), *args]
+    cmd = [str(streamlit), "run", str(ROOT / "src" / "webapp.py"), *args]
     os.execvpe(str(streamlit), cmd, os.environ)
     return 0
 

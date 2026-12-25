@@ -3,7 +3,7 @@
 Neo4j-frågorna hålls tunna; transformationen rad→noder/kanter och
 Cytoscape-konverteringen är rena funktioner (testbara utan Neo4j).
 Renderingen sker med st-link-analysis i ``Utredning.py`` (svarsgrafen) och
-``src/pages/3_Graf.py`` (grafsidan).
+``src/sidor/3_Graf.py`` (grafsidan).
 """
 from __future__ import annotations
 

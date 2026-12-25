@@ -1,47 +1,96 @@
-"""Hjälpfunktioner för manuell granskning av sökträffar."""
+"""Söksidans träffar: stavningsvarianter, gruppering per dokument och utdrag."""
 
 from __future__ import annotations
 
+import html
 import re
-from pathlib import Path
+from collections.abc import Iterable, Mapping
 
 
-def _source_stem(hit: dict) -> str:
-    raw_source = str(hit.get("source") or "").strip()
-    if not raw_source:
-        return "Källa"
-    return Path(raw_source).stem
+def _query_words(query: str) -> re.Pattern[str] | None:
+    """Mönster för frågans ord, även som ordbörjan. Korta ord ("på") markeras inte."""
+    words = {w for w in re.findall(r"[\w-]+", query) if len(w) > 2}
+    if not words:
+        return None
+    longest_first = sorted(words, key=len, reverse=True)
+    return re.compile(r"\b(?:" + "|".join(map(re.escape, longest_first)) + ")", re.IGNORECASE)
 
 
-def hit_key(hit: dict) -> str:
-    """Bygg en stabil valnyckel för en sökträff."""
-    source = str(hit.get("source") or "")
-    page = int(hit.get("page") or 0)
-    chunk_idx = int(hit.get("chunk_idx") or -1)
-    return f"{source}:{page}:{chunk_idx}"
-
-
-def hit_title(hit: dict) -> str:
-    """Formatera en tydlig träffrubrik för manuell granskning."""
-    nr = str(hit.get("nr") or "").strip()
-    page = hit.get("page")
-    title = str(hit.get("titel") or hit.get("title") or _source_stem(hit)).strip()
-
-    parts = []
-    if nr:
-        parts.append(f"Nr {nr}")
-    if page:
-        parts.append(f"sida {int(page)}")
-
-    prefix = ", ".join(parts)
-    return f"{prefix} — {title}" if prefix else title
-
-
-def hit_excerpt(hit: dict, max_chars: int = 500) -> str:
-    """Skapa ett kompakt utdrag med kollapsat blankutrymme."""
+def marked_excerpt(hit: dict, query: str, max_chars: int = 420) -> str:
+    """Utdrag kring frågans första ord som escapad HTML, med orden i ``<mark>``."""
     text = re.sub(r"\s+", " ", str(hit.get("text") or "")).strip()
-    if max_chars < 4:
-        return text[:max_chars]
-    if len(text) <= max_chars:
-        return text
-    return f"{text[: max_chars - 3].rstrip()}..."
+    pattern = _query_words(query)
+    first = pattern.search(text) if pattern else None
+    start = 0
+    if first and first.end() > max_chars:
+        start = text.rfind(" ", 0, max(0, first.start() - max_chars // 3)) + 1
+    end = start + max_chars
+    piece = text[start:end]
+    parts = ["…"] if start else []
+    last = 0
+    for match in pattern.finditer(piece) if pattern else ():
+        parts += [html.escape(piece[last:match.start()], quote=False),
+                  f"<mark>{html.escape(match.group(), quote=False)}</mark>"]
+        last = match.end()
+    parts.append(html.escape(piece[last:], quote=False))
+    if end < len(text):
+        parts.append("…")
+    return "".join(parts)
+
+
+def _fold(text: str) -> str:
+    """Gemener med dubblerade bokstäver hopslagna: Jeppsson och Jeppson blir lika.
+    Siffror rörs inte, så dokumentnummer förblir exakta."""
+    return re.sub(r"([^\W\d_])\1+", r"\1", text.casefold())
+
+
+def spelling_variants(query: str, labels: Iterable[str]) -> list[str]:
+    """Andra stavningar av frågans ord som förekommer i arkivets egna titlar."""
+    words = {w.casefold() for w in re.findall(r"[^\W\d_]{4,}", query)}
+    folded = {_fold(w) for w in words}
+    archive = {w.casefold() for label in labels for w in re.findall(r"[^\W\d_]{4,}", label)}
+    return sorted(w for w in archive - words if _fold(w) in folded)
+
+
+def title_matches(query: str, labels: Mapping[str, str]) -> list[str]:
+    """Dokument vars titel innehåller alla frågans ord, oavsett dubbelteckning."""
+    words = _fold(query).split()
+    return [stem for stem, label in labels.items()
+            if all(word in _fold(f"{label} {stem}") for word in words)]
+
+
+def group_by_document(hits: list[dict], titles: list[str]) -> list[dict]:
+    """En post per dokument av text- och titelträffar, bäst först.
+
+    Varje sida tas med en gång, med sitt bästa avsnitt.
+    Listorna vägs ihop på plats (RRF), så dokument med träff i båda hamnar överst.
+    Titlar som redan visas som kopia av en textträff tas inte med."""
+    docs: dict[str, dict] = {}
+    scores: dict[str, float] = {}
+    copies: set[str] = set()
+    for hit in hits:
+        stem = str(hit["source"]).removesuffix(".txt")
+        if stem not in docs:
+            scores[stem] = 1 / (60 + len(docs))
+            docs[stem] = {"stem": stem, "in_title": False, "hits": []}
+        if all(hit["page"] != shown["page"] for shown in docs[stem]["hits"]):
+            docs[stem]["hits"].append(hit)
+        copies |= {str(c["source"]).removesuffix(".txt") for c in hit.get("also_in") or []}
+    for rank, stem in enumerate(titles):
+        if stem not in docs:
+            if stem in copies:
+                continue
+            docs[stem] = {"stem": stem, "in_title": False, "hits": []}
+        docs[stem]["in_title"] = True
+        scores[stem] = scores.get(stem, 0.0) + 1 / (60 + rank)
+    return sorted(docs.values(), key=lambda doc: -scores[doc["stem"]])
+
+
+def match_reason(doc: dict, query: str) -> str:
+    """Varför dokumentet finns i träfflistan, i ord."""
+    pattern = _query_words(query)
+    in_text = pattern is not None and any(
+        pattern.search(str(hit.get("text") or "")) for hit in doc["hits"])
+    if doc["in_title"]:
+        return "Träff i titel och text" if in_text else "Träff i titeln"
+    return "Träff i texten" if in_text else "Liknande innehåll, sökordet finns inte i avsnittet"

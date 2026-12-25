@@ -29,7 +29,7 @@ NOT_DB_ATTRIBUTES: dict[str, str] = {
     "create_table": "LanceDB-anslutning (rag/ingest.py)",
     "drop_table": "LanceDB-anslutning (rag/ingest.py)",
     "list_tables": "LanceDB-anslutning (rag/ingest.py, rag/ask.py, rag/mcp_server.py, Utredning.py)",
-    "open_table": "LanceDB-anslutning (rag/ask.py, rag/mcp_server.py, Utredning.py, pages/6_Jämförelse.py)",
+    "open_table": "LanceDB-anslutning (rag/ask.py, rag/mcp_server.py, Utredning.py, sidor/0_Sök.py)",
 }
 
 

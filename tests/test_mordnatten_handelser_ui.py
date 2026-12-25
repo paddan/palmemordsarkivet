@@ -14,7 +14,7 @@ from streamlit.testing.v1 import AppTest
 
 from ontologi.config import ROOT, load_config
 
-PAGE = Path(__file__).resolve().parents[1] / "src/pages/7_Mordnatten.py"
+PAGE = Path(__file__).resolve().parents[1] / "src/sidor/7_Mordnatten.py"
 STEM = "12 — Förhör med Anna — 1986-03-01"
 SIDA_1 = "Första sidan.\n"
 SIDA_2 = "Vittnet såg en man\nvid Tunnelgatan klockan 23.21.\nSedan sprang han.\n"

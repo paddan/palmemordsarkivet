@@ -419,15 +419,9 @@ def test_rag_sparar_citerade_sidor_for_granskningskon(sida: AppTest, monkeypatch
     state = {CITED_PAGES_KEY: {previous}}
     monkeypatch.setattr(utredning.st, "session_state", state)
     monkeypatch.setattr(utredning, "build_nr_to_pdf", lambda: {"281": Path(f"{stem}.pdf")})
-    monkeypatch.setattr(utredning, "format_context", lambda _: "ursprungligt utdrag")
 
-    async def fake_stream(user_msg, placeholder, parts, cfg):
-        parts.append("[Nr 281, sida 2, 3] och [samma dokument, sida 4].")
-
-    monkeypatch.setattr(utredning, "stream_openai", fake_stream)
-    result = asyncio.run(utredning.stream_to_string(
-        [{"source": f"{stem}.txt"}], "Fråga", {"kind": "openai"}, _Box(),
-    ))
+    result = utredning._finish_answer(
+        "[Nr 281, sida 2, 3] och [samma dokument, sida 4].", {f"{stem}.txt"})
     assert "<a href=" in result
     assert state[CITED_PAGES_KEY] == {previous, (stem, 2), (stem, 3), (stem, 4)}
 
@@ -1624,7 +1618,7 @@ def test_spårbelagg_lankas_eller_visas_som_escapad_text(monkeypatch, tmp_path) 
     )
 
     lank = Utredning._lead_source_markdown({"source": "a.txt", "page": 2})
-    assert lank.startswith("<a ") and "&page=2" in lank and "[a.txt, sida 2]" in lank
+    assert lank.startswith("<a ") and "page=2" in lank and "[a.txt, sida 2]" in lank
 
     text = Utredning._lead_source_markdown({"source": "<b>x</b>.txt", "page": 1})
     assert "<a " not in text and "<b>" not in text

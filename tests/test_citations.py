@@ -117,7 +117,7 @@ def test_linkify_single_match_renders_anchor(tmp_path: Path) -> None:
     out = linkify_citations("Se [Nr 281, sida 4].", mapping)
     assert "<a href=" in out
     assert "[Nr 281, sida 4]" in out
-    assert "&page=4" in out
+    assert "&amp;page=4" in out
 
 
 def test_linkify_escapes_unknown_html_but_keeps_citation_anchor(tmp_path: Path) -> None:
@@ -188,7 +188,7 @@ def test_linkify_wpu_reference_with_joined_title_suffix(tmp_path: Path) -> None:
 
 
 def test_linkify_reference_without_page_links_the_file(tmp_path: Path) -> None:
-    """"[Nr 582.1]" (hela filen, ingen sida) ska bli en länk utan #page."""
+    """"[Nr 582.1]" (hela filen, ingen sida) ska bli en länk till första sidan."""
     mapping = _mapping(tmp_path, ["582.1 — Samtliga erkännanden"])
 
     out = linkify_citations(
@@ -197,7 +197,7 @@ def test_linkify_reference_without_page_links_the_file(tmp_path: Path) -> None:
 
     assert out.count("<a href=") == 1
     assert "[Nr 582.1]</a>" in out
-    assert "&page=" not in out
+    assert "&amp;page=1\"" in out
 
 
 def test_linkify_reference_without_page_but_with_title(tmp_path: Path) -> None:
@@ -206,7 +206,7 @@ def test_linkify_reference_without_page_but_with_title(tmp_path: Path) -> None:
     out = linkify_citations('[Nr 582.1, "Samtliga erkännanden"]', mapping)
 
     assert out.count("<a href=") == 1
-    assert "&page=" not in out
+    assert "&amp;page=1\"" in out
 
 
 def test_linkify_bare_number_outside_brackets_left_untouched(tmp_path: Path) -> None:
@@ -224,7 +224,7 @@ def test_linkify_page_list_stays_inside_one_anchor(tmp_path: Path) -> None:
 
     assert out.count("<a href=") == 1
     assert "[Nr 1322.26, sida 103, 112]</a>" in out
-    assert "&page=103" in out
+    assert "&amp;page=103" in out
 
 
 def test_linkify_multiple_references_inside_same_brackets(tmp_path: Path) -> None:
@@ -331,10 +331,9 @@ def _hrefs(out: str) -> list[str]:
 
 
 def _href_for(pdf: Path, page: int | None) -> str:
-    import base64
+    from urllib.parse import urlencode
 
-    token = base64.urlsafe_b64encode(str(pdf).encode()).decode().rstrip("=")
-    return f"?pdf={token}" + (f"&page={page}" if page else "")
+    return "/L%C3%A4s?" + urlencode({"doc": pdf.stem, "page": page or 1}).replace("&", "&amp;")
 
 
 def test_linkify_truncated_unique_prefix_links_pdf_and_page(tmp_path: Path) -> None:

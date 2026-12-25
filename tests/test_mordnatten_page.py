@@ -9,7 +9,7 @@ from types import ModuleType, SimpleNamespace
 import pytest
 from streamlit.testing.v1 import AppTest
 
-PAGE = Path(__file__).resolve().parents[1] / "src/pages/7_Mordnatten.py"
+PAGE = Path(__file__).resolve().parents[1] / "src/sidor/7_Mordnatten.py"
 
 
 @pytest.fixture

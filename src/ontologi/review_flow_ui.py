@@ -1,6 +1,6 @@
 """Mordnattens guidade granskning i Streamlit: ① Förbered, ② Granska, ③ Kontrollera kvalitet.
 
-Sidan (`pages/7_Mordnatten.py`) skickar in sina egna ritare och beslutsfunktion;
+Sidan (`sidor/7_Mordnatten.py`) skickar in sina egna ritare och beslutsfunktion;
 den här modulen äger flödet, filtren och jobbstarten. All SQL ligger i `db`.
 Källan ritas alltid av sidans `_source` (`source_view.render_source`: citatet i
 sitt sammanhang, hela sidan hopfälld och PDF-länk med markering).

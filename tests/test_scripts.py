@@ -243,23 +243,17 @@ def test_setup_tessdata_help_exits_0() -> None:
 
 def test_graph_page_handles_missing_link_analysis_import() -> None:
     project_root = Path(__file__).resolve().parents[1]
-    text = (project_root / "src" / "pages" / "3_Graf.py").read_text(encoding="utf-8")
+    text = (project_root / "src" / "sidor" / "3_Graf.py").read_text(encoding="utf-8")
     assert "except ImportError" in text
     assert "st-link-analysis" in text
 
 
 def test_graph_page_accepts_casebook_centers_query_param() -> None:
     project_root = Path(__file__).resolve().parents[1]
-    text = (project_root / "src" / "pages" / "3_Graf.py").read_text(encoding="utf-8")
+    text = (project_root / "src" / "sidor" / "3_Graf.py").read_text(encoding="utf-8")
     assert "decode_graph_centers_param" in text
     assert 'st.query_params.get("centers")' in text
     assert "linked_centers" in text
-
-
-def test_compare_page_installs_shared_pdf_opener_for_citation_links() -> None:
-    project_root = Path(__file__).resolve().parents[1]
-    text = (project_root / "src" / "pages" / "6_Jämförelse.py").read_text(encoding="utf-8")
-    assert "_casebook_ui.render_pdf_opener(ROOT)" in text
 
 
 def test_utredning_installs_shared_pdf_opener_for_citation_links() -> None:
@@ -299,9 +293,9 @@ def test_utredning_reports_token_usage_for_every_llm_path() -> None:
     project_root = Path(__file__).resolve().parents[1]
     text = (project_root / "src" / "Utredning.py").read_text(encoding="utf-8")
 
-    # 1 definition + fyra anrop (stream_mcp, stream_claude, stream_openai,
-    # stream_openai_mcp).
-    assert text.count("_record_usage(") == 5
+    # 1 definition + fyra vägar (stream_mcp, stream_claude, stream_openai,
+    # stream_openai_mcp) + bokföringen när ett bakgrundssvar hämtas (_follow_answer).
+    assert text.count("_record_usage(") == 6
     assert 'stream_options={"include_usage": True}' in text
     assert "_llm_usage.usage_from_openai(response.usage)" in text
     assert "message.total_cost_usd" in text
@@ -344,7 +338,7 @@ def test_every_page_uses_the_shared_compact_header() -> None:
     assert '[data-testid="stWidgetLabel"] [data-testid="stTooltipIcon"]' in shared
     assert "margin-left: 0;" in shared
 
-    for sida in [src / "Utredning.py", *sorted((src / "pages").glob("*.py"))]:
+    for sida in [src / "Utredning.py", *sorted((src / "sidor").glob("*.py"))]:
         text = sida.read_text(encoding="utf-8")
         assert "st.title(" not in text, f"{sida.name} har kvar st.title"
         assert "palme-header" not in text, f"{sida.name} duplicerar CSS:en"
@@ -357,7 +351,7 @@ def test_utredning_header_shows_the_index_size() -> None:
     project_root = Path(__file__).resolve().parents[1]
     text = (project_root / "src" / "Utredning.py").read_text(encoding="utf-8")
 
-    assert '"Palmemordsarkivet",' in text
+    assert 'render_page_header(\n    "Fråga",' in text
     assert "index: {table.count_rows():,} chunks" in text
 
 
@@ -366,11 +360,11 @@ def test_utredning_selects_mode_without_st_tabs() -> None:
     project_root = Path(__file__).resolve().parents[1]
     text = (project_root / "src" / "Utredning.py").read_text(encoding="utf-8")
 
-    assert "_MODES = [MODE_RAG, MODE_MCP]" in text
+    assert "_MODES = [MODE_RAG, MODE_MCP, MODE_COMPARE]" in text
     assert 'st.segmented_control(' in text
     assert 'key="main_mode"' in text
     assert "    _render_mcp_tab(sokval)" in text
-    assert "    _render_rag_tab(sokval)" in text
+    assert "    _render_rag_tab(sokval, compare=mode == MODE_COMPARE)" in text
     # Toggeln och dess synk mot RAG-kontrollerna ska vara borta.
     assert "mcp_mode" not in text
     assert "_on_mcp_change" not in text
@@ -405,7 +399,7 @@ def test_utredning_mcp_controls_live_in_the_sidebar_only_in_mcp_mode() -> None:
         assert f'key="{key}"' in settings, f"{key} saknas — valet tappas vid lägesbyte"
 
     # Båda sektionerna ritas bara för sitt eget läge.
-    assert "else _render_mcp_settings(" in text and "_render_mcp_settings(\n                _all_llm[\"profiles\"]" in text
+    assert '_render_mcp_settings(_all_llm["profiles"]) if mode == MODE_MCP' in text
     assert "if mode == MODE_MCP:" in text
 
 
@@ -427,7 +421,7 @@ def test_utredning_rag_controls_live_in_the_sidebar_only_in_rag_mode() -> None:
     project_root = Path(__file__).resolve().parents[1]
     text = (project_root / "src" / "Utredning.py").read_text(encoding="utf-8")
 
-    settings = text.split("def _render_rag_settings()", 1)[1].split("\ndef ", 1)[0]
+    settings = text.split("def _render_rag_settings(", 1)[1].split("\ndef ", 1)[0]
     assert 'st.expander("Sökinställningar", expanded=False)' in settings
     for label in (
         "Reranker",
@@ -443,12 +437,13 @@ def test_utredning_rag_controls_live_in_the_sidebar_only_in_rag_mode() -> None:
     # hade användarens val tyst återställts vid varje växling tillbaka.
     for key in (
         "rag_top_k",
-        "rag_top_n",
         "rag_facets",
         "rag_fuzzy_on",
         "rag_fuzzy_threshold",
     ):
         assert f'key="{key}"' in settings, f"{key} saknas — valet tappas vid lägesbyte"
+    # RAG och jämförelsen har var sitt antal källor.
+    assert "key=top_n_key" in settings
 
     # RAG-kroppen äger inte längre widgetsarna — den får dem färdiga.
     rag_tab = text.split("def _render_rag_tab(", 1)[1]
@@ -457,7 +452,7 @@ def test_utredning_rag_controls_live_in_the_sidebar_only_in_rag_mode() -> None:
 
     sidebar = text.split("with st.sidebar:", 1)[1].split("def _render_mcp_tab(", 1)[0]
     assert "Visa kunskapsgraf" in sidebar
-    settings_call = "_render_rag_settings() if mode == MODE_RAG else _render_mcp_settings("
+    settings_call = 'else _render_rag_settings("jmf_top_n" if mode == MODE_COMPARE else "rag_top_n")'
     assert settings_call in sidebar
     # Token- och kostnadspanelen ska ligga absolut i sidofältets botten medan
     # den separata innehållscontainern scrollar och reserverar plats under sig.
@@ -567,22 +562,10 @@ def test_answer_graph_reuses_cached_centers_only_for_the_same_answer() -> None:
     )
 
 
-def test_compare_page_keeps_result_in_session_state() -> None:
-    """Regression: jämförelseresultatet låg bara i lokala variabler och
-    raderades av varje rerun (bokmärke, PDF-knapp, sidofältsändring)."""
-    project_root = Path(__file__).resolve().parents[1]
-    text = (project_root / "src" / "pages" / "6_Jämförelse.py").read_text(encoding="utf-8")
-
-    assert 'st.session_state["compare_result"]' in text
-    render_block = text.split("result = st.session_state.get", 1)[1]
-    assert 'st.markdown(result["answer"]' in render_block
-    assert "render_source_cards" in render_block
-
-
 def test_admin_page_has_a_log_tab_that_owns_all_logging() -> None:
     """All loggning ska samlas i Logg-fliken, inte renderas löst på sidan."""
     project_root = Path(__file__).resolve().parents[1]
-    text = (project_root / "src" / "pages" / "8_Admin.py").read_text(encoding="utf-8")
+    text = (project_root / "src" / "sidor" / "8_Admin.py").read_text(encoding="utf-8")
 
     assert '"Logg"' in text.split("tab_names = ", 1)[1].split("\n", 1)[0]
     assert 'render_log_tab(recent_jobs)' in text

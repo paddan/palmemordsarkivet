@@ -11,6 +11,7 @@ import html
 import json
 import re
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 import web_log
 
@@ -260,14 +261,34 @@ def pdf_anchor(
     )
 
 
+READER_PATH = "/" + quote("Läs")
+# En namngiven flik: läsvyn öppnas bredvid svaret och återanvänds av nästa citat.
+READER_TARGET = "palme_las"
+
+
+def reader_params(source: str, page: int | None = None) -> dict[str, str]:
+    """Query-parametrar som öppnar ``source`` (stam eller textfil) i läsvyn."""
+    return {"doc": source.removesuffix(".txt"), "page": str(int(page) if page else 1)}
+
+
+def reader_anchor(
+    pdf: Path, label: str, title: str = "Läs sidan", page: int | None = None,
+) -> str:
+    """HTML-länk som öppnar dokumentet i läsvyn, i en egen flik så att svaret
+    ligger kvar. ``label`` ska redan vara HTML-säker."""
+    href = html.escape(f"{READER_PATH}?{urlencode(reader_params(pdf.stem, page))}", quote=True)
+    return (
+        f'<a href="{href}" target="{READER_TARGET}" '
+        f'style="{_LINK_STYLE}" title="{html.escape(title, quote=True)}">{label}</a>'
+    )
+
+
 def linkify_citations(
     text: str,
     mapping: dict[str, Path],
     known_sources: set[str] | None = None,
 ) -> str:
-    """Förvandla "Nr X, sida Y" till små inline-knappar som öppnar PDF i
-    ny webbläsarflik via ?pdf=<base64>&page=N-handlern på sidan som renderar
-    svaret.
+    """Förvandla "Nr X, sida Y" till små inline-knappar som öppnar sidan i läsvyn.
     Fungerar i både RAG- och MCP-läge — slår upp nr → PDF via ``mapping``.
 
     ``known_sources`` (källfilnamn som faktiskt hämtades för svaret, finns bara
@@ -284,7 +305,7 @@ def linkify_citations(
     prev: tuple[Path, int | None] | None = None
 
     def _anchor(pdf: Path, label: str, title: str, page: int | None) -> str:
-        return pdf_anchor(pdf, label, title, page=page)
+        return reader_anchor(pdf, label, title, page=page)
 
     def repl(m: re.Match) -> str:
         nonlocal prev
@@ -298,7 +319,7 @@ def linkify_citations(
             if page is None and m.group("back") == "sida":
                 page = prev_page
             prev = (pdf, page if page is not None else prev_page)
-            return _anchor(pdf, label, "Öppna PDF", page)
+            return _anchor(pdf, label, "Läs sidan", page)
         nr = _cite_nr(m)
         page = _cite_page(m)
         cands = _citation_pdfs(m, mapping, known_sources)
@@ -307,7 +328,7 @@ def linkify_citations(
             return label
         if len(cands) == 1:
             prev = (cands[0], page)
-            return _anchor(cands[0], label, "Öppna PDF", page)
+            return _anchor(cands[0], label, "Läs sidan", page)
         prev = None
         # Genuint tvetydigt nr (flera dokument delar prefix): en länk per fil,
         # märkt med den särskiljande titeldelen ur stammen.

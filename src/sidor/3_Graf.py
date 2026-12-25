@@ -104,7 +104,7 @@ if use_linked_centers:
     seed_centers = linked_centers
     seed_key = tuple(sorted((c["label"], c["norm"]) for c in seed_centers))
     st.caption(
-        "Återskapad från utredningspärmen: "
+        "Visar: "
         + ", ".join(f"{c['namn']} ({c['label']})" for c in seed_centers)
     )
 else:

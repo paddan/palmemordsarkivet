@@ -6,6 +6,8 @@ historiska läsningar och en renderad sidbild med ritade layoutramar.
 """
 from __future__ import annotations
 
+import html
+import re
 import sqlite3
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -156,6 +158,17 @@ def reviewable_documents(rows: Iterable[sqlite3.Row], root: Path) -> list[str]:
     return stems
 
 
+def document_labels(conn: sqlite3.Connection, root: Path) -> dict[str, str]:
+    """Stam → läsbar titel ("nr · titel · datum") för alla dokument med läsbar text."""
+    meta = {row["pdf_stem"]: row for row in state_db.list_document_meta(conn)}
+    labels = {}
+    for stem in reviewable_documents(state_db.list_documents_for_review(conn), root):
+        row = meta.get(stem)
+        parts = [row["nr"], row["titel"], row["dokumentdatum"]] if row else [stem]
+        labels[stem] = " · ".join(str(p) for p in parts if p)
+    return labels
+
+
 def file_page(root: Path, pdf_stem: str, page_num: int) -> str | None:
     """Sidans gällande text ur textfilen (split på ``\\f``), eller ``None``."""
     txt = root / "generated" / "text" / f"{pdf_stem}.txt"
@@ -173,6 +186,51 @@ def text_page_count(root: Path, pdf_stem: str) -> int | None:
     if not txt.exists():
         return None
     return len(txt.read_text(encoding="utf-8").split("\f"))
+
+
+@dataclass(frozen=True)
+class PageHit:
+    """En sida i ett dokument där sökordet förekommer."""
+
+    page: int
+    count: int
+    excerpt: str
+
+
+def _query_pattern(query: str) -> re.Pattern[str] | None:
+    """Skiftlägesokänsligt mönster där blanksteg i frågan även matchar radbrytningar."""
+    words = query.split()
+    return re.compile(r"\s+".join(map(re.escape, words)), re.IGNORECASE) if words else None
+
+
+def find_in_document(root: Path, pdf_stem: str, query: str, context: int = 60) -> list[PageHit]:
+    """Sidorna där ``query`` finns i dokumentets gällande text, i sidordning."""
+    pattern = _query_pattern(query)
+    txt = root / "generated" / "text" / f"{pdf_stem}.txt"
+    if pattern is None or not txt.exists():
+        return []
+    hits = []
+    for number, text in enumerate(txt.read_text(encoding="utf-8").split("\f"), start=1):
+        found = list(pattern.finditer(text))
+        if found:
+            first = found[0]
+            around = text[max(0, first.start() - context): first.end() + context]
+            hits.append(PageHit(number, len(found), " ".join(around.split())))
+    return hits
+
+
+def page_text_html(text: str, query: str = "") -> str:
+    """Sidtexten som escapad HTML med ``query`` markerad — OCR-text tolkas aldrig som HTML."""
+    pattern = _query_pattern(query)
+    if pattern is None:
+        return html.escape(text)
+    parts = []
+    end = 0
+    for match in pattern.finditer(text):
+        parts += [html.escape(text[end:match.start()]),
+                  f"<mark>{html.escape(match.group())}</mark>"]
+        end = match.end()
+    return "".join([*parts, html.escape(text[end:])])
 
 
 def load_page_view(
