@@ -1623,3 +1623,25 @@ def test_spårbelagg_lankas_eller_visas_som_escapad_text(monkeypatch, tmp_path) 
     text = Utredning._lead_source_markdown({"source": "<b>x</b>.txt", "page": 1})
     assert "<a " not in text and "<b>" not in text
     assert "&lt;b&gt;x&lt;/b&gt;.txt" in text
+
+
+def test_rag_soker_aven_pa_felstavade_ord(sida: AppTest, monkeypatch) -> None:
+    fel = {"source": "2 — B.txt", "page": 1, "chunk_idx": 0, "nr": "2", "titel": "B",
+           "text": "en polissannen", "misspelled": {"polissannen": "polismannen"}}
+    fragor: list[str] = []
+    monkeypatch.setattr("spelling.open_table", lambda base: "rättad")
+    monkeypatch.setattr("ask.search", lambda *a, **k: [])
+    monkeypatch.setattr("ask.search_misspelled",
+                        lambda table, q, k, where=None: fragor.append(q) or [fel])
+    omrankat: list[list[dict]] = []
+
+    def rerank(q, found, n):
+        omrankat.append(found)
+        raise RuntimeError("stoppa före modellanropet")
+
+    monkeypatch.setattr("ask.rerank", rerank)
+    _run(sida, RAG)
+    next(w for w in sida.text_input if w.label == "Din fråga").set_value("Vad gjorde polismannen?")
+    next(w for w in sida.button if w.label == "Fråga").click().run()
+    assert fragor == ["Vad gjorde polismannen?"]
+    assert omrankat == [[fel]]

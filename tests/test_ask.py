@@ -528,3 +528,17 @@ def test_import_av_ask_drar_inte_in_mcp_servern() -> None:
         env={**os.environ, "PYTHONPATH": str(rot / "src")},
     )
     assert "INTE_IMPORTERAD" in resultat.stdout
+
+
+def test_hybrid_search_adds_hits_on_misspelled_words(monkeypatch) -> None:
+    import ask
+
+    found = _hit("fel.txt", 1, 0) | {"misspelled": {"telelon": "telefon"}}
+    both = _hit("a.txt", 1, 0) | {"misspelled": {"x": "y"}}
+    monkeypatch.setattr(ask, "search_misspelled", lambda table, q, k, where=None: [found, both])
+    table = _FakeTable(vec_rows=[_hit("a.txt", 1, 0)], fts_rows=[])
+
+    hits = search_hybrid(table, _FakeModel(), "telefon", top_k=5, corrected=object())
+
+    assert [(h["source"], h["misspelled"]) for h in hits] == [
+        ("a.txt", {"x": "y"}), ("fel.txt", {"telelon": "telefon"})]

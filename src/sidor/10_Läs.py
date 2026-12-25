@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import casebook_ui as _casebook_ui  # noqa: E402
 import db  # noqa: E402
 import page_review as _page_review  # noqa: E402
+import spelling as _spelling  # noqa: E402
 import translate as _translate  # noqa: E402
 from citations import reader_params  # noqa: E402
 from page_quality import LANGUAGE_NAMES  # noqa: E402
@@ -32,7 +33,7 @@ st.set_page_config(page_title="Palmemordsarkivet — Läs", layout="wide")
 _casebook_ui.render_page_header("Läs", "PDF-sidan bredvid texten")
 st.markdown(
     "<style>.palme-sida{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;"
-    "font-size:.95rem}</style>",
+    "font-size:.95rem}.palme-stavning{text-decoration:underline dotted;cursor:help}</style>",
     unsafe_allow_html=True,
 )
 
@@ -40,9 +41,10 @@ root: Path = _page_review.PROJECT_ROOT
 conn = _casebook_ui.state_conn()
 
 
-def _show_text(text: str, query: str) -> None:
+def _show_text(text: str, query: str, corrections: dict[str, str] | None = None) -> None:
     # Radbrytningar som entiteter: en tomrad hade annars avslutat HTML-blocket i Markdown.
-    body = _page_review.page_text_html(text, query).replace("\n", "&#10;").replace("$", "&#36;")
+    body = _page_review.page_text_html(text, query, corrections)
+    body = body.replace("\n", "&#10;").replace("$", "&#36;")
     st.markdown(f'<div class="palme-sida">{body}</div>', unsafe_allow_html=True)
 
 
@@ -173,7 +175,10 @@ with hoger:
     if view.current_text is None or not view.current_text.strip():
         st.info("Sidan har ingen text.")
     elif (translation := _translate.page_translation(conn, view.current_text)) is None:
-        _show_text(view.current_text, query)
+        # Troliga felstavningar visas bara som tips; texten är alltid den lästa.
+        _show_text(view.current_text, query, _spelling.corrections_for(
+            view.current_text,
+            _spelling.load_corrections(root / "generated" / "spelling.json")))
     else:
         swedish, original = st.tabs(["Svensk översättning", "Original"])
         with swedish:

@@ -18,7 +18,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +28,7 @@ from sentence_transformers import SentenceTransformer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import db as state_db  # noqa: E402
+import spelling  # noqa: E402
 from dokumentmeta import lance_name_fields, parse_stem  # noqa: E402
 from normalize_text import markdown_is_fresh, normalize_markdown  # noqa: E402
 from page_quality import LANGUAGE_NAMES  # noqa: E402
@@ -963,6 +964,41 @@ def _bygg_fts_index(table, ctx: Any) -> None:
         )
 
 
+def _swedish_texts(state_conn, text_dir: Path) -> Iterator[str]:
+    """Texten på varje sida som kvalitetssteget bedömt vara på svenska."""
+    for stem, pages in state_db.list_swedish_pages(state_conn).items():
+        path = text_dir / f"{stem}.txt"
+        if not path.is_file():
+            continue
+        for number, text in enumerate(split_pages(path.read_text(encoding="utf-8",
+                                                                 errors="replace")), start=1):
+            if number in pages:
+                yield text
+
+
+def _update_misspellings(db, table, state_conn, text_dir: Path, path: Path,
+                         only_stems: Collection[str] | None, ctx: Any) -> None:
+    """Räkna om de troliga felstavningarna och gör dem sökbara.
+
+    Vid indexering av enstaka dokument används de sparade förslagen. Ett fel här
+    fäller aldrig indexeringen: utan tabellen fungerar sökningen som vanligt.
+    """
+    try:
+        if only_stems is None:
+            corrections = spelling.build_corrections(_swedish_texts(state_conn, text_dir))
+            spelling.save_corrections(path, corrections)
+            rows = spelling.refresh_table(db, table, corrections)
+        else:
+            corrections = spelling.load_corrections(path)
+            rows = spelling.refresh_table(db, table, corrections,
+                                          sources=[f"{stem}.txt" for stem in only_stems])
+    except Exception as e:  # noqa: BLE001
+        ctx.log(f"Felstavade ord kunde inte göras sökbara: {e}", level="error")
+        log_error("ingest.spelling", TABLE, str(e))
+        return
+    ctx.log(f"Felstavade ord: {len(corrections)} förslag, {rows} avsnitt får rättad söktext.")
+
+
 def _skriv_oanvandbara(
     unusable: list[str],
     unusable_mtimes: dict[str, float],
@@ -1199,6 +1235,9 @@ def run_ingest(
         _logga_framsteg(f, i, len(todo), len(rows), is_reingest, total_chunks, t0, ctx)
 
     _bygg_fts_index(table, ctx)
+    spelling_path = db_dir.parent / "spelling.json"
+    if todo or not spelling_path.exists():
+        _update_misspellings(db, table, state_conn, text_dir, spelling_path, only_stems, ctx)
 
     ctx.log(f"\nKlart. Tabell '{TABLE}' har {table.count_rows()} chunks.")
 

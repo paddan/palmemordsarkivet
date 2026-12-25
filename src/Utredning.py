@@ -76,6 +76,8 @@ _SOKVAL_DEFAULT: dict[str, Any] = {
 
 # Gränser för rattarna; samma tal används för att klämma av ett värde som kommer
 # in från en sparad session.
+# Så många träffar på troliga felstavningar varvas in i RAG-lägets kandidater.
+MISSPELLED_HITS = 10
 MCP_TURNS_MIN = 3
 MCP_TURNS_MAX = 30
 MIN_WEB_SEARCH_BUDGET = 1
@@ -202,6 +204,7 @@ import db as _state_db  # noqa: E402
 import facets as _facets  # noqa: E402
 import llm_usage as _llm_usage  # noqa: E402
 import search_fuzzy as _search_fuzzy  # noqa: E402
+import spelling as _spelling  # noqa: E402
 import utredningsspar as _utredningsspar  # noqa: E402
 import web_log  # noqa: E402
 from errors_log import log_error  # noqa: E402
@@ -227,6 +230,7 @@ from ask import (  # noqa: E402
     rerank,
     rerank_jev,
     search,
+    search_misspelled,
     stop_notice,
 )
 from claude_agent_sdk import (  # noqa: E402
@@ -2590,6 +2594,11 @@ def _render_rag_tab(settings: dict[str, Any], *, compare: bool = False) -> None:
                         status.update(label="Söker bland dokument som matchar filtret…")
             where = _facets.sources_where_clause(facet_stems)
             hits = search(table, embed_model, q, top_k, where=where)
+            corrected = _spelling.open_table(
+                lancedb.connect(str(ROOT / "generated" / "lancedb")))
+            if corrected is not None:
+                hits = _interleave_hits(hits, search_misspelled(
+                    corrected, q, MISSPELLED_HITS, where=where))
             if fuzzy_on:
                 status.update(label="Lägger till OCR-toleranta träffar…")
                 rows, index = _load_fuzzy_corpus()

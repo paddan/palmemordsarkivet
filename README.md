@@ -150,6 +150,9 @@ Läsvyn visar en PDF-sida bredvid texten. Sökträffar, källkort och citat i
 svaren öppnas här, på rätt sida. Du kan söka i dokumentet, bläddra, bokmärka,
 anteckna och gå vidare till dokumentet i grafen.
 
+Troliga felstavningar från OCR-läsningen är prickat understrukna. Pekar du på ordet visas
+förslaget, men texten är alltid den som lästes.
+
 Sidor på andra språk kan översättas till svenska under **Flöden → Förbättra texten**.
 Översättningen visas i en egen flik, märkt som maskinöversatt, och går att söka i.
 Träffar och hänvisningar gäller alltid originalsidan.

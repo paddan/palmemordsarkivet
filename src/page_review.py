@@ -9,7 +9,7 @@ from __future__ import annotations
 import html
 import re
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import db as state_db
 import web_log
 from normalize_text import markdown_is_fresh
+from spelling import misspelled
 from surya_layout import LEGACY_LAYOUT_DPI, BlockKind, LayoutBlock, layout_from_json
 
 if TYPE_CHECKING:
@@ -219,18 +220,34 @@ def find_in_document(root: Path, pdf_stem: str, query: str, context: int = 60) -
     return hits
 
 
-def page_text_html(text: str, query: str = "") -> str:
-    """Sidtexten som escapad HTML med ``query`` markerad — OCR-text tolkas aldrig som HTML."""
+def _hinted(text: str, start: int, end: int, hints: list[tuple[int, int, str]]) -> str:
+    """``text[start:end]`` escapad, med troliga felstavningar som ligger helt inom utsnittet."""
+    parts = []
+    for a, b, suggestion in hints:
+        if a >= start and b <= end:
+            parts += [html.escape(text[start:a]),
+                      f'<span class="palme-stavning" title="Kan vara: {html.escape(suggestion)}">'
+                      f"{html.escape(text[a:b])}</span>"]
+            start = b
+    return "".join([*parts, html.escape(text[start:end])])
+
+
+def page_text_html(text: str, query: str = "", corrections: Mapping[str, str] | None = None) -> str:
+    """Sidtexten som escapad HTML med ``query`` markerad — OCR-text tolkas aldrig som HTML.
+
+    Troliga felstavningar (``corrections``) får förslaget som tips; orden står kvar.
+    """
+    hints = misspelled(text, corrections or {})
     pattern = _query_pattern(query)
     if pattern is None:
-        return html.escape(text)
+        return _hinted(text, 0, len(text), hints)
     parts = []
     end = 0
     for match in pattern.finditer(text):
-        parts += [html.escape(text[end:match.start()]),
+        parts += [_hinted(text, end, match.start(), hints),
                   f"<mark>{html.escape(match.group())}</mark>"]
         end = match.end()
-    return "".join([*parts, html.escape(text[end:])])
+    return "".join([*parts, _hinted(text, end, len(text), hints)])
 
 
 def load_page_view(

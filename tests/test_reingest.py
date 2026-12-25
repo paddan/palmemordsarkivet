@@ -636,3 +636,58 @@ def test_translation_is_indexed_on_the_same_page_and_marked() -> None:
         r["text"] for r in rows]
     assert [(r["page"], r["chunk_idx"]) for r in both] == [(1, 0), (1, 1), (2, 2)]
     assert both[1]["text"] == f"[Maskinöversatt från engelska] {second * 2}"
+
+
+def test_ingest_makes_misspelled_words_searchable(tmp_path, monkeypatch) -> None:
+    import ask
+    import ingest as ingest_module
+    import lancedb
+
+    import db
+    import spelling
+
+    class _Stub:
+        def __init__(self, name: str) -> None:
+            pass
+
+        def encode(self, texts, **kwargs):
+            import numpy as np
+
+            return np.ones((len(texts), ingest_module.EMBED_DIM), dtype="float32")
+
+    monkeypatch.setattr(ingest_module, "SentenceTransformer", _Stub)
+    monkeypatch.setattr(spelling, "known_words",
+                        lambda words, lang: {"polismannen"} if lang == "sv" else set())
+    monkeypatch.setenv("STATE_DB", str(tmp_path / "state.db"))
+    text_dir = tmp_path / "text"
+    text_dir.mkdir()
+    (text_dir / "a.txt").write_text(
+        "Den andra polissannen stod utanför bilen och pratade i sin radio när vittnet kom fram.",
+        encoding="utf-8")
+    (text_dir / "b.txt").write_text("polismannen " * 40, encoding="utf-8")
+    conn = db.connect()
+    db.init_schema(conn)
+    for stem in ("a", "b"):
+        db.record_quality_page(conn, pdf_stem=stem, page_num=1, score=90, chars=80,
+                               image_page=False, payload={"language": "sv"})
+    conn.commit()
+
+    def run(**kwargs) -> None:
+        assert ingest_module.run_ingest(
+            rebuild=False, limit=None, text_dir=text_dir, db_dir=tmp_path / "lancedb",
+            chunk_chars=800, chunk_overlap=150, model_name="m",
+            unusable_list=tmp_path / "unusable.txt", reindex_since=None, **kwargs) == 0
+
+    def found() -> list[str]:
+        table = spelling.open_table(lancedb.connect(str(tmp_path / "lancedb")))
+        return [h["text"][:21] for h in ask.search_misspelled(table, "polismannen", 5)]
+
+    run()
+    assert found() == ["Den andra polissannen"]
+    assert spelling.load_corrections(tmp_path / "spelling.json") == {"polissannen": "polismannen"}
+
+    (text_dir / "a.txt").write_text("Den andra polismannen stod kvar. " * 4, encoding="utf-8")
+    db.delete_ingest(conn, "a")
+    conn.commit()
+    run(only_stems={"a"})
+    assert found() == []

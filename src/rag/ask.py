@@ -19,6 +19,7 @@ import asyncio
 import concurrent.futures
 import math
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -48,6 +49,7 @@ from claude_agent_sdk import (  # noqa: E402
 from ingest import _table_exists  # noqa: E402
 from sentence_transformers import SentenceTransformer
 
+import spelling  # noqa: E402
 from citations import format_source_line  # noqa: E402
 from duplicates import also_in_label, collapse_duplicates  # noqa: E402
 from prompts import mcp_prompt, rag_prompt  # noqa: E402
@@ -150,8 +152,29 @@ def _hit_key(h: dict) -> tuple:
     return (h.get("source", ""), int(h.get("page") or 0), int(h.get("chunk_idx") or -1))
 
 
-def search_hybrid(table, model, q: str, top_k: int, *, where: str | None = None) -> list[dict]:
-    """Hybridsök med samma förfilter för vektor- och BM25-sökning, förenade via RRF."""
+def search_misspelled(corrected, q: str, top_k: int, where: str | None = None) -> list[dict]:
+    """BM25 mot den rättade söktexten (``spelling``). ``text`` är alltid originalet;
+    ``misspelled`` är de troliga felstavningarna i avsnittet med sina förslag.
+
+    Bara avsnitt där en rättning är något av frågans ord räknas. Annars skulle illa lästa
+    sidor få dubbel vikt för ord som redan är rätt stavade."""
+    words = sorted(set(re.findall(r"[^\W\d_]{4,}", q.lower())))
+    if not words:
+        return []
+    matching = f"array_has_any(suggested, [{', '.join(repr(w) for w in words)}])"
+    rows = corrected.search(q, query_type="fts", fts_columns="search_text").where(
+        f"({where}) AND {matching}" if where else matching, prefilter=True)
+    rows = rows.limit(top_k).select([*SELECT_COLS, "wrong", "suggested", "_score"]).to_list()
+    return [{**row, "misspelled": dict(zip(row.pop("wrong"), row.pop("suggested"), strict=True))}
+            for row in rows]
+
+
+def search_hybrid(table, model, q: str, top_k: int, *, where: str | None = None,
+                  corrected=None) -> list[dict]:
+    """Hybridsök med samma förfilter för vektor- och BM25-sökning, förenade via RRF.
+
+    ``corrected`` är tabellen med rättad söktext; den ger träffar även på felstavade ord.
+    """
     vec_hits = search(table, model, q, top_k, **({"where": where} if where is not None else {}))
     fts_hits: list[dict] = []
     try:
@@ -180,6 +203,17 @@ def search_hybrid(table, model, q: str, top_k: int, *, where: str | None = None)
         key = _hit_key(h)
         scores[key] = scores.get(key, 0.0) + 1.0 / (k_rrf + rank + 1)
         bag.setdefault(key, h)
+
+    if corrected is not None:
+        try:
+            spelling_hits = search_misspelled(corrected, q, top_k, where=where)
+        except (RuntimeError, ValueError, OSError) as e:
+            log_error("ask.spelling", q[:80], str(e))
+            spelling_hits = []
+        for rank, h in enumerate(spelling_hits):
+            key = _hit_key(h)
+            scores[key] = scores.get(key, 0.0) + 1.0 / (k_rrf + rank + 1)
+            bag[key] = {**bag.get(key, h), "misspelled": h["misspelled"]}
 
     ranked = sorted(scores.items(), key=lambda kv: -kv[1])
     return [bag[k] for k, _ in ranked[:top_k]]
@@ -361,11 +395,11 @@ async def ask_claude(q: str, context: str) -> None:
 
 
 async def run_query(table, embed_model, q: str, top_k: int, top_n: int,
-                    do_rerank: bool, do_hybrid: bool = False):
+                    do_rerank: bool, do_hybrid: bool = False, corrected=None):
     print(f"\n→ söker top-{top_k} chunks "
           f"({'hybrid' if do_hybrid else 'vektor'})…", flush=True)
     if do_hybrid:
-        hits = search_hybrid(table, embed_model, q, top_k)
+        hits = search_hybrid(table, embed_model, q, top_k, corrected=corrected)
     else:
         hits = search(table, embed_model, q, top_k)
     if not hits:
@@ -530,7 +564,8 @@ async def main_async(args) -> int:
 
     if args.query:
         await run_query(table, embed_model, " ".join(args.query),
-                        args.top_k, args.top_n, args.rerank, args.hybrid)
+                        args.top_k, args.top_n, args.rerank, args.hybrid,
+                        corrected=spelling.open_table(db))
         return 0
 
     print("Interaktiv repl — tom rad eller Ctrl-D avslutar.\n")
@@ -540,7 +575,8 @@ async def main_async(args) -> int:
             if not q:
                 break
             await run_query(table, embed_model, q,
-                            args.top_k, args.top_n, args.rerank, args.hybrid)
+                            args.top_k, args.top_n, args.rerank, args.hybrid,
+                            corrected=spelling.open_table(db))
     except (EOFError, KeyboardInterrupt):
         print()
     return 0

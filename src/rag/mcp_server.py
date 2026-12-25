@@ -57,6 +57,7 @@ mcp = FastMCP(
 # ── Lazy-initierade globaler ──────────────────────────────────────────────────
 _table = None
 _model = None
+_corrected = None  # avsnitt med rättad söktext (spelling), om de är byggda
 _text_dir: Path = ROOT / "generated" / "text"
 
 TOP_K_MIN = 5
@@ -231,7 +232,7 @@ def web_search_model(provider: str | None = None) -> str:
 
 
 def _init():
-    global _table, _model
+    global _table, _model, _corrected
     if _table is not None:
         return
     import lancedb
@@ -241,6 +242,9 @@ def _init():
     model_name = os.environ.get("EMBED_MODEL", "intfloat/multilingual-e5-large")
     db = lancedb.connect(str(db_dir))
     _table = db.open_table("chunks")
+    from spelling import open_table as open_corrected
+
+    _corrected = open_corrected(db)
     _model = SentenceTransformer(model_name)
 
 
@@ -562,7 +566,10 @@ def search_with_settings(
     from duplicates import collapse_duplicates
 
     sok = search_hybrid if hybrid else search
-    hits = sok(_table, _model, query, top_k, **({"where": where} if where is not None else {}))
+    options = {"where": where} if where is not None else {}
+    if hybrid and _corrected is not None:
+        options["corrected"] = _corrected
+    hits = sok(_table, _model, query, top_k, **options)
     if not hits:
         return "Inga träffar."
 

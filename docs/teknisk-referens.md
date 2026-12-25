@@ -717,6 +717,16 @@ sparas som underkänd. Körningen kan avbrytas och fortsätter där den slutade.
 `--jobs` är 1 som standard, eftersom en lokal modell annars kan få slut på minne. Kör
 `quality.py --per-page` först, så att språket är känt för nya sidor.
 
+#### Troliga felstavningar (`src/spelling.py`)
+
+`ingest` räknar om förslagen när något indexerats och sparar dem i `generated/spelling.json`. Ett ord får ett
+förslag när det har minst sex bokstäver, saknas i ordlistorna, är ovanligt i arkivet och har ett enda vanligt ord
+en bokstav bort. Ord med versal rörs inte. Avsnitt med förslag läggs i LanceDB-tabellen `chunks_corrected`, med
+originalet i `text` och den rättade texten i `search_text`, som bara BM25 söker i. `ask.search_misspelled`
+används av Sök, av hybridsökningen i MCP-läget och av RAG-läget, och räknar bara avsnitt där en rättning är
+något av frågans ord. Utan hunspells svenska ordlista blir det inga förslag. Tabellen och filen
+kan tas bort utan att något annat påverkas.
+
 #### LLM-korrektion av dåliga sidor (`scripts/llm_correct.py`)
 
 Skickar sidor med låg kvalitetspoäng till Claude Haiku som rättar
@@ -1347,6 +1357,8 @@ flest maskeringar. Frågan ligger i adressen (`?q=`). Logiken utan Streamlit fin
 (*Skanna om sidan*). `?doc=<pdf_stem>&page=<n>` öppnar en sida direkt, och `&find=<ord>` söker också i
 dokumentet. *Visa i grafen* öppnar dokumentets grannskap i kunskapsgrafen. Länkarna byggs av
 `citations.reader_params` och `citations.reader_anchor`.
+
+Troliga felstavningar (`generated/spelling.json`) är prickat understrukna med förslaget som tips.
 
 Har sidan en godkänd översättning (`translate.page_translation`) visas flikarna *Svensk översättning*
 och *Original*. Efter översättningen tas dokumentens rader i `ingest` bort, så att nästa indexering
@@ -2430,6 +2442,7 @@ nollställning), **LLM-profiler** och **Inställningar** (sökvägar och prompta
 | `scripts/quality.py` → `src/quality.py` | Heuristisk kvalitetsbedömning av `generated/text/*.txt` (`--per-page` finns) |
 | `src/page_quality.py` | Sidpoäng, språk och påhittade slingor per sida (används av `quality.py --per-page` och `rescan-pages`) |
 | `scripts/normalize.py` → `src/normalize_text.py` | Regelbaserad OCR-normalisering (körs automatiskt av `scripts/ocr.py`) |
+| `src/spelling.py` | Troliga felstavningar: förslag, rättad söktext och tips i läsvyn |
 | `scripts/translate.py` → `src/translate.py` | Översätter sidor på andra språk till svenska, vid sidan av originalet |
 | `scripts/llm_correct.py` → `src/llm_correct.py` | LLM-korrektion av dåliga OCR-sidor via Claude Haiku |
 | `scripts/detect_redactions.py` → `src/operations/detect_redactions.py` | Kör redaktionsdetektering på befintliga text/OCR-par, parallellt i separata processer (`--jobs`) — aldrig trådar, eftersom PDFium inte är trådsäkert; dör en arbetsprocess körs de drabbade filerna om en i taget så att bara den skyldiga filen blir ett fel |

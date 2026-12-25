@@ -9,9 +9,16 @@ from collections.abc import Iterable, Mapping
 from page_quality import TRANSLATION_MARK_RE
 
 
-def _query_words(query: str) -> re.Pattern[str] | None:
+def _matched_misspellings(hit: dict, query: str) -> list[str]:
+    """Troliga felstavningar i avsnittet vars förslag är något av frågans ord."""
+    pattern = _query_words(query)
+    return [wrong for wrong, suggestion in (hit.get("misspelled") or {}).items()
+            if pattern is not None and pattern.match(suggestion)]
+
+
+def _query_words(query: str, extra: Iterable[str] = ()) -> re.Pattern[str] | None:
     """Mönster för frågans ord, även som ordbörjan. Korta ord ("på") markeras inte."""
-    words = {w for w in re.findall(r"[\w-]+", query) if len(w) > 2}
+    words = {w for w in re.findall(r"[\w-]+", query) if len(w) > 2} | set(extra)
     if not words:
         return None
     longest_first = sorted(words, key=len, reverse=True)
@@ -24,7 +31,7 @@ def marked_excerpt(hit: dict, query: str, max_chars: int = 420) -> str:
     # Märkningen av en maskinöversättning ska synas även när utdraget börjar längre in.
     mark = TRANSLATION_MARK_RE.match(text)
     text = text[mark.end():] if mark else text
-    pattern = _query_words(query)
+    pattern = _query_words(query, _matched_misspellings(hit, query))
     first = pattern.search(text) if pattern else None
     start = 0
     if first and first.end() > max_chars:
@@ -100,4 +107,9 @@ def match_reason(doc: dict, query: str) -> str:
         pattern.search(str(hit.get("text") or "")) for hit in doc["hits"])
     if doc["in_title"]:
         return "Träff i titel och text" if in_text else "Träff i titeln"
-    return "Träff i texten" if in_text else "Liknande innehåll, sökordet finns inte i avsnittet"
+    if in_text:
+        return "Träff i texten"
+    wrong = dict.fromkeys(w for hit in doc["hits"] for w in _matched_misspellings(hit, query))
+    if wrong:
+        return f"Träff på trolig felstavning: {', '.join(wrong)}"
+    return "Liknande innehåll, sökordet finns inte i avsnittet"

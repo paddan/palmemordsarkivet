@@ -165,6 +165,9 @@ träffsidorna under sig. Klicka på en träff för att öppna läsvyn, där PDF-
 bredvid texten och du kan söka i dokumentet, bokmärka och anteckna. Citaten i
 AI-svaren öppnar samma vy i en egen webbläsarflik, så att svaret ligger kvar.
 
+Sökningen hittar även troliga felstavningar: *polismannen* ger också sidan där det står
+*polissannen*. Felstavade namn rättas inte, så prova olika stavningar av ett namn.
+
 En träff som börjar med *[Maskinöversatt från …]* kommer ur en översatt sida. Läsvyn visar då
 översättningen och originalet i var sin flik. Citera originalet.
 

@@ -191,3 +191,14 @@ def test_translation_is_shown_marked_beside_the_original(miljo):
 
 def test_page_without_translation_has_no_tabs(miljo):
     assert not _kor(doc=STEM, page="1").tabs
+
+
+def test_probable_misspelling_is_marked_but_not_changed(miljo):
+    import spelling
+
+    spelling.save_corrections(miljo["root"] / "generated" / "spelling.json", {"walkie": "talkie"})
+    text = _innehall(_kor(doc=STEM, page="2"))
+    assert 'title="Kan vara: talkie">walkie</span>' not in text  # del av ett sammansatt ord
+    spelling.save_corrections(miljo["root"] / "generated" / "spelling.json",
+                              {"walkie-talkie": "radio"})
+    assert 'title="Kan vara: radio">walkie-talkie</span>' in _innehall(_kor(doc=STEM, page="2"))

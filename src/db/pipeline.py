@@ -630,6 +630,17 @@ def list_worst_quality(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row
     ))
 
 
+def list_swedish_pages(conn: sqlite3.Connection) -> dict[str, set[int]]:
+    """Dokument → sidnumren vars text är på svenska."""
+    pages: dict[str, set[int]] = {}
+    for row in conn.execute(
+        "SELECT pdf_stem, page_num FROM quality_pages "
+        "WHERE json_extract(payload, '$.language') = 'sv'"
+    ):
+        pages.setdefault(row["pdf_stem"], set()).add(row["page_num"])
+    return pages
+
+
 def quality_histogram(
     conn: sqlite3.Connection, *, pages: bool = False,
 ) -> tuple[list[tuple[int, int]], int]:

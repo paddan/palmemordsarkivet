@@ -153,3 +153,13 @@ def test_copies_are_gathered_in_one_place_per_document(miljo, monkeypatch):
                         lambda hits, n: [{**h, "also_in": [copy]} for h in hits])
     _sok(_kor(), "walkie-talkie")
     assert miljo["links"].count(("sidor/10_Läs.py", {"doc": "9 — Annat", "page": "5"})) == 1
+
+
+def test_misspelled_words_are_searched_too(miljo, monkeypatch):
+    seen = []
+    hit = _hit(STEM, 3, "en polissannen") | {"misspelled": {"polissannen": "polismannen"}}
+    monkeypatch.setattr("spelling.open_table", lambda base: "rättad")
+    monkeypatch.setattr("ask.search_hybrid", lambda *a, **k: seen.append(k["corrected"]) or [hit])
+    at = _sok(_kor(), "polismannen")
+    assert seen == ["rättad"]
+    assert any("felstavning: polissannen" in c.value for c in at.caption)

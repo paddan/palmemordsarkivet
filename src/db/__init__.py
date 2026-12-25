@@ -401,6 +401,9 @@ from .pipeline import (
     list_surya_fallback_candidates as list_surya_fallback_candidates,
 )
 from .pipeline import (
+    list_swedish_pages as list_swedish_pages,
+)
+from .pipeline import (
     list_tesseract_blacklisted_stems as list_tesseract_blacklisted_stems,
 )
 from .pipeline import (
@@ -638,6 +641,7 @@ __all__ = [
     "list_tesseract_failed_stems",
     "list_tesseract_skip_stems",
     "list_worst_quality",
+    "list_swedish_pages",
     "quality_histogram",
     "get_quality_page",
     "document_scores_by_source",

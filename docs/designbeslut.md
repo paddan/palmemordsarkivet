@@ -883,6 +883,12 @@ I sökindexet är översättningen egna chunks med originalets källa och sida. 
 `[Maskinöversatt från …]` står i själva texten, eftersom den då följer med till träfflistan, pärmen och
 modellerna utan ny kolumn. Prompterna förbjuder citat ur sådana avsnitt.
 
+**Felstavade ord (`src/spelling.py`)**: förslagen ändrar aldrig den lästa texten, citaten, grafen eller det
+modellerna får läsa, de ger bara fler sökträffar. I ett prov 2026-12-25 var ungefär vart tionde av 130 förslag fel
+eller tveksamt. "vagnet" får förslaget "vapnet", men tre av fyra ställen handlar om en tunnelbanevagn. Den
+rättade söktexten ligger i en egen tabell och inte i `chunks`, så att den kan byggas om på sekunder utan nya
+vektorer.
+
 **Massomskanning (`src/operations/rescan_pages.py`, `page_readings.py`, `llm_vision.py`)**:
 `rescan-pages` skannar om alla sidor under `--threshold` (poäng ur `quality_pages`; bildsidor
 och opoängsatta utelämnas) och är ett vanligt skrivande jobb. **`--empty-pages`** väljer i stället

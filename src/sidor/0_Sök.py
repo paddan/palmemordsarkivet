@@ -25,6 +25,7 @@ import casebook_ui as _casebook_ui  # noqa: E402
 import db  # noqa: E402
 import page_review as _page_review  # noqa: E402
 import redactions as _redactions  # noqa: E402
+import spelling as _spelling  # noqa: E402
 from citations import reader_params  # noqa: E402
 from duplicates import collapse_duplicates  # noqa: E402
 from search_workbench import (  # noqa: E402
@@ -135,7 +136,12 @@ if st.session_state.get("sok_settings") != settings:
     _casebook_ui.show_empty_index_notice(table.count_rows(), "sok")
     with st.spinner("Söker i arkivet…"):
         where = MASKED_WHERE if masked else None
-        found = (search_hybrid if hybrid else search)(table, model, full_query, top_k, where=where)
+        # Öppnas varje gång: tabellen byggs om helt vid indexering.
+        corrected = _spelling.open_table(
+            lancedb.connect(str(ROOT / "generated" / "lancedb"))) if hybrid else None
+        found = (search_hybrid if hybrid else search)(
+            table, model, full_query, top_k, where=where,
+            **({"corrected": corrected} if corrected is not None else {}))
         if do_rerank and found:
             found = rerank(full_query, found, len(found))
         hits = collapse_duplicates(found, len(found))

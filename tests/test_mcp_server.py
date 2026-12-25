@@ -1052,3 +1052,15 @@ def test_prompt_explains_machine_checked() -> None:
     assert "maskinkontrollerad" in prompts.MCP_SYSTEM_PROMPT
     assert "inte av människa" in prompts.MCP_SYSTEM_PROMPT
     assert "mänskligt granskade" in prompts.MCP_SYSTEM_PROMPT
+
+
+def test_misspelled_words_are_found_in_questions_too(monkeypatch) -> None:
+    seen: list[dict] = []
+    monkeypatch.setattr(mcp_server, "_table", object())
+    monkeypatch.setattr(mcp_server, "_model", object())
+    monkeypatch.setattr(mcp_server, "_corrected", "rättad")
+    monkeypatch.setattr(ask, "search_hybrid", lambda *a, **k: seen.append(k) or [])
+    monkeypatch.setattr(ask, "search", lambda *a, **k: seen.append(k) or [])
+    for hybrid in (True, False):
+        mcp_server.search_with_settings("fråga", hybrid=hybrid, reranker="none", top_k=5, top_n=5)
+    assert seen == [{"corrected": "rättad"}, {}]
