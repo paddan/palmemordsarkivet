@@ -730,3 +730,131 @@ def test_document_mode_dry_run_writes_nothing(root, quality_calls) -> None:
 
     assert summary.selected == 3 and fake.calls == [] and _readings() == []
     assert any("3 sidor i 1 dokument" in m for _lvl, m in sink.lines)
+
+
+# --- Tomma sidor (--empty-pages) ---------------------------------------------
+
+LANG = "Vittnet såg mannen springa uppför trapporna strax efter att skotten hade fallit."
+
+
+def _mark_empty(stem: str, *pages: int) -> None:
+    conn = state_db.connect()
+    state_db.init_schema(conn)
+    for page in pages:
+        state_db.record_quality_page(conn, pdf_stem=stem, page_num=page, score=100.0,
+                                     image_page=True)
+    conn.close()
+
+
+def test_empty_pages_are_read_instead_of_low_scores(root, quality_calls) -> None:
+    _pdf_doc(root, "doc", {1: BAD, 2: "", 3: GOOD})
+    _mark_empty("doc", 2)
+    fake = _FakeOcr({"doc": {2: LANG}})
+
+    summary, _ = _scan(root, fake, empty_pages=True)
+
+    assert (summary.selected, summary.improved) == (1, 1)
+    assert _file_page(root, "doc", 2) == LANG
+
+
+def test_empty_pages_ignores_the_phantom_page_after_the_last_form_feed(
+    root, quality_calls) -> None:
+    """pdftotext avslutar varje sida med ``\\f``; kvalitetsraden efter den sista är
+    ingen sida i PDF:en."""
+    _pdf_doc(root, "doc", {1: GOOD})
+    _mark_empty("doc", 2)
+
+    summary, _ = _scan(root, _FakeOcr({}), empty_pages=True)
+
+    assert summary.selected == 0
+
+
+def test_empty_pages_skips_pages_already_read_with_the_engine(root, quality_calls) -> None:
+    _pdf_doc(root, "doc", {1: "", 2: ""}, rows={1: ""})
+    _mark_empty("doc", 1, 2)
+    fake = _FakeOcr({"doc": {2: LANG}})
+
+    summary, _ = _scan(root, fake, empty_pages=True, engine="tesseract")
+
+    assert summary.selected == 1
+    assert _file_page(root, "doc", 2) == LANG
+
+
+@pytest.mark.parametrize("noise", [
+    "Sida 12",                                       # för lite text för en läst sida
+    "a1 b2 | ~ e3 \u00a4 f4 g5 \u00a4 h6 i7 | j8 k9 ~ l0 m1 n2 o3 p4 q5",  # brus ur ett foto
+])
+def test_empty_page_stays_empty_when_the_new_reading_is_noise(
+    noise, root, quality_calls) -> None:
+    _pdf_doc(root, "doc", {1: ""})
+    _mark_empty("doc", 1)
+
+    summary, _ = _scan(root, _FakeOcr({"doc": {1: noise}}), empty_pages=True)
+
+    assert (summary.improved, summary.kept_old) == (0, 1)
+    assert _file_page(root, "doc", 1) == ""
+    assert ("rejected", noise) in [(r["reason"], r["text"]) for r in _readings()]
+
+
+def test_empty_page_stays_empty_when_few_words_are_known(root, quality_calls, monkeypatch) -> None:
+    """Regression: spridda klotterord ur en skiss fick 74 poäng, som inte prövar om
+    orden finns."""
+    scribble = "atarast DÖR tedalferantr fröasen STR apuverne eospastsgten"
+    monkeypatch.setattr("operations.rescan_pages.has_hunspell_swe", lambda: True)
+    monkeypatch.setattr("operations.rescan_pages.hunspell_pct", lambda words: 0.17)
+    _pdf_doc(root, "doc", {1: ""})
+    _mark_empty("doc", 1)
+
+    summary, _ = _scan(root, _FakeOcr({"doc": {1: scribble}}), empty_pages=True)
+
+    assert (summary.improved, summary.kept_old) == (0, 1)
+
+
+def test_long_reading_in_another_language_is_kept(root, quality_calls, monkeypatch) -> None:
+    """Ordlistan är svensk: en hel sida på engelska ska inte avvisas av den."""
+    monkeypatch.setattr("operations.rescan_pages.has_hunspell_swe", lambda: True)
+    monkeypatch.setattr("operations.rescan_pages.hunspell_pct", lambda words: 0.17)
+    _pdf_doc(root, "doc", {1: ""})
+    _mark_empty("doc", 1)
+    page = "The memorandum describes several measures taken before the murder. " * 6
+
+    summary, _ = _scan(root, _FakeOcr({"doc": {1: page}}), empty_pages=True)
+
+    assert summary.improved == 1
+
+
+def test_only_documents_with_new_text_are_reindexed(root, quality_calls, ingest_calls) -> None:
+    _pdf_doc(root, "battre", {1: BAD}, score=10, rows={1: BAD})
+    _pdf_doc(root, "samre", {1: GOOD}, score=20, rows={1: GOOD})
+
+    _scan(root, _FakeOcr({"battre": {1: GOOD}, "samre": {1: BAD}}), reindex=True)
+
+    assert [c["only_stems"] for c in ingest_calls.calls] == [{"battre"}]
+
+
+def test_empty_pages_respects_max_pages(root, quality_calls) -> None:
+    _pdf_doc(root, "doc", {1: "", 2: "", 3: ""})
+    _mark_empty("doc", 1, 2, 3)
+
+    summary, _ = _scan(root, _FakeOcr({}), empty_pages=True, max_pages=2, dry_run=True)
+
+    assert summary.selected == 2
+
+
+def test_empty_pages_cannot_be_combined_with_a_document(root) -> None:
+    with pytest.raises(OperationFailed, match="--empty-pages"):
+        _scan(root, _FakeOcr({}), empty_pages=True, pdf_stem="doc")
+
+
+def test_tesseract_documents_are_read_in_parallel(root, quality_calls) -> None:
+    """Tesseract är en process på en kärna per sida, så dokumenten kan gå samtidigt."""
+    import threading
+
+    for stem in ("a", "b"):
+        _pdf_doc(root, stem, {1: BAD})
+    both = threading.Barrier(2, timeout=10)
+    fake = _FakeOcr({"a": {1: GOOD}, "b": {1: GOOD}}, after=lambda stem: both.wait())
+
+    summary, _ = _scan(root, fake, engine="tesseract", jobs=2)
+
+    assert summary.improved == 2

@@ -529,7 +529,7 @@ bakgrundsjobb (ett skrivande jobb åt gången) och sparar den tidigare läsninge
 Operationen `rescan-pages` (Admin → OCR → *Skanna om sidor*, CLI `./rescan_pages.sh`)
 skannar om **alla sidor under en poängtröskel** med vald motor som ett vanligt
 bakgrundsjobb och **behåller den bättre läsningen** per sida. Dokumenten tas ett i
-taget (flera samtidigt för `llm-vision`); för varje dokument arkiveras de gällande
+taget (flera samtidigt för `llm-vision` och `tesseract`); för varje dokument arkiveras de gällande
 läsningarna, sidorna OCR:as med `ocr_pages.py --pages … --force`, och den nya läsningen
 jämförs mot den gamla med kvalitetspoängen (normaliserad text, utan hunspell). Bara en
 strikt högre poäng behåller den nya läsningen; en sämre, lika bra eller tom ny läsning
@@ -539,8 +539,8 @@ inget belägg för en förbättring): den sparas i historiken med skälet `rejec
 den gamla läsningen egen poäng (en textfilsida) får raden jämförelsepoängen. En sida vars
 läsning kraschade eller aldrig skrevs räknas som misslyckad: historikraden tas bort och
 den gällande läsningen rörs inte.
-Efteråt poängsätts de berörda dokumenten om och indexeras om (om inte `--no-reindex`).
-Avbryts jobbet poängsätts de dokument som redan fått ny text ändå om, men de indexeras
+Efteråt poängsätts de berörda dokumenten om, och de som fick ny text indexeras om (om
+inte `--no-reindex`). Avbryts jobbet poängsätts de dokument som redan fått ny text ändå om, men de indexeras
 inte om (det sker vid nästa ingest). I Admin måste en bekräftelseruta kryssas i innan
 jobbet kan startas.
 
@@ -552,17 +552,19 @@ jobbet kan startas.
 ```
 
 | Flagga | Standard | Betydelse |
+.venv/bin/python scripts/rescan_pages.py --engine tesseract --empty-pages --jobs 14
 |---|---|---|
 | `--engine` | `surya-layout` | `surya-layout`, `surya`, `tesseract`, `vision` eller `llm-vision` |
 | `--profile` | – | LLM-profil som läser sidbilderna; krävs för `llm-vision` |
 | `--pdf-stem` | – | Dokumentläge: alla sidor i dokumentet, oavsett `--threshold` och `--source`. Sidor som redan lästs med motorn (gällande läsning eller historik, även underkända; för `llm-vision` samma modell) hoppas över, så en upprepad körning tar bara de sidor som återstår (`--max-pages` räknas efter bortvalet, `--dry-run` gäller). En raderad dubblett eller saknad PDF vägras före skrivning |
 | `--force` | av | Ingen poängjämförelse: den nya läsningen blir gällande även med lägre eller lika poäng; den gamla sparas i historiken (`rescan`) och kan återställas. Sidor som redan lästs med motorn hoppas ändå över |
-| `--threshold` | `70` | Sidor med kvalitetspoäng under värdet väljs (bildsidor och opoängsatta utelämnas) |
+| `--empty-pages` | av | Läs sidorna som saknar läsbar text i stället för dem med låg poäng. En ny läsning behålls bara om den är läsbar (minst 30 tecken, poäng minst `--threshold`, och i korta läsningar minst hälften kända ord); annars förblir sidan tom. Går inte ihop med `--pdf-stem` |
+| `--threshold` | `70` | Sidor med kvalitetspoäng under värdet väljs (bildsidor och opoängsatta utelämnas). Med `--empty-pages`: lägsta poäng för den nya läsningen |
 | `--source` | `any` | `any`, `files` (palme) eller `wpu` |
 | `--max-pages` | `0` | Högst så många sidor, de sämsta först; `0` = alla |
 | `--dry-run` | av | Skriv bara ut urvalet, ändra ingenting |
 | `--no-reindex` | av | Hoppa över omindexeringen (kvalitetspoängen räknas om ändå) |
-| `--jobs` | `4` | Parallella dokument; gäller bara `llm-vision` |
+| `--jobs` | `4` | Parallella dokument; gäller `llm-vision` och `tesseract` |
 | `--dpi` | `300` | Render-DPI före OCR |
 | `--root` | projektroten | Projektrot |
 

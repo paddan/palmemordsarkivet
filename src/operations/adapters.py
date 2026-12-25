@@ -349,6 +349,7 @@ def rescan_pages_adapter(context, params: Mapping) -> None:
         context=context,
         pdf_stem=params.get("pdf_stem") or None,
         force=bool(params.get("force")),
+        empty_pages=bool(params.get("empty_pages")),
     )
     _raise_on_failure("rescan-pages", rc)
 

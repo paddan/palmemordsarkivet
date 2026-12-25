@@ -2,7 +2,7 @@
 
 Urvalet (``select_pages``) är rent läsande. Körningen (``rescan_pages`` /
 ``run_rescan_pages``) tar ett dokument i taget — eller flera samtidigt för
-``llm-vision``, som är nätverksbunden — och gör för varje dokument:
+``llm-vision`` och ``tesseract`` — och gör för varje dokument:
 
 1. arkiverar den gällande läsningen av varje vald sida (``archive_current``),
 2. OCR:ar sidorna med ``ocr_pages.py --pages … --force`` i en underprocess
@@ -46,6 +46,7 @@ from pathlib import Path
 
 import db as state_db
 from llm_vision import EXIT_LLM_FATAL
+from normalize_text import normalize
 from page_review import (
     WHOLE_FILE_ENGINE,
     find_pdf,
@@ -53,6 +54,7 @@ from page_review import (
     page_count,
     unloadable_pages,
 )
+from quality import ALPHA_WORD_RE, MIN_PAGE_ALNUM, has_hunspell_swe, hunspell_pct
 from surya_client import EXIT_SURYA_UNAVAILABLE
 
 from .context import OperationContext, ensure_terminal_context
@@ -76,6 +78,10 @@ from .page_readings import connect as _connect
 # PDFium är inte trådsäkert, och dokumenten går i parallella trådar för llm-vision:
 # all PDFium-användning i arbetstrådarna (sidkontrollen) sker under låset.
 _PDFIUM_LOCK = threading.Lock()
+
+# Motorer där flera dokument läses samtidigt: llm-vision väntar på nätet, och
+# Tesseract är en process på en kärna per sida. Surya delar en GPU.
+PARALLEL_ENGINES = (VISION_ENGINE, "tesseract")
 
 # Så många dokument i rad där varje sida misslyckades avbryter körningen.
 MAX_FAILED_DOCUMENTS_IN_ROW = 5
@@ -130,26 +136,34 @@ def select_document_pages(
 
 def select_pages(
     root: Path, *, engine: str, identity: str | None, threshold: float,
-    source: str, max_pages: int, ctx: OperationContext,
+    source: str, max_pages: int, ctx: OperationContext, empty_pages: bool = False,
 ) -> dict[str, list[int]]:
     """Sidor att skanna om: dokument → sidnummer (stigande), sämst poäng först.
 
     Bort faller raderade dubbletter, dokument vars PDF saknas och sidor som redan
     lästs med ``engine`` (``identity`` måste också stämma när den anges, som för
     ``llm-vision``). ``max_pages`` begränsar totalt antal sidor (0 = alla); de
-    sämsta sidorna tas först.
+    sämsta sidorna tas först. Med ``empty_pages`` väljs i stället sidorna som saknar
+    läsbar text (bildsidor), oavsett ``threshold``.
     """
-    skipped: dict[str, list[str]] = {"dubblett": [], "PDF saknas": [], "redan läst": []}
+    skipped: dict[str, list[str]] = {"dubblett": [], "PDF saknas": [], "redan läst": [],
+                                     "ingen sida i PDF:en": []}
     chosen: dict[str, list[int]] = {}
     total = 0
     # Per dokument: kan det väljas alls? (cachar dubblett- och PDF-kontrollen).
     doc_ok: dict[str, bool] = {}
+    pdf_pages: dict[str, int] = {}
+    wanted_source = None if source == "any" else source
     with _connect() as conn:
-        rows = state_db.list_rescan_candidates(
-            conn, threshold=threshold, source=None if source == "any" else source
-        )
-        ctx.log(f"urval: {len(rows)} sidor under poäng {threshold:g} "
-                f"(källa {source})", level="debug")
+        if empty_pages:
+            rows = state_db.list_empty_pages(conn, source=wanted_source)
+        else:
+            rows = state_db.list_rescan_candidates(conn, threshold=threshold,
+                                                   source=wanted_source)
+        ctx.log(f"urval: {len(rows)} "
+                + ("sidor utan läsbar text" if empty_pages
+                   else f"sidor under poäng {threshold:g}")
+                + f" (källa {source})", level="debug")
         for row in rows:
             stem, page = row["pdf_stem"], row["page_num"]
             if stem not in doc_ok:
@@ -163,6 +177,12 @@ def select_pages(
                     doc_ok[stem] = True
             if not doc_ok[stem]:
                 continue
+            if empty_pages:
+                if stem not in pdf_pages:
+                    pdf_pages[stem] = _page_count_or_zero(root, stem, ctx)
+                if page > pdf_pages[stem]:
+                    skipped["ingen sida i PDF:en"].append(f"{stem} s{page}")
+                    continue
             if state_db.page_read_with(conn, stem, page, engine=engine,
                                        engine_identity=identity):
                 skipped["redan läst"].append(f"{stem} s{page}")
@@ -180,6 +200,39 @@ def select_pages(
     ctx.log(f"urval: {total} sidor i {len(chosen)} dokument valda "
             f"(motor {engine}, max_pages {max_pages or 'alla'})", level="debug")
     return chosen
+
+
+def _page_count_or_zero(root: Path, stem: str, ctx: OperationContext) -> int:
+    """PDF:ens sidantal; 0 när filen inte går att öppna (då väljs inga sidor)."""
+    pdf = find_pdf(root, stem)
+    try:
+        return page_count(pdf) if pdf is not None else 0
+    except Exception as exc:  # noqa: BLE001 - en oläsbar PDF ska aldrig stoppa urvalet
+        ctx.log(f"urval: {stem}: sidantalet gick inte att läsa ({exc})", level="warning")
+        return 0
+
+
+# Läsningar av tomma sidor med färre ord än så prövas mot ordlistan (_is_readable).
+DICTIONARY_CHECK_BELOW_WORDS = 20
+MIN_KNOWN_WORDS = 0.5
+
+
+def _is_readable(text: str, score: float, min_score: float) -> bool:
+    """Om en ny läsning av en tom sida är text och inte brus ur ett foto eller en skiss.
+
+    Poängen prövar inte om orden finns, så spridda klotterord kan få en hög poäng.
+    Därför måste minst hälften av orden i en kort läsning vara kända (mätt på 350 sidor:
+    riktig text hade minst 50 %, brus omkring 20 %). Längre text undantas, eftersom
+    ordlistan är svensk och arkivet har sidor på engelska.
+    """
+    body = normalize(text).replace("[MASKAD]", " ")
+    if sum(1 for c in body if c.isalnum()) < MIN_PAGE_ALNUM or score < min_score:
+        return False
+    words = [w for w in ALPHA_WORD_RE.findall(body) if len(w) >= 4]
+    if len(words) >= DICTIONARY_CHECK_BELOW_WORDS or not has_hunspell_swe():
+        return True
+    known = hunspell_pct(words)
+    return known is None or known >= MIN_KNOWN_WORDS
 
 
 # --- Körningen ---------------------------------------------------------------
@@ -226,9 +279,14 @@ class _DocResult:
 
 def _resolve_page(
     root: Path, stem: str, page: int, before: dict | None, reading_id: int | None,
-    ctx: OperationContext, *, force: bool = False,
+    ctx: OperationContext, *, force: bool = False, empty_min_score: float | None = None,
 ) -> str:
-    """Avgör sidans utfall efter OCR:en: ``improved``, ``kept_old`` eller ``failed``."""
+    """Avgör sidans utfall efter OCR:en: ``improved``, ``kept_old`` eller ``failed``.
+
+    ``empty_min_score`` anges när sidan valdes för att den saknar läsbar text: då
+    finns ingen gammal text att jämföra med, och den nya måste i stället vara läsbar
+    (``_is_readable``). Annars hade varje brusrad ur ett foto slagit en tom sida.
+    """
     after = row_snapshot(stem, page)
     if after == before or after is None or after["text"] is None:
         forget_failed_attempt(stem, page, reading_id, before, ctx)
@@ -246,6 +304,16 @@ def _resolve_page(
                 level="debug")
         return "improved"
     old_score = comparison_score(old["text"])
+    if empty_min_score is not None:
+        readable = force or _is_readable(after["text"], new_score, empty_min_score)
+        ctx.log(f"rescan-pages {stem} s{page}: tom sida, ny {after['engine']} poäng "
+                f"{new_score:.1f}, {len(after['text'])} tecken → "
+                + ("behåller ny" if readable else "ingen läsbar text, sidan förblir tom"),
+                level="debug")
+        if readable:
+            return "improved"
+        reject_new_reading(root, stem, page, old, ctx, fallback_score=old_score)
+        return "kept_old"
     # Bara en strikt högre poäng är ett belägg för att den nya läsningen är bättre.
     # Lika poäng (t.ex. 0 mot 0 för en kodlista som heuristiken inte kan bedöma)
     # behåller den gällande läsningen; den nya sparas som underkänd i historiken.
@@ -267,6 +335,7 @@ def _resolve_page(
 def _rescan_document(
     root: Path, stem: str, pages: list[int], *, engine: str, profile: str, dpi: int,
     ctx: OperationContext, stop: threading.Event, force: bool = False,
+    empty_min_score: float | None = None,
 ) -> _DocResult | None:
     """Skanna om dokumentets sidor; ``None`` om körningen redan stoppats.
 
@@ -321,7 +390,8 @@ def _rescan_document(
     try:
         while pending:
             page, before, reading_id = pending[0]
-            outcome = _resolve_page(root, stem, page, before, reading_id, ctx, force=force)
+            outcome = _resolve_page(root, stem, page, before, reading_id, ctx, force=force,
+                                    empty_min_score=empty_min_score)
             pending.pop(0)
             result.scanned += 1
             if outcome == "improved":
@@ -395,9 +465,13 @@ def _rescore(root: Path, stems: list[str], ctx: OperationContext) -> bool:
     return rescore_documents(root, stems, ctx, label="rescan-pages")
 
 
-def _rescore_and_reindex(root: Path, touched: set[str], reindex: bool,
+def _rescore_and_reindex(root: Path, touched: set[str], changed: set[str], reindex: bool,
                          ctx: OperationContext) -> bool:
-    """Kvalitet för de berörda dokumenten och (valbart) omindexering. Sant om allt gick."""
+    """Kvalitet för de berörda dokumenten och (valbart) omindexering. Sant om allt gick.
+
+    Bara ``changed``, dokumenten som fick ny text, indexeras om: för de andra är
+    texten densamma som i indexet.
+    """
     if not touched:
         ctx.log("rescan-pages: inga dokument fick ny text — kvalitet och index orörda",
                 level="debug")
@@ -408,7 +482,8 @@ def _rescore_and_reindex(root: Path, touched: set[str], reindex: bool,
         ctx.log("rescan-pages: ingen omindexering (--no-reindex)", level="debug")
         return ok
     ctx.check_cancelled()
-    reindex_stems(root, stems, ctx)
+    if changed:
+        reindex_stems(root, sorted(changed), ctx)
     return ok
 
 
@@ -473,13 +548,20 @@ def _run_documents(
 def rescan_pages(
     *, root: Path, engine: str, profile: str, threshold: float, source: str,
     max_pages: int, dry_run: bool, reindex: bool, jobs: int, dpi: int, context=None,
-    pdf_stem: str | None = None, force: bool = False,
+    pdf_stem: str | None = None, force: bool = False, empty_pages: bool = False,
 ) -> RescanSummary:
-    """Skanna om sidorna under ``threshold`` och behåll den bättre läsningen per sida."""
+    """Skanna om sidorna under ``threshold`` och behåll den bättre läsningen per sida.
+
+    Med ``empty_pages`` väljs sidorna utan läsbar text, och ``threshold`` är i stället
+    den lägsta poängen den nya läsningen måste ha.
+    """
     ctx = ensure_terminal_context(context)
     root = Path(root)
     if engine not in ENGINES:
         raise OperationFailed(f"Okänd motor {engine!r} (giltiga: {', '.join(ENGINES)}).")
+    if empty_pages and pdf_stem:
+        raise OperationFailed("--empty-pages väljer sidor i hela arkivet och kan inte "
+                              "kombineras med --pdf-stem.")
     vision = None
     identity: str | None = None
     if engine == VISION_ENGINE:
@@ -495,10 +577,12 @@ def rescan_pages(
                                        engine=engine, identity=identity)
     else:
         chosen = select_pages(root, engine=engine, identity=identity, threshold=threshold,
-                              source=source, max_pages=max_pages, ctx=ctx)
+                              source=source, max_pages=max_pages, ctx=ctx,
+                              empty_pages=empty_pages)
     summary = RescanSummary(selected=sum(len(p) for p in chosen.values()))
     if not chosen:
         ctx.log(f"{pdf_stem} har inga sidor att skanna om." if pdf_stem else
+                f"Inga tomma sidor att läsa med {engine}." if empty_pages else
                 f"Inga sidor under poäng {threshold:g} att skanna om med {engine}.")
         return summary
     if dry_run:
@@ -507,13 +591,14 @@ def rescan_pages(
 
     if vision is not None:
         check_vision_profile(vision, ctx)
-    parallel = max(1, jobs) if engine == VISION_ENGINE else 1
+    parallel = max(1, jobs) if engine in PARALLEL_ENGINES else 1
     ctx.log(f"rescan-pages: {summary.selected} sidor i {len(chosen)} dokument, motor "
             f"{engine}, dpi {dpi}, {parallel} dokument åt gången"
             + (", force: ny läsning ersätter alltid den gamla" if force else ""),
             level="debug")
 
     touched: set[str] = set()
+    changed: set[str] = set()
     failed_in_row = 0
     stop = threading.Event()
 
@@ -526,6 +611,8 @@ def rescan_pages(
         summary.skipped += result.skipped
         if result.touched:
             touched.add(result.stem)
+        if result.improved:
+            changed.add(result.stem)
         # Ett dokument som bara hade trasiga sidor säger inget om motorn: det
         # varken ökar eller nollställer räknaren.
         if result.scanned:
@@ -540,7 +627,8 @@ def rescan_pages(
 
     def worker(stem: str, pages: list[int]) -> _DocResult | None:
         return _rescan_document(root, stem, pages, engine=engine, profile=profile,
-                                dpi=dpi, ctx=ctx, stop=stop, force=force)
+                                dpi=dpi, ctx=ctx, stop=stop, force=force,
+                                empty_min_score=threshold if empty_pages else None)
 
     ctx.step("Skanna om sidor", total=len(chosen))
     try:
@@ -549,7 +637,7 @@ def rescan_pages(
         _log_summary(summary, ctx, prefix="Avbruten: ")
         # Det som redan skannats ska ändå få aktuella poäng (och index).
         try:
-            _rescore_and_reindex(root, touched, reindex, ctx)
+            _rescore_and_reindex(root, touched, changed, reindex, ctx)
         except Exception as exc:  # noqa: BLE001 - avbrottsorsaken är felet som rapporteras
             ctx.log(f"rescan-pages: kvalitet/index efter avbrottet misslyckades: {exc}",
                     level="error")
@@ -570,7 +658,7 @@ def rescan_pages(
         raise
 
     ctx.step("Kvalitet och index")
-    summary.quality_failed = not _rescore_and_reindex(root, touched, reindex, ctx)
+    summary.quality_failed = not _rescore_and_reindex(root, touched, changed, reindex, ctx)
     _log_summary(summary, ctx)
     return summary
 
@@ -585,11 +673,11 @@ def _log_summary(summary: RescanSummary, ctx: OperationContext, *, prefix: str =
 def run_rescan_pages(
     *, root: Path, engine: str, profile: str, threshold: float, source: str,
     max_pages: int, dry_run: bool, reindex: bool, jobs: int, dpi: int, context=None,
-    pdf_stem: str | None = None, force: bool = False,
+    pdf_stem: str | None = None, force: bool = False, empty_pages: bool = False,
 ) -> int:
     """Kör ``rescan_pages``; 0 när ingen sida misslyckades, annars 1."""
     summary = rescan_pages(root=root, engine=engine, profile=profile, threshold=threshold,
                            source=source, max_pages=max_pages, dry_run=dry_run,
                            reindex=reindex, jobs=jobs, dpi=dpi, context=context,
-                           pdf_stem=pdf_stem, force=force)
+                           pdf_stem=pdf_stem, force=force, empty_pages=empty_pages)
     return summary.exit_code

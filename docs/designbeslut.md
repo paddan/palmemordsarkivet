@@ -802,7 +802,15 @@ byggt en textfil av bara den omskannade sidan, en ofullständig dubblett i index
 
 **Massomskanning (`src/operations/rescan_pages.py`, `page_readings.py`, `llm_vision.py`)**:
 `rescan-pages` skannar om alla sidor under `--threshold` (poäng ur `quality_pages`; bildsidor
-och opoängsatta utelämnas) och är ett vanligt skrivande jobb. **Urvalsregeln som hindrar upprepning:**
+och opoängsatta utelämnas) och är ett vanligt skrivande jobb. **`--empty-pages`** väljer i stället
+just sidorna utan läsbar text (`state_db.list_empty_pages`). Rader efter PDF:ens sista sida sorteras
+bort: `pdftotext` avslutar varje sida med `\f`, så `quality_pages` har en rad för mycket per dokument.
+Där finns ingen gammal text att jämföra med, så den nya läsningen måste vara läsbar (`_is_readable`):
+minst `MIN_PAGE_ALNUM` tecken utöver `[MASKAD]`, poäng minst `--threshold` och, för läsningar under
+20 ord, minst hälften kända ord i hunspell. Poängen räcker inte ensam: klotterord ur en skiss fick 74.
+Längre läsningar undantas från ordkontrollen eftersom arkivet har sidor på engelska. En underkänd
+läsning sparas som `rejected`, sidan förblir tom och väljs inte igen med samma motor.
+Bara dokument som fick ny text indexeras om. **Urvalsregeln som hindrar upprepning:**
 en sida väljs inte om den redan lästs med samma motor (`pdf_pages.engine`); för `llm-vision` måste
 även `engine_identity` (`llm-vision:<profil>:<modell>`) stämma, så en annan modell får läsa om.
 För övriga motorer räknas inte identiteten — ett nytt Surya-bygge (llama-server-bygget i

@@ -912,6 +912,25 @@ def list_rescan_candidates(
     return list(conn.execute(sql, params))
 
 
+def list_empty_pages(conn: sqlite3.Connection, *, source: str | None) -> list[sqlite3.Row]:
+    """Sidor utan läsbar text (``image_page``), i dokument- och sidordning.
+
+    Raden efter textfilens sista ``\\f`` är också med trots att den inte är någon
+    sida; anroparen jämför med PDF:ens sidantal. ``source`` som ovan.
+    """
+    sql = """
+        SELECT q.pdf_stem, q.page_num, q.score, f.tesseract_done_at, f.source
+        FROM quality_pages q
+        JOIN pdf_files f ON f.pdf_stem = q.pdf_stem
+        WHERE q.image_page = 1
+    """
+    params: list[object] = []
+    if source is not None:
+        sql += " AND f.source = ?"
+        params.append(source)
+    return list(conn.execute(sql + " ORDER BY q.pdf_stem, q.page_num", params))
+
+
 def page_read_with(
     conn: sqlite3.Connection, pdf_stem: str, page_num: int, *,
     engine: str, engine_identity: str | None,

@@ -476,7 +476,7 @@ def test_rescan_pages_operation_defaults() -> None:
         "root": None, "pdf_stem": None, "engine": "surya-layout", "profile": "",
         "threshold": 70.0,
         "source": "any", "max_pages": 0, "dry_run": False, "force": False, "reindex": True,
-        "jobs": 4, "dpi": 300,
+        "jobs": 4, "dpi": 300, "empty_pages": False,
     }
     assert parse_operation_args(definition, ["--pdf-stem", "doc"])["pdf_stem"] == "doc"
     assert parse_operation_args(definition, ["--force"])["force"] is True
