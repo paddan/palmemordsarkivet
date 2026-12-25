@@ -575,6 +575,14 @@ Streamlit-flik för manuell retrieval-inspektion. Den återanvänder `search`,
 `src/search_workbench.py` och renderar bokmärkningsbara källkort via
 `casebook_ui.render_source_cards`. Den ska inte anropa någon LLM.
 
+**Dubbletter i träfflistan (`src/duplicates.py`)**: arkivet har samma handling i flera
+dokument. `collapse_duplicates` slår ihop nästan lika utdrag ur **olika** dokument till en
+träff och lägger de andra i `also_in`. Inget tas bort ur arkivet eller indexet: kopiorna
+kan ha olika maskering, och då står det i träffen (`other_masking`). Ordningen är viktig:
+omranka **alla** kandidater först och slå ihop sedan, annars fyller kopior platserna. Det
+gäller RAG, `search_archive`, Sök, Jämför källor och `ask.py`. `known_sources` bygger
+på `hit_sources`, så att även kopiorna går att citera. Tröskeln är 60 % gemensamma ordpar.
+
 **Granskning i Mordnatten**. `ontologi.identity_review` visar identitetsförslag
 separat från bekräftade grupper. Skriv gruppbeslut först efter förhandsvisning
 och kontroll av aktuella källobservationer och avvisningar i transaktionen.

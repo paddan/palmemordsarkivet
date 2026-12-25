@@ -70,7 +70,8 @@ En fast pipeline: frågan
 embedas och matchas mot vektorindexet, de bästa utdragen rerankas, och de
 6 mest relevanta skickas som kontext till AI som formulerar svaret med
 källhänvisningar. Snabbt och förutsägbart — passar enkla faktafrågor där ett
-söksteg räcker.
+söksteg räcker. Finns samma text i flera dokument visas den en gång, med raden
+*Finns även i: …*.
 
 Vilken reranker som används väljs i **Sökinställningar → Reranker** i
 sidofältet: **BGE –

@@ -559,22 +559,23 @@ def search_with_settings(
     _init()
     from ask import format_context, search, search_hybrid
 
+    from duplicates import collapse_duplicates
+
     sok = search_hybrid if hybrid else search
     hits = sok(_table, _model, query, top_k, **({"where": where} if where is not None else {}))
     if not hits:
         return "Inga träffar."
 
-    if reranker == "none":
-        hits = hits[:top_n]
-    elif reranker == "jev":
+    if reranker == "jev":
         from ask import rerank_jev
 
-        hits, metrics = rerank_jev(query, hits, top_n)
+        hits, metrics = rerank_jev(query, hits, len(hits))
         _log_jev_metrics(metrics)
-    else:
+    elif reranker != "none":
         from ask import rerank as do_rerank
 
-        hits = do_rerank(query, hits, top_n)
+        hits = do_rerank(query, hits, len(hits))
+    hits = collapse_duplicates(hits, top_n)
 
     header = f"Sökning: {query!r} → {len(hits)} träffar\n\n"
     context: str = format_context(hits, include_source=True)

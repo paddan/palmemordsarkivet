@@ -114,7 +114,6 @@ def test_search_archive_clamps_large_result_limits(monkeypatch) -> None:
         return hits
 
     def fake_rerank(query: str, found: list[dict], top_n: int) -> list[dict]:
-        seen["top_n"] = top_n
         return found[:top_n]
 
     def fake_format_context(found: list[dict], *, include_source: bool = False) -> str:
@@ -128,7 +127,7 @@ def test_search_archive_clamps_large_result_limits(monkeypatch) -> None:
 
     mcp_server.search_archive("fråga", top_k=9999, top_n=9999)
 
-    assert seen == {"top_k": 50, "top_n": 15, "formatted": 15}
+    assert seen == {"top_k": 50, "formatted": 15}
 
 
 def test_topp_k_standard_ar_50() -> None:
@@ -229,10 +228,11 @@ def test_operatorens_val_i_miljon_vinner_over_modellens_argument(monkeypatch) ->
     monkeypatch.setenv(mcp_server.ENV_TOP_K, "50")
     monkeypatch.setenv(mcp_server.ENV_TOP_N, "4")
 
-    mcp_server.search_archive("fråga", top_k=20, top_n=6)
+    svar = mcp_server.search_archive("fråga", top_k=20, top_n=6)
 
     assert seen["top_k"] == 50
-    assert seen["bge_top_n"] == 4
+    assert "bge_top_n" in seen
+    assert "→ 4 träffar" in svar
 
 
 def test_operatorens_val_vinner_aven_om_modellen_stanger_av_rerank(monkeypatch) -> None:
@@ -251,7 +251,8 @@ def test_jev_i_miljon_anvander_jev_och_rapporterar_till_stderr(monkeypatch, caps
 
     result = mcp_server.search_archive("fråga")
 
-    assert seen["jev_top_n"] == 3
+    assert "jev_top_n" in seen
+    assert "→ 3 träffar" in result
     assert "bge_top_n" not in seen
     err = capsys.readouterr().err
     assert "Jev" in err and "0.0007" in err
@@ -284,10 +285,11 @@ def test_utan_miljoval_galler_modellens_argument(monkeypatch) -> None:
         monkeypatch.delenv(namn, raising=False)
     seen = _fanga_anrop(monkeypatch, _hits())
 
-    mcp_server.search_archive("fråga", top_k=7, top_n=2)
+    svar = mcp_server.search_archive("fråga", top_k=7, top_n=2)
 
     assert seen["top_k"] == 7
-    assert seen["bge_top_n"] == 2
+    assert "bge_top_n" in seen
+    assert "→ 2 träffar" in svar
 
     seen_av = _fanga_anrop(monkeypatch, _hits())
     mcp_server.search_archive("fråga", rerank=False)

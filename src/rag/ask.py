@@ -49,6 +49,7 @@ from ingest import _table_exists  # noqa: E402
 from sentence_transformers import SentenceTransformer
 
 from citations import format_source_line  # noqa: E402
+from duplicates import also_in_label, collapse_duplicates  # noqa: E402
 from prompts import mcp_prompt, rag_prompt  # noqa: E402
 
 MCP_SERVER = Path(__file__).resolve().parent / "mcp_server.py"
@@ -328,6 +329,11 @@ def format_context(hits: list[dict], *, include_source: bool = False) -> str:
         header = f"[Nr {h['nr']}, sida {h['page']}, \"{h['titel'][:60]}\"]"
         if include_source and h.get("source"):
             header += "\n" + format_source_line(h["source"])
+        copies = also_in_label(h)
+        if copies:
+            header += f"\nFinns även i: {copies}"
+            if include_source:
+                header += "".join("\n" + format_source_line(c["source"]) for c in h["also_in"])
         blocks.append(f"{header}\n{h['text']}")
     return "\n\n---\n\n".join(blocks)
 
@@ -367,9 +373,8 @@ async def run_query(table, embed_model, q: str, top_k: int, top_n: int,
         return
     if do_rerank:
         print(f"→ omrankar med cross-encoder, behåller top-{top_n}…", flush=True)
-        hits = rerank(q, hits, top_n)
-    else:
-        hits = hits[:top_n]
+        hits = rerank(q, hits, len(hits))
+    hits = collapse_duplicates(hits, top_n)
 
     print("\nKällor som skickas till Claude:")
     for h in hits:
