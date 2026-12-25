@@ -278,3 +278,60 @@ def bestam_namn(
     if sidnamn:
         return (sidnamn, "sida", None)
     return (None, "okänd", None)
+
+
+# ── Vem titeln handlar om ────────────────────────────────────────────────────
+
+_VERSALORD = r"[A-ZÅÄÖÉ][^\W\d_]+(?:-[A-ZÅÄÖÉ][^\W\d_]+)*"
+_VITTNET_RE = re.compile(rf"\b(?:[Vv]ittnet|[Tt]rafikvakt)\s+({_VERSALORD}(?:\s+{_VERSALORD}){{0,2}})")
+_FORHOR_RE = re.compile(rf"förhör\s+(?:med\s+)?({_VERSALORD}(?:\s+{_VERSALORD}){{0,2}})",
+                        re.UNICODE)
+_BETECKNING_RE = re.compile(r"\d|^[A-ZÅÄÖ]{1,4}$")
+
+
+def titelperson(titel: str | None) -> str | None:
+    """Personen som titeln handlar om, eller ``None``.
+
+    Tillåtande till skillnad från ``titelnamn``: resultatet är bara ett förslag och en
+    varning till granskaren och sätter aldrig ett namn på egen hand.
+    """
+    if not titel or not titel.strip():
+        return None
+    if (namn := titelnamn(titel)) is not None:
+        return str(namn)
+    text = titel.replace("_", " ").strip()
+    if " " not in text:
+        text = text.replace("-", " ")
+    for monster in (_VITTNET_RE, _FORHOR_RE):
+        if m := monster.search(text):
+            return m.group(1)
+    # Titeln är bara ett namn, eventuellt med beteckning och en OCR-/filnamnsrest.
+    ord_ = text.split()
+    if "PM" in ord_:
+        return None
+    ord_ = [o for o in ord_ if not _BETECKNING_RE.search(o)]
+    namn_ord: list[str] = []
+    for o in ord_:
+        if not re.fullmatch(_VERSALORD, o):
+            break
+        namn_ord.append(o)
+    rest = ord_[len(namn_ord):]
+    if not 2 <= len(namn_ord) <= 3 or len(rest) > 1 or any(len(o) > 3 for o in rest):
+        return None
+    return " ".join(namn_ord)
+
+
+def _namnord(namn: str) -> list[str]:
+    return [o for o in re.findall(r"[^\W\d_]+", normalize_text(namn)) if len(o) >= 3]
+
+
+def avviker_fran_titeln(namn: str | None, titel: str | None) -> bool:
+    """Sant när titeln nämner en person som inte delar något namnord med ``namn``.
+
+    Ett ord räknas som samma trots enstaka felläsningar ("Viklund" ~ "Wiklund").
+    """
+    person = titelperson(titel)
+    if not namn or person is None:
+        return False
+    return not any(a == b or (min(len(a), len(b)) > 3 and _avstand(a, b) <= _tak(a, b))
+                   for a in _namnord(namn) for b in _namnord(person))

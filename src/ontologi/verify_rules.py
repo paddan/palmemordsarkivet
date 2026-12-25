@@ -96,7 +96,11 @@ def _plats_regel(row: dict, utdrag_norm: str, platser: list[dict]) -> RuleResult
 def check_rules(
     row: dict, page_text: str, contradictions: list[dict], platser: list[dict]
 ) -> list[RuleResult]:
-    """Kör de sex reglerna och ger ett resultat per regel i fast ordning."""
+    """Kör de sex reglerna och ger ett resultat per regel i fast ordning.
+
+    Ett vittne som inläsningen märkt som osäkert ger dessutom ``osakert_vittne``, så att
+    observationen går till människan och aldrig blir maskinkontrollerad.
+    """
     utdrag = row.get("utdrag") or ""
     utdrag_norm = normalize_text(utdrag)
     sida_norm = normalize_text(page_text)
@@ -129,6 +133,8 @@ def check_rules(
         res.append(RuleResult("maskad_roll", False, f"maskerat vittnes roll {roll!r} saknas på sidan"))
     else:
         res.append(RuleResult("maskad_roll", True, "ingen maskerad roll att kontrollera"))
+    if vittne.get("osakert"):
+        res.append(RuleResult("osakert_vittne", False, "dokumentets titel nämner någon annan än vittnet"))
     return res
 
 

@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from ontologi import backup, vittnen
+from ontologi import backup, titelnamn, vittnen
 from ontologi.load_graph import (
     _MARKERA_INAKTUELLA_CYPHER,
     _STADA_VITTNEN_CYPHER,
@@ -34,7 +34,7 @@ ALMSATER = "426 — Samtliga förhör och handlingar gällande vittnet Christoph
     (None, None),
 ])
 def test_titelperson(titel, person):
-    assert vittnen.titelperson(titel) == person
+    assert titelnamn.titelperson(titel) == person
 
 
 @pytest.mark.parametrize("namn,titel,avviker", [
@@ -49,7 +49,7 @@ def test_titelperson(titel, person):
     ("Peter", "Buss 43", False),
 ])
 def test_avviker_fran_titeln(namn, titel, avviker):
-    assert vittnen.avviker_fran_titeln(namn, titel) is avviker
+    assert titelnamn.avviker_fran_titeln(namn, titel) is avviker
 
 
 @pytest.mark.parametrize("namn", ["", "  ", "[MASKAD]", "NN", "okänd", "Bo[MASKAD]", "123", "x" * 101, None])

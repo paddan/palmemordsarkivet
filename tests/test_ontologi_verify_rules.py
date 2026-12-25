@@ -67,6 +67,11 @@ def test_masked_role_not_on_page_fails():
     assert _res(_row(vittne={"typ": "vittne", "roll": "saknas"}))["maskad_roll"].ok
 
 
+def test_uncertain_witness_fails_and_is_only_reported_when_marked():
+    assert not _res(_row(vittne={"typ": "vittne", "osakert": True}))["osakert_vittne"].ok
+    assert "osakert_vittne" not in _res(_row())
+
+
 def test_place_part_inside_other_word_fails():
     platser = [{"name": "Tunnelgatan / Sven"}]
     plats = {"id": "p", "namn": "Tunnelgatan / Sven"}

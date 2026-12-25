@@ -71,7 +71,8 @@ def build_queue(
         if status != MASKINKONTROLLERAD:
             witness = row.get("vittne") or {}
             unclear_witness = witness.get("typ") not in {"vittne", "maskad"} or (
-                witness.get("typ") == "vittne" and not witness.get("namn")
+                witness.get("typ") == "vittne"
+                and (not witness.get("namn") or witness.get("osakert"))
             )
             if oid in cited:
                 present.add("citerad")

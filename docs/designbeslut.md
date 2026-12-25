@@ -653,7 +653,10 @@ hamnade på "Anders Elan"); **Samma person** skulle då sprida felet. Besluten k
 mot sidans text, ändrar inte granskningsstatus och överlever omläsning: `load_graph` skriver inte
 över ett rättat namn och gör en flyttad observation inaktuell i stället för att ta bort den. Ett
 vittne som var maskerat från början får aldrig ett namn. `titelperson` är tillåtande och ger bara
-varning och förslag; det är `titelnamn` som får sätta namn vid extraktionen.
+varning och förslag; det är `titelnamn` som får sätta namn vid extraktionen. Nya extraktioner märker
+avvikelsen (`vittne.osakert` → `Observation.vittne_osakert`), men behåller namnet: titeln räcker inte
+för att byta vittne. Märkta observationer blir aldrig maskinkontrollerade. `schemaversion` höjdes
+inte, så redan lästa sidor läses inte om; för dem räknas varningen ur titeln i Identiteter.
 Steg ② i vyn Granskning visar status per post och `att granska · klara`
 (`build_queue(include_reviewed=True)`, växeln *Visa även granskade*); låt inte en
 granskad post bara försvinna.

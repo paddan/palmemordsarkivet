@@ -637,3 +637,14 @@ def test_codes_and_dates_still_give_no_clock(klocka, text):
     from ontologi.extraction import _klockslag_i_text
 
     assert not _klockslag_i_text(klocka, text)
+
+
+def test_vittne_som_titeln_inte_namner_marks_som_osakert(cfg):
+    titel = "Samtliga förhör och handlingar gällande vittnet Christopher Almsäter"
+    v = parse(cfg, obs(vittne=vittne("Anna Berg")), titel=titel).observationer[0]["vittne"]
+    assert (v["namn"], v["osakert"]) == ("Anna Berg", True)
+    for annan in ("Förhör med Anna Berg", "Buss 43", None):
+        v = parse(cfg, obs(vittne=vittne("Anna Berg")), titel=annan).observationer[0]["vittne"]
+        assert v["osakert"] is False
+    v = parse(cfg, obs(vittne=vittne(None, maskad=True)), titel=titel).observationer[0]["vittne"]
+    assert v["osakert"] is False

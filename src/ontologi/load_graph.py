@@ -206,7 +206,7 @@ SET o.stem = row.stem, o.sida = row.sida,
     o.relation_ankare = row.relation_ankare,
     o.osakerhet = row.osakerhet, o.utdrag = row.utdrag, o.plats_ra = row.plats_ra,
     o.extraktion_hash = row.extraktion_hash, o.text_hash = row.text_hash,
-    o.schemaversion = row.schemaversion
+    o.schemaversion = row.schemaversion, o.vittne_osakert = row.vittne_osakert
 MERGE (o)-[:KÄLLA]->(s)
 """)
 
@@ -440,6 +440,7 @@ def _rader(extraction: dict, hash_: str, nya: list[dict]) -> dict[str, list[dict
             "plats_ra": plats.get("namn_ra"),
             "extraktion_hash": hash_, "text_hash": extraction["text_hash"],
             "schemaversion": extraction.get("schemaversion"),
+            "vittne_osakert": bool((o.get("vittne") or {}).get("osakert")),
         })
         vittne = o.get("vittne") or {}
         namn = _vittnesnamn(vittne)

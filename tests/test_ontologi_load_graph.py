@@ -787,3 +787,22 @@ def test_reextraction_marks_machine_checked_with_decided_link_stale(neo4j_sessio
     res = load_graph.load_ontology(neo4j_session, [ny], cfg, ctx=_ctx())
 
     assert res["inaktuella"] == 1 and res["borttagna"] == 0
+
+
+@pytest.mark.neo4j
+def test_uncertain_witness_is_read_until_a_person_changes_it(neo4j_session, cfg) -> None:
+    from ontologi import vittnen
+    from ontologi.queries import fetch_observations
+
+    _documents(neo4j_session, _STAM)
+    osaker, saker = _obs(0), _obs(1, namn="Bo Ek")
+    osaker["vittne"]["osakert"] = True
+    load_graph.load_ontology(neo4j_session, [_ext(_STAM, 1, "h", [osaker, saker])], cfg, ctx=_ctx())
+
+    def las() -> dict:
+        return {r["vittne"]["namn"]: r for r in fetch_observations(neo4j_session)}
+
+    assert las()["Anna Berg"]["vittne"]["osakert"] is True
+    assert las()["Bo Ek"]["vittne"]["osakert"] is False
+    vittnen.change_witness(neo4j_session, [las()["Anna Berg"]["id"]], namn="Cecilia Dal")
+    assert las()["Cecilia Dal"]["vittne"]["osakert"] is False

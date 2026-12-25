@@ -35,9 +35,10 @@ exakt dessa nycklar (senare uppgifter förlitar sig på formen)::
     plats            {namn_ra, kartplats_namn, lat, lon, match}
                      match: "exact" | "fuzzy" | "none"
     handelse_id      id ur ankarhändelserna eller None
-    vittne           {namn, maskad, kategori, roll, namn_kalla, namn_ocr}
+    vittne           {namn, maskad, kategori, roll, namn_kalla, namn_ocr, osakert}
                      namn_kalla: "titel" | "sida" | "okänd"; namn_ocr är sidans
-                     stavning när titelns namn gäller, annars None
+                     stavning när titelns namn gäller, annars None; osakert är
+                     sant när titeln nämner någon annan än vittnet
     observerade      [{beskrivning,
                        signalement: [{typ, varde_text, min, max, enhet}],
                        kan_vara: [nyckelperson-id]}]
@@ -330,14 +331,15 @@ def _plats(raw: object, index: list[dict]) -> dict:
 
 
 def _vittne(
-    raw: object, page_text: str, sida_norm: str, titelnamn_: str | None, varn: list[str]
+    raw: object, page_text: str, sida_norm: str, titelnamn_: str | None, varn: list[str],
+    *, titel: str | None = None,
 ) -> dict:
     """Vittnet: maskering först, sedan sidans namn och därefter kodens namnbeslut.
 
     Ett maskerat vittne får aldrig något namn, inte heller ur titeln.
     """
     # Sen import: titelnamn importerar normalize_text härifrån.
-    from ontologi.titelnamn import bestam_namn
+    from ontologi.titelnamn import avviker_fran_titeln, bestam_namn
 
     v = raw if isinstance(raw, dict) else {}
     talande = v.get("talande_ar_forhord") is True
@@ -356,6 +358,7 @@ def _vittne(
         "roll": roll,
         "namn_kalla": "okänd",
         "namn_ocr": None,
+        "osakert": False,
     }
     if (
         v.get("maskad") is True
@@ -385,6 +388,11 @@ def _vittne(
     ut["namn"], ut["namn_kalla"], ut["namn_ocr"] = bestam_namn(
         ut["namn"], talande, titelnamn_, sidtext=page_text
     )
+    # Är den förhörda maskerad eller NN på sidan tar modellen gärna det enda utskrivna
+    # namnet. Namnet behålls, men en människa ska avgöra vem iakttagelsen hör till.
+    if avviker_fran_titeln(ut["namn"], titel):
+        ut["osakert"] = True
+        varn.append(f"osäkert vittne: titeln nämner någon annan än {_kort(ut['namn'])}")
     # Den talande är den förhörda men titeln gav inget namn som kunde användas
     # (ingen titel, initialer eller efternamnet saknas på sidan).
     if talande and ut["namn"] is None:
@@ -553,7 +561,8 @@ def parse_response(
                 **tid,
                 "plats": _plats(_plats_pa_sidan(o.get("plats"), sida_norm, varn), plats_index),
                 "handelse_id": hid,
-                "vittne": _vittne(o.get("vittne"), page_text, sida_norm, titelnamn_, varn),
+                "vittne": _vittne(o.get("vittne"), page_text, sida_norm, titelnamn_, varn,
+                                  titel=titel),
                 "observerade": _observerade(
                     o.get("observerade"), utdrag_norm, sida_norm, cfg, varn
                 ),

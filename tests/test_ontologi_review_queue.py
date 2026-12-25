@@ -102,3 +102,9 @@ def test_reviewed_rows_come_last_and_are_marked_done():
     assert [(e["observation_id"], e["klar"]) for e in full] == [
         ("b", False), ("a", True), ("c", True)]
     assert full[1]["status"] == "godkänd"
+
+
+def test_osakert_vittne_ar_oklar_attribution():
+    rad = _row("1", "A", 1)
+    rad["vittne"]["osakert"] = True
+    assert build_queue([rad], [])[0]["reasons"] == ["oklar attribution"]

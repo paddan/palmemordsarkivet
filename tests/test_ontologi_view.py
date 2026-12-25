@@ -159,3 +159,10 @@ def test_witness_text_shows_corrected_name_with_the_name_that_was_read():
     row = {"vittne": {"typ": "vittne", "namn": "Anders Ekman", "namn_kalla": "sida",
                       "namn_original": "Anders Elan"}}
     assert witness_text(row) == "Anders Ekman (rättat; läst som: Anders Elan)"
+
+
+def test_witness_text_marks_uncertain_witness():
+    from ontologi.view import witness_text
+
+    row = {"vittne": {"typ": "vittne", "namn": "Anders Elan", "namn_kalla": "sida", "osakert": True}}
+    assert witness_text(row) == "Anders Elan (osäkert vittne: titeln nämner någon annan)"

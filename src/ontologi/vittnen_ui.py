@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import streamlit as st
 
-from ontologi import vittnen
+from ontologi import titelnamn, vittnen
 from ontologi.source_view import markdown_text
 from ontologi.status import AKTIVA
 
@@ -22,7 +22,7 @@ def _aktiva(witness: dict, rows_by_id: dict[str, dict]) -> list[dict]:
 def avvikande(witnesses: list[dict], rows_by_id: dict[str, dict]) -> list[dict]:
     """Vittnesposter vars dokumenttitel nämner någon annan än vittnet."""
     return [w for w in witnesses if (rader := _aktiva(w, rows_by_id))
-            and vittnen.avviker_fran_titeln(w.get("namn"), rader[0].get("titel"))]
+            and titelnamn.avviker_fran_titeln(w.get("namn"), rader[0].get("titel"))]
 
 
 def _forslag(person: str | None, titel: str) -> str:
@@ -37,9 +37,9 @@ def render_varning(witness: dict, row: dict) -> None:
     namn, titel = witness.get("namn") or "", row.get("titel") or ""
     if original := (row.get("vittne") or {}).get("namn_original"):
         st.caption(markdown_text(f"Namnet är rättat. På sidan lästes: {original}"))
-    if vittnen.avviker_fran_titeln(namn, titel):
+    if titelnamn.avviker_fran_titeln(namn, titel):
         st.warning(markdown_text(
-            f"Dokumentet handlar enligt titeln om {vittnen.titelperson(titel)}, inte {namn}. Iakttagelserna kan ha "
+            f"Dokumentet handlar enligt titeln om {titelnamn.titelperson(titel)}, inte {namn}. Iakttagelserna kan ha "
             f"hamnat på fel person. Läs källan och välj i så fall Byt vittne, inte Samma person."))
 
 
@@ -48,8 +48,8 @@ def render_rattningar(session, witness: dict, row: dict, rows_by_id: dict[str, d
     """**Rätta namn** och **Byt vittne** för en post med ``row`` som visad källa."""
     namn = witness.get("namn") or ""
     titel = row.get("titel") or ""
-    person = vittnen.titelperson(titel)
-    avviker = vittnen.avviker_fran_titeln(namn, titel)
+    person = titelnamn.titelperson(titel)
+    avviker = titelnamn.avviker_fran_titeln(namn, titel)
     vanster, hoger = st.columns(2)
     with vanster.popover("Rätta namn", width="stretch"):
         st.caption("Samma person, men namnet är felläst. Det lästa namnet sparas.")

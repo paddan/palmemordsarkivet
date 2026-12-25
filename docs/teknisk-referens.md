@@ -1559,11 +1559,14 @@ först, och växeln *Bara grupper med beslut kvar* är på som standard.
 felläst namn) och **Byt vittne** (iakttagelsen är någon annans; alla från posten eller bara den
 som visas, till ett namn eller till okänt vittne). Rutan *Rätta namn eller vittne* överst når
 alla vittnesposter, även dem utan identitetsgrupp. Poster där dokumentets titel nämner någon
-annan än vittnet (`vittnen.avviker_fran_titeln`) står först med ⚠. *Bytta vittnen* listar bytena
+annan än vittnet (`titelnamn.avviker_fran_titeln`) står först med ⚠. *Bytta vittnen* listar bytena
 med **Ångra**. I grafen: `Vittne.original_namn`/`namn_rattat_at` och
 `Observation.original_vittne_id`/`original_vittne_namn`/`vittne_rattat_at`. Ett rättat namn
 gäller i alla vyer och i namngrupperingen och skrivs inte över av en ny inläsning. Läses sidan om
 med nytt svar blir en flyttad observation inaktuell, och bytet får göras om på den nya.
+Vid nya inläsningar märks sådana observationer som *osäkert vittne*. Märkningen syns vid namnet,
+ger skälet *oklar attribution* i granskningskön och faller i maskinkontrollen (`osakert_vittne`).
+Ett vittnesbyte eller ett rättat namn tar bort den.
 
 **Kön i Granskning (steg ②)** visar `N att granska · M klara` och en förloppsindikator
 för urvalet (händelse och anledning), och varje post har sin status (`○ att granska`,
