@@ -508,6 +508,18 @@ from .pipeline import (
 from .pipeline import (
     wpu_decided as wpu_decided,
 )
+from .translations import (
+    get_translation as get_translation,
+)
+from .translations import (
+    list_foreign_pages as list_foreign_pages,
+)
+from .translations import (
+    save_translation as save_translation,
+)
+from .translations import (
+    translation_statuses as translation_statuses,
+)
 from .usage import (
     _LLM_USAGE_COLUMNS as _LLM_USAGE_COLUMNS,
 )
@@ -552,6 +564,10 @@ from .verifications import (
 )
 
 __all__ = [
+    "get_translation",
+    "list_foreign_pages",
+    "save_translation",
+    "translation_statuses",
     "ActiveAdminJobError",
     "add_llm_usage",
     "claim_admin_job",

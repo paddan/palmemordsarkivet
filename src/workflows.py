@@ -65,6 +65,7 @@ FLOWS: tuple[Flow, ...] = (
             Step("Städa texten", "normalize"),
             Step("Rätta med AI", "llm-correct"),
             Step("Märk maskeringar", "detect-redactions"),
+            Step("Översätt till svenska", "translate"),
             Step("Uppdatera sökindexet", "ingest"),
         ),
         extra=("build-user-words",),

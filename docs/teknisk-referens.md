@@ -23,6 +23,7 @@ Inspektera med t.ex. `sqlite3 generated/db/state.db`. Tabellerna:
 - `ontology_verification_failures` — avklippta eller ogiltiga kontrollförsök per observation och `verify_version` (`model`, `reason`, `attempts`, `last_at`). Efter två försök (`MAX_FORSOK`) väljs posten inte om.
 - `ontology_verification_samples` — stickprovsdragningar: en rad per observation och frö med `model`, `verify_version` och `drawn_at`. Felandelen räknas bara på observationer som finns här.
 - `llm_corrections` — vilka sidor som LLM-korrigerats
+- `translations` — svenska översättningar av sidor på andra språk (migration 20): `text_key` (sha256 av sidtexten utan blanksteg och skiftläge), `language`, `status` (`ok`/`rejected`), `text`, `reason` (varför svaret underkändes), `profile`/`model` och `created_at`. Nyckeln är texten, inte sidan: kopior delar översättning, och en sida som får ny text saknar översättning tills nästa körning
 - `wpu_decisions` — vilka wpu-stems `merge_wpu` redan fattat beslut för
 - `doc_entities` — extraherade entiteter/relationer per sida (kunskapsgrafen)
 - `casebook_entries` — sparade fråga/svar-spår från webgränssnittets utredningspärm
@@ -698,6 +699,23 @@ av `scripts/ocr_tesseract.py`:
 
 > **Obs:** Regelbaserad normalisering (`scripts/normalize.py`) körs numera automatiskt
 > av `scripts/ocr.py` — det behöver inte köras separat.
+
+#### Översättning till svenska (`scripts/translate.py`)
+
+Översätter läsbara sidor på andra språk (`quality_pages.payload.language`, poäng minst 60, inga
+påhittade slingor) med vald LLM-profil. Originaltexten ändras inte. Svaret måste vara på svenska, ha lika
+många `[MASKAD]` som originalet, rimlig längd och inga slingor; annars görs upp till tre försök och sidan
+sparas som underkänd. Körningen kan avbrytas och fortsätter där den slutade. Fem anropsfel i rad stoppar den.
+
+```bash
+.venv/bin/python scripts/translate.py --dry-run          # antal sidor per språk
+.venv/bin/python scripts/translate.py --limit 20         # prov
+.venv/bin/python scripts/translate.py --profile "gemma-4-31B-it-qat-4bit"
+.venv/bin/python scripts/translate.py --retry-rejected   # försök igen med underkända
+```
+
+`--jobs` är 1 som standard, eftersom en lokal modell annars kan få slut på minne. Kör
+`quality.py --per-page` först, så att språket är känt för nya sidor.
 
 #### LLM-korrektion av dåliga sidor (`scripts/llm_correct.py`)
 
@@ -2408,6 +2426,7 @@ nollställning), **LLM-profiler** och **Inställningar** (sökvägar och prompta
 | `scripts/quality.py` → `src/quality.py` | Heuristisk kvalitetsbedömning av `generated/text/*.txt` (`--per-page` finns) |
 | `src/page_quality.py` | Sidpoäng, språk och påhittade slingor per sida (används av `quality.py --per-page` och `rescan-pages`) |
 | `scripts/normalize.py` → `src/normalize_text.py` | Regelbaserad OCR-normalisering (körs automatiskt av `scripts/ocr.py`) |
+| `scripts/translate.py` → `src/translate.py` | Översätter sidor på andra språk till svenska, vid sidan av originalet |
 | `scripts/llm_correct.py` → `src/llm_correct.py` | LLM-korrektion av dåliga OCR-sidor via Claude Haiku |
 | `scripts/detect_redactions.py` → `src/operations/detect_redactions.py` | Kör redaktionsdetektering på befintliga text/OCR-par, parallellt i separata processer (`--jobs`) — aldrig trådar, eftersom PDFium inte är trådsäkert; dör en arbetsprocess körs de drabbade filerna om en i taget så att bara den skyldiga filen blir ett fel |
 | `scripts/ingest.py` → `src/rag/ingest.py` | Bygg vektorindex (LanceDB + BM25 FTS) och fyll `document_meta` |

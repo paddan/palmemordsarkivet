@@ -42,8 +42,8 @@ def test_migration_19_creates_tables(tmp_path):
         c.commit()
         assert schema_version(c) == 18
         init_schema(c)
-        assert schema_version(c) == 19
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 19
+        assert schema_version(c) == db.SCHEMA_VERSION
+        assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         assert _tables(c) >= NYA_TABELLER
     finally:
         c.close()

@@ -274,6 +274,17 @@ def verify_mordnatten_adapter(context, params: Mapping) -> None:
     _raise_on_failure("verify-mordnatten", rc)
 
 
+def translate_adapter(context, params: Mapping) -> None:
+    from translate import run_translate
+
+    rc = run_translate(
+        profile=params.get("profile", ""), min_score=params["min_score"], limit=params["limit"],
+        jobs=params["jobs"], dry_run=params["dry_run"], retry_rejected=params["retry_rejected"],
+        text_dir=params["text_dir"], context=context,
+    )
+    _raise_on_failure("translate", rc)
+
+
 def llm_correct_adapter(context, params: Mapping) -> None:
     import llm_correct
 

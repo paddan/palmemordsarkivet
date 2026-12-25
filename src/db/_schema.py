@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_DB: Path = Path(os.environ.get("STATE_DB", str(ROOT / "generated" / "db" / "state.db")))
 
-SCHEMA_VERSION: int = 19
+SCHEMA_VERSION: int = 20
 
 LLM_USAGE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS llm_usage (
@@ -147,6 +147,19 @@ CREATE TABLE IF NOT EXISTS ontology_failures (
 )
 """
 
+TRANSLATIONS_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS translations (
+    text_key   TEXT PRIMARY KEY,
+    language   TEXT NOT NULL,
+    status     TEXT NOT NULL CHECK(status IN ('ok', 'rejected')),
+    text       TEXT NOT NULL,
+    reason     TEXT,
+    profile    TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    created_at TEXT NOT NULL
+)
+"""
+
 ONTOLOGY_VERIFICATIONS_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS ontology_verifications (
     observation_id           TEXT NOT NULL,
@@ -191,6 +204,7 @@ SCHEMA_SQL = (
     + ONTOLOGY_EXTRACTIONS_SCHEMA_SQL + ";\n"
     + ONTOLOGY_FAILURES_SCHEMA_SQL + ";\n"
     + ONTOLOGY_VERIFICATIONS_SCHEMA_SQL + ";\n"
+    + TRANSLATIONS_SCHEMA_SQL + ";\n"
 ) + """
 CREATE TABLE IF NOT EXISTS schema_version (
     version    INTEGER PRIMARY KEY,
@@ -659,6 +673,11 @@ def _migration_019_ontology_verifications(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _migration_020_translations(conn: sqlite3.Connection) -> None:
+    """Skapa tabellen med svenska översättningar av sidtexter."""
+    conn.execute(TRANSLATIONS_SCHEMA_SQL)
+
+
 MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(6, "pdf_files OCR-felstatus", _migration_006_pdf_file_ocr_status),
     _Migration(7, "admin_jobs jobbmodell", _migration_007_admin_jobs),
@@ -674,6 +693,7 @@ MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(17, "ta bort den gamla kartmodellen", _migration_017_remove_old_map_tables),
     _Migration(18, "händelselistans fingeravtryck", _migration_018_handelser_fp),
     _Migration(19, "maskinkontroll av ontologiobservationer", _migration_019_ontology_verifications),
+    _Migration(20, "översättningar av sidtexter", _migration_020_translations),
 )
 
 

@@ -323,6 +323,7 @@ MAIN_FIELDS: dict[str, tuple[str, ...]] = {
     "rescan-pages": ("empty_pages", "dry_run", "engine", "profile", "threshold", "max_pages"),
     "normalize": ("dry_run",),
     "llm-correct": ("dry_run", "profile"),
+    "translate": ("dry_run", "profile", "limit"),
     "extract-entities": ("dry_run", "profile"),
     "extract-mordnatten": ("dry_run", "profile"),
     "verify-mordnatten": ("dry_run", "profile"),
@@ -468,6 +469,18 @@ OPERATION_HELP: dict[str, SectionHelp] = {
             ("top", "Skriver de N sämsta filerna i loggen."),
             ("histogram", "Skriver hur poängen fördelar sig (dokument och sidor, 10 poäng per rad, med kumulativt antal under varje gräns) och poängen per OCR-motor och källtyp."),
             ("limit", "Begränsar körningen — bra för en snabb kontroll."),
+        ),
+    ),
+    "translate": SectionHelp(
+        "Översätter läsbara sidor på andra språk till svenska. Originaltexten ändras inte. "
+        "Samma sida i flera dokument översätts en gång, och ett avbrutet jobb fortsätter där det slutade.",
+        (
+            ("profile", "Vilken LLM-konfiguration som används. En lokal modell är gratis och skickar inget från datorn."),
+            ("dry_run", "Räknar sidorna per språk."),
+            ("limit", "Bra för ett prov. 0 betyder alla sidor."),
+            ("min_score", "Sidor med lägre sidpoäng är för dåligt lästa för att översättas."),
+            ("retry_rejected", "Tar med sidor där svaret underkändes, till exempel efter byte av modell."),
+            ("jobs", "En lokal modell bör få en sida i taget, annars kan minnet ta slut."),
         ),
     ),
     "llm-correct": SectionHelp(

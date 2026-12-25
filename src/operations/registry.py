@@ -292,6 +292,28 @@ def _register_quality_llm_operations() -> None:
     ))
 
 
+def _register_translate_operation() -> None:
+    """Registrera översättningen av sidor på andra språk."""
+    from . import adapters
+
+    _registry.register(OperationDefinition(
+        id="translate", label="Översätt till svenska", group="Kvalitet",
+        description="Översätt läsbara sidor på andra språk till svenska, vid sidan av originalet.",
+        parameters=(
+            _p("profile", "--profile", "str", "", "LLM-konfiguration att använda"),
+            _p("dry_run", "--dry-run", "bool", False, "Visa utan att översätta"),
+            _p("limit", "--limit", "int", 0, "Högst så många sidor (0 = alla)"),
+            _p("min_score", "--min-score", "float", 60.0, "Lägsta sidpoäng"),
+            _p("retry_rejected", "--retry-rejected", "bool", False,
+               "Försök igen med sidor som underkänts"),
+            _p("jobs", "--jobs", "int", 1, "Parallella anrop"),
+            _p("text_dir", "--text-dir", "path", ROOT / "generated" / "text", "Text-katalog"),
+        ),
+        admin_visible=True, mutating=True, confirmation=None,
+        run=adapters.translate_adapter,
+    ))
+
+
 def _register_page_ocr_operations() -> None:
     """Registrera OCR per sida."""
     from . import adapters
@@ -689,6 +711,7 @@ def _register_builtin_operations() -> None:
     _register_pipeline_operations()
     _register_ocr_operations()
     _register_quality_llm_operations()
+    _register_translate_operation()
     _register_page_ocr_operations()
     _register_graph_operations()
     _register_quality_operations()

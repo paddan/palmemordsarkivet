@@ -310,7 +310,7 @@ def test_init_schema_migrates_legacy_v4_fixture(tmp_path):
                 "SELECT version FROM schema_version ORDER BY version"
             )
         ]
-        assert versions == [4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, SCHEMA_VERSION]
+        assert versions == [4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, SCHEMA_VERSION]
     finally:
         conn.close()
 
@@ -1016,7 +1016,7 @@ def test_migration_012_creates_readings(tmp_path):
     migrated = connect(legacy)
     try:
         init_schema(migrated)
-        assert SCHEMA_VERSION == 19
+        assert SCHEMA_VERSION == 20
         assert migrated.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert _readings_cols(migrated) == _readings_cols(fresh)
         assert "reason" in _readings_cols(fresh)

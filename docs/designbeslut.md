@@ -873,6 +873,13 @@ räknas inte som ord och drar därför inte ner poängen.
 **Provat och bortvalt:** att läsa om sidor på andra språk med rätt Tesseract-modell. På 114 sidor blev
 medelpoängen lägre än den gällande läsningens för alla språk utom danska, där skillnaden var 1,5 poäng.
 
+**Översättning (`src/translate.py`, tabellen `translations`)**: översättningen är ett hjälpmedel, aldrig en
+källa. Den skrivs aldrig in i `generated/text`, `pdf_pages` eller grafen, och citat pekar alltid på originalet.
+Nyckeln är sidtextens fingeravtryck, så en översättning av en gammal läsning kan inte visas bredvid en ny.
+`rejection_reason` är spärren mot det modellerna faktiskt gjorde fel i provet 2026-12-25 (20 sidor): svarade på
+norska eller lämnade sidan oöversatt, hittade på `[MASKAD]` (Qwen, elva på en sida) och kommenterade texten.
+Gemma 31B lokalt klarade alla 20 med reglerna, Haiku 5.5 18 av 20.
+
 **Massomskanning (`src/operations/rescan_pages.py`, `page_readings.py`, `llm_vision.py`)**:
 `rescan-pages` skannar om alla sidor under `--threshold` (poäng ur `quality_pages`; bildsidor
 och opoängsatta utelämnas) och är ett vanligt skrivande jobb. **`--empty-pages`** väljer i stället
