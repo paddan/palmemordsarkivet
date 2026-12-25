@@ -1,4 +1,4 @@
-"""Menyn i ``src/webapp.py``: sex synliga sidor, resten nås från sitt sammanhang."""
+"""Menyn i ``src/webapp.py``: sju synliga sidor, resten nås från sitt sammanhang."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 
 
-def test_menu_has_six_entries_and_starts_with_search():
+def test_menu_has_seven_entries_and_starts_with_search():
     import webapp
 
-    assert [p.title for p in webapp.MENU] == ["Sök", "Fråga", "Mordnatten", "Pärm",
-                                                "Flöden", "Admin"]
+    assert [p.title for p in webapp.MENU] == ["Sök", "Fråga", "Mordnatten", "Graf",
+                                                "Pärm", "Flöden", "Admin"]
 
 
 def test_every_page_file_is_registered_once():

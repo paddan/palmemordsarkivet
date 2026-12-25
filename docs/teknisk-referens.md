@@ -1293,8 +1293,8 @@ spårlista mellan frågor, så där finns ingen **Gräv**-knapp.
 
 #### Menyn
 
-`src/webapp.py` är startfilen och bygger menyn med `st.navigation`: `MENU` är de sex
-synliga sidorna och `LINKED` de som bara nås via länkar (läsvyn, grafen, Sidgranskning).
+`src/webapp.py` är startfilen och bygger menyn med `st.navigation`: `MENU` är de sju
+synliga sidorna och `LINKED` de som bara nås via länkar (läsvyn, Sidgranskning).
 Mappen heter `sidor` och inte `pages`: finns `pages/` bredvid
 startfilen visar Streamlit sin egen sidlista när en djuplänk öppnas först efter en omstart.
 En ny fil i `src/sidor/` måste läggas till i en av listorna, annars går den inte att öppna
@@ -2035,8 +2035,8 @@ maskinkontrollerade och i kön, spärrens läge och nästa steg: okontrollerade 
 
 ### Utforska i webgränssnittet
 
-Webgränssnittet (`.venv/bin/python scripts/web.py`) har en grafsida, som öppnas från ett dokument (*Visa i grafen*),
-en sökning (*Sök i grafen*, `?q=`) eller Flöden → Kunskapsgraf. Överst står hur många dokument grafen
+Webgränssnittet (`.venv/bin/python scripts/web.py`) har sidan **Graf** i menyn, som även öppnas från ett dokument (*Visa i grafen*)
+eller en sökning (*Sök i grafen*, `?q=`). Överst står hur många dokument grafen
 bygger på (`viz.graph_coverage`: dokument med minst en `NÄMNER`-kant). Sök en person,
 plats eller organisation så ritas dess nätverk (relationer + dokument som
 nämner den) som en interaktiv graf, och källdokumenten listas med

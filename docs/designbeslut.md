@@ -599,7 +599,7 @@ att det kom med. Dela inte upp den i en titel- och en textlista igen: de såg ut
 ihop men gjorde inte det. Stavningsvarianter hämtas bara ur arkivets egna titlar och visas
 alltid för användaren. Sidan ska inte anropa någon LLM.
 
-**Menyn (`src/webapp.py`)**: sex synliga sidor. Läsvyn, grafen och Sidgranskning öppnas
+**Menyn (`src/webapp.py`)**: sju synliga sidor. Läsvyn och Sidgranskning öppnas
 från sitt sammanhang och ligger dolda i `LINKED`; lägg inte till en ny menypost för något
 som går att nå från en träff, ett dokument eller ett flöde. Kalla aldrig sidmappen `pages`: då visar
 Streamlit sin egen sidlista när en citatlänk öppnas först efter en omstart. Länka mellan sidor med

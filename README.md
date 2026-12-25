@@ -43,18 +43,19 @@ LLM-korrigering är valfri och separat från LLM:en som senare besvarar frågor.
 
 Efter nedladdning och OCR-scanning finns ett webgränssnitt (`./web.sh`, en
 genväg till `.venv/bin/python scripts/web.py`) med
-sex sidor i menyn:
+sju sidor i menyn:
 
 - **Sök** hittar i titlar och text från en enda ruta, även svärtade avsnitt.
 - **Fråga** ger AI-svar med källhänvisningar, i tre lägen: fråga arkivet, utredning
   och jämför källor.
 - **Mordnatten** visar källhänvisade händelser och observationer från mordkvällen.
+- **Graf** visar hur personer, platser, organisationer och dokument hänger ihop.
 - **Pärm** samlar sparade svar, bokmärken och anteckningar.
 - **Flöden** leder dig steg för steg genom arbetet med materialet: nya dokument,
   granska och skanna om, förbättra texten, kunskapsgraf och Mordnatten.
 - **Admin** är driften: jobbhistorik, logg, grafdatabas, LLM-profiler och inställningar.
 
-Läsvyn, kunskapsgrafen och Sidgranskning står inte i menyn. De öppnas från en
+Läsvyn och Sidgranskning står inte i menyn. De öppnas från en
 sökträff, ett citat, ett dokument eller ett flöde.
 
 ### Fråga
@@ -211,8 +212,8 @@ Använd PDF-länken för att kontrollera uppgiften mot källsidan.
 
 ### Graf
 
-Grafen öppnas med *Visa i grafen* från ett dokument, *Sök i grafen* från en sökning
-eller Flöden → Kunskapsgraf. Överst står hur många av arkivets dokument den bygger på.
+Grafen ligger i menyn och öppnas även med *Visa i grafen* från ett dokument eller
+*Sök i grafen* från en sökning. Överst står hur många av arkivets dokument den bygger på.
 Sidan visualiserar kunskapsgrafen: sök en person, plats eller
 organisation och utforska dess nätverk av relationer och källdokument som ett
 interaktivt ego-nätverk — dubbelklicka en nod för att fälla ut dess grannskap
