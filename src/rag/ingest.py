@@ -18,7 +18,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import db as state_db  # noqa: E402
 from dokumentmeta import lance_name_fields, parse_stem  # noqa: E402
 from normalize_text import markdown_is_fresh, normalize_markdown  # noqa: E402
+from page_quality import LANGUAGE_NAMES  # noqa: E402
+from translate import indexed_translation  # noqa: E402
 
 try:
     from errors_log import log_error
@@ -860,6 +862,7 @@ def _chunka_fil(
     chunk_overlap: int,
     page_markdown: dict[int, tuple[str, str]] | None = None,
     context: Any = None,
+    translation: Callable[[str], tuple[str, str] | None] | None = None,
 ) -> list[dict[str, Any]]:
     """Dela texten i sidvisa chunks och returnera en tabellrad per användbar chunk.
 
@@ -869,6 +872,9 @@ def _chunka_fil(
     ``chunk_text``s blankstegskollaps). Annars har texten ändrats efter OCR
     (LLM-korrigering, merge_wpu, manuell redigering) och sidan chunkas som ren
     text precis som tidigare.
+
+    ``translation`` ger ``(språkkod, svensk text)`` för sidor på andra språk. Översättningen
+    blir egna, märkta chunks på samma sida, så att träffar och citat pekar på originalet.
     """
     page_markdown = page_markdown or {}
     rows: list[dict[str, Any]] = []
@@ -891,9 +897,14 @@ def _chunka_fil(
                 stale_pages.append(page_idx)
         if chunks is None:
             chunks = chunk_text(page, chunk_chars, chunk_overlap)
-        for _, _, chunk in chunks:
-            if not is_useful(chunk, markdown=markdown):
-                continue
+        useful = [chunk for _, _, chunk in chunks if is_useful(chunk, markdown=markdown)]
+        translated = translation(page) if translation is not None else None
+        if translated is not None:
+            language, swedish = translated
+            useful += [f"[Maskinöversatt från {LANGUAGE_NAMES[language]}] {chunk}"
+                       for _, _, chunk in chunk_text(swedish, chunk_chars, chunk_overlap)
+                       if is_useful(chunk)]
+        for chunk in useful:
             rows.append({
                 "text": chunk,
                 "source": filnamn,
@@ -1174,6 +1185,7 @@ def run_ingest(
         rows = _chunka_fil(
             raw, f.name, meta, disk_mtime, chunk_chars, chunk_overlap,
             page_markdown=page_markdown, context=ctx,
+            translation=lambda text: indexed_translation(state_conn, text),
         )
         if not rows:
             _markera_oanvand_fil(table, state_conn, f, disk_mtime, is_reingest, i, len(todo), ctx)

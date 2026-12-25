@@ -19,7 +19,9 @@ sys.path.insert(0, str(ROOT / "src"))
 import casebook_ui as _casebook_ui  # noqa: E402
 import db  # noqa: E402
 import page_review as _page_review  # noqa: E402
+import translate as _translate  # noqa: E402
 from citations import reader_params  # noqa: E402
+from page_quality import LANGUAGE_NAMES  # noqa: E402
 from web_log import get_logger  # noqa: E402
 
 LOG = get_logger("las")
@@ -36,6 +38,12 @@ st.markdown(
 
 root: Path = _page_review.PROJECT_ROOT
 conn = _casebook_ui.state_conn()
+
+
+def _show_text(text: str, query: str) -> None:
+    # Radbrytningar som entiteter: en tomrad hade annars avslutat HTML-blocket i Markdown.
+    body = _page_review.page_text_html(text, query).replace("\n", "&#10;").replace("$", "&#36;")
+    st.markdown(f'<div class="palme-sida">{body}</div>', unsafe_allow_html=True)
 
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -164,8 +172,13 @@ with hoger:
     _casebook_ui.render_annotation_widget(conn, source, f"las_annot_{page}")
     if view.current_text is None or not view.current_text.strip():
         st.info("Sidan har ingen text.")
+    elif (translation := _translate.page_translation(conn, view.current_text)) is None:
+        _show_text(view.current_text, query)
     else:
-        text = _page_review.page_text_html(view.current_text, query)
-        # Radbrytningar som entiteter: en tomrad hade annars avslutat HTML-blocket i Markdown.
-        text = text.replace("\n", "&#10;").replace("$", "&#36;")
-        st.markdown(f'<div class="palme-sida">{text}</div>', unsafe_allow_html=True)
+        swedish, original = st.tabs(["Svensk översättning", "Original"])
+        with swedish:
+            st.caption(f"Maskinöversatt från {LANGUAGE_NAMES[translation['language']]}. "
+                       "Citera alltid originalet.")
+            _show_text(translation["text"], query)
+        with original:
+            _show_text(view.current_text, query)

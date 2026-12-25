@@ -165,6 +165,9 @@ träffsidorna under sig. Klicka på en träff för att öppna läsvyn, där PDF-
 bredvid texten och du kan söka i dokumentet, bokmärka och anteckna. Citaten i
 AI-svaren öppnar samma vy i en egen webbläsarflik, så att svaret ligger kvar.
 
+En träff som börjar med *[Maskinöversatt från …]* kommer ur en översatt sida. Läsvyn visar då
+översättningen och originalet i var sin flik. Citera originalet.
+
 Finns samma text i flera dokument visas den en gång, med en knapp som listar de andra
 ställena och säger om en kopia har annan maskering. Med **Bara maskerat** söker du bland
 svärtade avsnitt; utan sökord listas dokumenten med flest maskeringar. Reranker, antal

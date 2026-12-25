@@ -174,3 +174,20 @@ def test_links_to_graph_for_the_document(miljo):
     params = [q for page, q in miljo["links"] if page == "sidor/3_Graf.py"]
     assert casebook_ui.decode_graph_centers_param(params[-1]["centers"]) == [
         {"namn": STEM, "label": "Dokument", "norm": STEM}]
+
+
+def test_translation_is_shown_marked_beside_the_original(miljo):
+    import translate
+
+    db.save_translation(miljo["conn"], text_key=translate.text_key("Sida två walkie-talkie"),
+                        language="en", status="ok", text="Svensk $text", reason=None,
+                        profile="p", model="m")
+    at = _kor(doc=STEM, page="2")
+    assert [t.label for t in at.tabs] == ["Svensk översättning", "Original"]
+    assert "Svensk &#36;text" in at.tabs[0].markdown[0].value
+    assert "engelska" in at.tabs[0].caption[0].value
+    assert "Sida två" in at.tabs[1].markdown[0].value
+
+
+def test_page_without_translation_has_no_tabs(miljo):
+    assert not _kor(doc=STEM, page="1").tabs

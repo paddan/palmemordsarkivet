@@ -621,3 +621,18 @@ def test_only_stems_limits_selection_and_skips_orphan_cleanup(tmp_path, monkeypa
 
     assert [f.name for f in files] == ["b.txt"]
     assert cleaned == []
+
+
+def test_translation_is_indexed_on_the_same_page_and_marked() -> None:
+    from ingest import _chunka_fil
+
+    first = "The witness heard two shots and saw a man run up the stairs from the street below."
+    second = "Vittnet hörde två skott och såg en man springa uppför trappan från gatan nedanför."
+    rows = _chunka_fil(f"{first}\f{second}", "a.txt", {}, 1.0, 800, 150)
+    both = _chunka_fil(f"{first}\f{second}", "a.txt", {}, 1.0, 800, 150,
+                       translation=lambda text: ("en", second * 2) if text == first else None)
+
+    assert [r["text"] for r in both if not r["text"].startswith("[Maskin")] == [
+        r["text"] for r in rows]
+    assert [(r["page"], r["chunk_idx"]) for r in both] == [(1, 0), (1, 1), (2, 2)]
+    assert both[1]["text"] == f"[Maskinöversatt från engelska] {second * 2}"

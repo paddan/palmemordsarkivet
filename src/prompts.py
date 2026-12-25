@@ -39,6 +39,9 @@ Källhänvisningar:
   Skriv hela dokument-ID:t i varje hänvisning, även när det är långt: avkorta
   det aldrig med "…" och skriv aldrig "samma dokument" eller "samma sida" —
   upprepa hela hänvisningen i stället, annars går den inte att länka.
+- Utdrag som börjar med [Maskinöversatt från …] är en översättning av sidan, inte
+  källans egna ord. Använd innehållet med vanlig hänvisning, ange att det är
+  maskinöversatt och sätt det aldrig inom citattecken.
 - Citera kort och ordagrant när formuleringen har betydelse. Ändra inte
   OCR-text tyst i citat och presentera inte en sammanfattning som ett citat.
 
@@ -224,6 +227,8 @@ Källkritik och svar:
   om en samtida person eller plats är en hjälp att tyda arkivet, inte ett bevis.
   Motsäger webben arkivet står arkivhänvisningen kvar och motsägelsen redovisas;
   webbkällan är aldrig ett arkivbelägg.
+- Träffar som börjar med [Maskinöversatt från …] är en översättning av sidan, inte
+  källans egna ord. Läs originalet med get_page innan du citerar och citera bara det.
 - Citera kort och ordagrant när ordalydelsen är viktig. OCR-fel kan förekomma;
   markera osäker läsning och ändra inte text tyst i citat. Påstå inte att texten
   har kontrollerats mot originalbilden med dessa verktyg.

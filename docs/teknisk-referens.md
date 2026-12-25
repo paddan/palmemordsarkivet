@@ -1348,6 +1348,10 @@ flest maskeringar. Frågan ligger i adressen (`?q=`). Logiken utan Streamlit fin
 dokumentet. *Visa i grafen* öppnar dokumentets grannskap i kunskapsgrafen. Länkarna byggs av
 `citations.reader_params` och `citations.reader_anchor`.
 
+Har sidan en godkänd översättning (`translate.page_translation`) visas flikarna *Svensk översättning*
+och *Original*. Efter översättningen tas dokumentens rader i `ingest` bort, så att nästa indexering
+lägger in översättningen som egna textavsnitt på samma sida, inledda med `[Maskinöversatt från …]`.
+
 #### Utredningspärm och bokmärken
 
 Webgränssnittet har en egen flik, **Utredningspärm**, för återupptagbart

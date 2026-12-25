@@ -78,3 +78,12 @@ def test_group_by_document_shows_each_page_once() -> None:
     docs = group_by_document([_hit("a", 58, "första"), _hit("a", 58, "andra"), _hit("a", 71)], [])
 
     assert [(h["page"], h["text"]) for h in docs[0]["hits"]] == [(58, "första"), (71, "")]
+
+
+def test_machine_translation_is_always_marked_in_the_excerpt() -> None:
+    text = "[Maskinöversatt från engelska] " + "ord " * 200 + "Tunnelgatan"
+
+    out = marked_excerpt({"text": text}, "tunnelgatan", max_chars=120)
+
+    assert out.startswith("[Maskinöversatt från engelska] …")
+    assert "<mark>Tunnelgatan</mark>" in out

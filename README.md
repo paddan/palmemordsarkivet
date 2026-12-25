@@ -150,6 +150,10 @@ Läsvyn visar en PDF-sida bredvid texten. Sökträffar, källkort och citat i
 svaren öppnas här, på rätt sida. Du kan söka i dokumentet, bläddra, bokmärka,
 anteckna och gå vidare till dokumentet i grafen.
 
+Sidor på andra språk kan översättas till svenska under **Flöden → Förbättra texten**.
+Översättningen visas i en egen flik, märkt som maskinöversatt, och går att söka i.
+Träffar och hänvisningar gäller alltid originalsidan.
+
 ### Pärm
 
 I **Pärm** visas fråga/svar-spår som sparats från både RAG- och

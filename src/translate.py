@@ -56,6 +56,12 @@ def page_translation(conn: sqlite3.Connection, text: str) -> sqlite3.Row | None:
     return row if row is not None and row["status"] == "ok" else None
 
 
+def indexed_translation(conn: sqlite3.Connection, text: str) -> tuple[str, str] | None:
+    """``(språkkod, översättning)`` för sökindexet, eller ``None``."""
+    row = page_translation(conn, text)
+    return (row["language"], row["text"]) if row is not None else None
+
+
 def rejection_reason(original: str, translated: str) -> str | None:
     """Varför översättningen inte duger, eller ``None`` när den är godkänd."""
     if not translated.strip():
@@ -137,7 +143,7 @@ def _pending(conn: sqlite3.Connection, text_dir: Path, min_score: float,
     status = state_db.translation_statuses(conn)
     pages: list[dict] = []
     skipped: Counter = Counter()
-    seen: set[str] = set()
+    seen: dict[str, set[str]] = {}  # fingeravtryck → dokumenten som har texten
     stem, texts = "", []
     for row in state_db.list_foreign_pages(conn, min_score=min_score):
         if row["pdf_stem"] != stem:
@@ -152,14 +158,16 @@ def _pending(conn: sqlite3.Connection, text_dir: Path, min_score: float,
         key = text_key(text)
         if key in seen:
             skipped["samma text som en annan sida"] += 1
-        elif status.get(key) == "ok":
+            seen[key].add(stem)
+            continue
+        seen[key] = {stem}
+        if status.get(key) == "ok":
             skipped["redan översatta"] += 1
         elif status.get(key) == "rejected" and not retry_rejected:
             skipped["tidigare underkända"] += 1
         else:
             pages.append({"key": key, "stem": stem, "page": row["page_num"], "text": text,
-                          "language": row["language"]})
-        seen.add(key)
+                          "language": row["language"], "stems": seen[key]})
     return pages, skipped
 
 
@@ -226,6 +234,11 @@ async def _translate_pages(conn: sqlite3.Connection, pages: list[dict], profile:
                                       model=cfg["model"])
             if reason:
                 ctx.log(f"{where}: underkänd, {reason}", level="warning")
+            else:
+                # Textfilen är oförändrad: utan raden tar nästa indexering med översättningen.
+                for stem in page["stems"]:
+                    state_db.delete_ingest(conn, stem)
+                conn.commit()
             ctx.progress(counts.total(), len(pages), where)
 
     tasks = [asyncio.create_task(worker()) for _ in range(min(jobs, len(pages)))]

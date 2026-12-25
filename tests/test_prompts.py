@@ -266,3 +266,8 @@ def test_mcp_prompten_tillater_offentligt_publicerade_privatlivsuppgifter():
     assert "finns offentligt på nätet" in text
     assert "Privatlivsuppgifter" not in text
     assert "arkivets uppgifter om personen som nuläge" in text
+
+
+def test_machine_translations_are_never_quoted_as_the_source():
+    for prompt in (prompts.SYSTEM_PROMPT, prompts.MCP_SYSTEM_PROMPT):
+        assert "[Maskinöversatt från" in prompt

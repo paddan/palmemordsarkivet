@@ -45,6 +45,8 @@ _FUNCTION_WORDS = {
 FUNCTION_WORDS = {code: frozenset(words.split()) for code, words in _FUNCTION_WORDS.items()}
 LANGUAGE_NAMES = {"sv": "svenska", "en": "engelska", "no": "norska", "da": "danska",
                   "de": "tyska", "af": "afrikaans", "fr": "franska"}
+# Inleder varje översatt avsnitt i sökindexet, så att ingen läsare tar det för källtexten.
+TRANSLATION_MARK_RE = re.compile(r"^\[Maskinöversatt från [^\]]+\] ")
 # Tesseracts modellnamn; ordlistorna för andra språk än svenska hämtas ur modellerna.
 TESSERACT_LANGS = {"sv": "swe", "en": "eng", "no": "nor", "da": "dan", "de": "deu",
                    "af": "afr", "fr": "fra"}

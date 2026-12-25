@@ -879,6 +879,9 @@ Nyckeln är sidtextens fingeravtryck, så en översättning av en gammal läsnin
 `rejection_reason` är spärren mot det modellerna faktiskt gjorde fel i provet 2026-12-25 (20 sidor): svarade på
 norska eller lämnade sidan oöversatt, hittade på `[MASKAD]` (Qwen, elva på en sida) och kommenterade texten.
 Gemma 31B lokalt klarade alla 20 med reglerna, Haiku 5.5 18 av 20.
+I sökindexet är översättningen egna chunks med originalets källa och sida. Märkningen
+`[Maskinöversatt från …]` står i själva texten, eftersom den då följer med till träfflistan, pärmen och
+modellerna utan ny kolumn. Prompterna förbjuder citat ur sådana avsnitt.
 
 **Massomskanning (`src/operations/rescan_pages.py`, `page_readings.py`, `llm_vision.py`)**:
 `rescan-pages` skannar om alla sidor under `--threshold` (poäng ur `quality_pages`; bildsidor

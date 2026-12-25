@@ -6,6 +6,8 @@ import html
 import re
 from collections.abc import Iterable, Mapping
 
+from page_quality import TRANSLATION_MARK_RE
+
 
 def _query_words(query: str) -> re.Pattern[str] | None:
     """Mönster för frågans ord, även som ordbörjan. Korta ord ("på") markeras inte."""
@@ -19,6 +21,9 @@ def _query_words(query: str) -> re.Pattern[str] | None:
 def marked_excerpt(hit: dict, query: str, max_chars: int = 420) -> str:
     """Utdrag kring frågans första ord som escapad HTML, med orden i ``<mark>``."""
     text = re.sub(r"\s+", " ", str(hit.get("text") or "")).strip()
+    # Märkningen av en maskinöversättning ska synas även när utdraget börjar längre in.
+    mark = TRANSLATION_MARK_RE.match(text)
+    text = text[mark.end():] if mark else text
     pattern = _query_words(query)
     first = pattern.search(text) if pattern else None
     start = 0
@@ -26,7 +31,9 @@ def marked_excerpt(hit: dict, query: str, max_chars: int = 420) -> str:
         start = text.rfind(" ", 0, max(0, first.start() - max_chars // 3)) + 1
     end = start + max_chars
     piece = text[start:end]
-    parts = ["…"] if start else []
+    parts = [html.escape(mark.group(), quote=False)] if mark else []
+    if start:
+        parts.append("…")
     last = 0
     for match in pattern.finditer(piece) if pattern else ():
         parts += [html.escape(piece[last:match.start()], quote=False),

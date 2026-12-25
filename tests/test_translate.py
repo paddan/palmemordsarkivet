@@ -183,3 +183,30 @@ def test_migration_20_creates_the_table(tmp_path) -> None:
         assert json.dumps(dict(db.get_translation(c, "k")))
     finally:
         c.close()
+
+
+# --- Sökindex -----------------------------------------------------------------
+
+def test_saved_translation_marks_every_document_with_the_text_for_reindexing(
+        conn, tmp_path, monkeypatch) -> None:
+    text = tmp_path / "text"
+    _doc(conn, text, "a", [(ENGLISH, "en", 95, 0)])
+    _doc(conn, text, "kopia", [(ENGLISH.upper(), "en", 95, 0)])
+    _doc(conn, text, "svensk", [(SWEDISH, "sv", 95, 0)])
+    for stem in ("a", "kopia", "svensk"):
+        db.record_ingest(conn, pdf_stem=stem, text_mtime=1.0, chunks=1)
+    conn.commit()
+
+    _run(tmp_path, monkeypatch, SWEDISH)
+
+    assert [r["pdf_stem"] for r in db.list_ingested_mtimes(conn)] == ["svensk"]
+
+
+def test_rejected_translation_does_not_trigger_reindexing(conn, tmp_path, monkeypatch) -> None:
+    _doc(conn, tmp_path / "text", "a", [(ENGLISH, "en", 95, 0)])
+    db.record_ingest(conn, pdf_stem="a", text_mtime=1.0, chunks=1)
+    conn.commit()
+
+    _run(tmp_path, monkeypatch, ENGLISH)
+
+    assert len(db.list_ingested_mtimes(conn)) == 1
