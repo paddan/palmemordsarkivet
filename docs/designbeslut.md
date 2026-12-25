@@ -32,10 +32,10 @@ utan fler lästa sidor). Tidigare kopierades filen rakt av och bildsidorna blev 
 - Workern startas fristående (`start_new_session=True`) och överlever webbläsare/Streamlit-omstarter. Heartbeat skrivs var 5:e sekund; heartbeat äldre än 15 s utan levande process → `interrupted`.
 - Hemliga parametrar (API-nycklar, token, lösenord) sparas aldrig i `params_json` eller loggar; bakgrundsjobb läser dem ur processmiljön, och kommandorader redigeras före loggning.
 - Jobbloggar: `generated/admin_jobs/<job-id>.log` (append-only, tidsstämplad).
-- Återkoppling i Admin: startade jobb bekräftas med toast via `session_state` (inte `st.success` före `st.rerun`), och när inget jobb körs visar en resultatruta senaste jobbets utfall med orsaken ur loggens `[error]`-rader (`admin_ui.job_failure_reasons`) — jobbets `error` säger bara exitkoden. Loggtolkning bor i `admin_ui.py`, aldrig i sidan. Admin-flikarna har `key="admin_tab"` + `on_change` med spegling till `admin_tab_sparad` som `default` — ta inte bort nyckeln, annars hoppar sidan till Pipeline varje gång toppen byts (jobb startar/avslutas); `test_admin_tab_survives_starting_a_job` bevakar det.
+- Återkoppling i Admin: startade jobb bekräftas med toast via `session_state` (inte `st.success` före `st.rerun`), och när inget jobb körs visar en resultatruta senaste jobbets utfall med orsaken ur loggens `[error]`-rader (`admin_ui.job_failure_reasons`) — jobbets `error` säger bara exitkoden. Loggtolkning bor i `admin_ui.py`, aldrig i sidan. Admin-flikarna har `key="admin_tab"` + `on_change` med spegling till `admin_tab_sparad` som `default` — ta inte bort nyckeln, annars hoppar sidan till första fliken varje gång toppen byts (jobb startar/avslutas); `test_admin_tab_survives_starting_a_job` bevakar det.
 - Cancel sker kontrollerat via `cancel_requested` → SIGTERM till processgrupp → SIGKILL efter grace; ett jobb får aldrig `succeeded` efter begärd cancel. Efter SIGKILL markeras jobbet `interrupted` direkt och workerns barn (egna sessioner) dödas separat, så en hårt dödad worker varken låser `active_slot` eller lämnar kvar tunga processer.
 - En worker som dött utan att skriva status upptäcks som zombie (inte som levande PID) av `reconcile_active_job`, som då frigör `active_slot`.
-- Adminsidan och CLI:n genereras ur samma `src/operations/registry.py` — lägg aldrig till operationer eller flaggor på bara ena sidan. Nya parametrar hamnar automatiskt i formulärets rutnät (`FORM_COLUMNS` fält per rad; sidan körs i full bredd) och hemliga parametrar får inget fält. Varje operation visas som ett eget kort (`st.container(border=True)`) med rubrik (operationens etikett) — utom Neo4j-operationerna, som är parameterlösa och delas upp i ett kort med knapparna Starta/Stopp/Status (`render_neo4j_section`), vilket alltid renderas först i fliken *Extraktion och graf* eftersom grafen kräver en startad databas — och fälten grupperas per sort av `parameter_groups` (Alternativ/Inställningar/Sökvägar) så att kryssrutor och talfält inte blandas. Varje kort har också en hjälp till höger (`OPERATION_HELP` i `src/admin_ui.py`: en förklaring plus en punktlista som förklarar varje val, med etiketter hämtade från formuläret och samma caption-stil som förklaringen via `section_help_markdown`). Punktlistan följer formulärets ordning (`form_field_order`) och **varje fält som visas måste ha en punkt** — testerna `test_help_explains_every_field_in_every_operation`, `test_help_bullets_follow_the_field_order` och `test_every_admin_operation_has_a_help_text` bevakar det. Äldre LLM-fält (`provider`/`model`/`base_url`) döljs i formulär som har en `profile`-parameter (`LEGACY_LLM_PARAMS`) men finns kvar som CLI-flaggor. Etiketter, knapptext och kortare rubriker per operation sätts i `FORM_LAYOUT` i `src/admin_ui.py` — lägg inte in layout i registret, och lägg inte till flaggor bara i formuläret. Talfält hålls smala (`FIELD_WIDTHS`, men över Streamlits brytpunkt ~148 px där stegknapparna döljs) och deras titel ritas separat ovanför fältet så att `width` inte tvingar fram radbrytning; radvikterna i `row_specs` packar fälten till vänster. Parametrar där användaren väljer en befintlig fil får en filväljare i `FILE_PICKERS` (operation, parameter) → källor + mönster, så att rullistan öppnar rätt katalog för funktionens syfte (PDF-arkivet, `state:pdf_pages` för dokument med per-sida-text, `state:pdf_files` för alla dokument, `generated/text`) — lägg inte till ett nytt filnamnsfält som textinmatning. Operationer som bara ska köras från CLI:t sätts till `admin_visible=False` (t.ex. `download` och `download-wpu`, som ingår i `run-pipeline`).
+- Adminsidan och CLI:n genereras ur samma `src/operations/registry.py` — lägg aldrig till operationer eller flaggor på bara ena sidan. Nya parametrar hamnar automatiskt i formulärets rutnät (`FORM_COLUMNS` fält per rad; sidan körs i full bredd) och hemliga parametrar får inget fält. Varje operation visas som ett eget kort (`st.container(border=True)`) med rubrik (operationens etikett) — utom Neo4j-operationerna, som är parameterlösa och delas upp i ett kort med knapparna Starta/Stopp/Status (`render_neo4j_section`), vilket alltid renderas först i Admin → Databas — och fälten grupperas per sort av `parameter_groups` (Alternativ/Inställningar/Sökvägar) så att kryssrutor och talfält inte blandas. Varje kort har en förklaring under rubriken och varje fält sin förklaring bakom ? (`OPERATION_HELP` i `src/admin_ui.py`), och **varje fält som visas måste ha en förklaring** — testerna `test_help_explains_every_field_in_every_operation`, `test_every_field_carries_its_explanation` och `test_every_admin_operation_has_a_help_text` bevakar det. Äldre LLM-fält (`provider`/`model`/`base_url`) döljs i formulär som har en `profile`-parameter (`LEGACY_LLM_PARAMS`) men finns kvar som CLI-flaggor. Etiketter, knapptext och kortare rubriker per operation sätts i `FORM_LAYOUT` i `src/admin_ui.py` — lägg inte in layout i registret, och lägg inte till flaggor bara i formuläret. Talfält hålls smala (`FIELD_WIDTHS`, men över Streamlits brytpunkt ~148 px där stegknapparna döljs) och deras titel ritas separat ovanför fältet så att `width` inte tvingar fram radbrytning; radvikterna i `row_specs` packar fälten till vänster. Parametrar där användaren väljer en befintlig fil får en filväljare i `FILE_PICKERS` (operation, parameter) → källor + mönster, så att rullistan öppnar rätt katalog för funktionens syfte (PDF-arkivet, `state:pdf_pages` för dokument med per-sida-text, `state:pdf_files` för alla dokument, `generated/text`) — lägg inte till ett nytt filnamnsfält som textinmatning. Operationer som bara ska köras från CLI:t sätts till `admin_visible=False` (t.ex. `download` och `download-wpu`, som ingår i `run-pipeline`).
 
 ## Loggning i detalj
 
@@ -66,10 +66,10 @@ utan fler lästa sidor). Tidigare kopierades filen rakt av och bildsidorna blev 
 ## Områden
 
 **MCP-läge (Utredning.py)**: Lägena väljs med en **segmenterad kontroll**
-(`st.segmented_control`) högst upp på Utredning-sidan — inte `st.tabs`, eftersom
+(`st.segmented_control`) högst upp på Fråga-sidan — inte `st.tabs`, eftersom
 flikkomponenten kör båda kropparna varje rerun och inte rapporterar vilken flik
 som är aktiv, så sidofältet inte kan veta om RAG-läget är valt. Valet sparas i
-`session_state["main_mode"]`, ritas medvetet **före** sidofältet i koden och
+`session_state["main_mode"]` (speglat i `valt_lage`), ritas medvetet **före** sidofältet i koden och
 faller tillbaka på RAG om användaren avmarkerar det. Bara den valda kroppen ritas
 (`_render_rag_tab`/`_render_mcp_tab`); en misslyckad RAG-sökning får avbryta med
 `return` — aldrig `st.stop()`, som hade tömt hela sidan.
@@ -157,8 +157,8 @@ egen `api_key_env and not api_key`-kontroll.
 `extra_body`) är valfria, kontrolleras i `config.sampling_from_profile` (ett fel värde ger
 `ValueError` när profilen löses, alltså före första anropet) och skickas med via
 `config.sampling_kwargs(cfg)` i mordnattsextraktionen, grafgranskningen och Utredningens
-tre OpenAI-vägar. `llm_correct`, `extract_entities`, `answer_entities`, `llm_vision` och
-Jämförelse har ingen upplöst profil och använder dem inte. Tänkandet styrs via
+OpenAI-vägar (även Jämför källor). `llm_correct`, `extract_entities`, `answer_entities` och
+`llm_vision` har ingen upplöst profil och använder dem inte. Tänkandet styrs via
 `extra_body`, eftersom formen skiljer sig per modell och tjänst — lägg inte in en
 gemensam "tänkande"-ratt som gissar översättningen. Inställningarna behandlas som
 priserna i `llm_config_cli` (`PROFILE_SAMPLING_KEYS`: behålls vid samma tjänst, rensas
@@ -227,7 +227,7 @@ förklara att egna promptar ersätter standardtexten och att RAG saknar verktyg.
 tabellen `llm_usage` i state.db med **profilnamnet som nyckel** (ackumuleras
 alltså mellan sessioner, till skillnad från `st.session_state`), och visas både
 längst ner i Utrednings sidofält (mindre text via CSS-klassen `.palme-usage`,
-kompakt form `↑34k ↓8k`) och i Admin → Inställningar vid profilen. Panelen är
+kompakt form `↑34k ↓8k`) och i Admin → LLM-profiler vid profilen. Panelen är
 fäst i botten av sidofältet (se `_SIDEBAR_BOTTOM_CSS`), alltså också under
 RAG-lägets `Sökinställningar`, som är minimerad som standard. Kostnaden tas
 från leverantören när den finns (Claude Agent SDK:s `total_cost_usd`, en
@@ -237,8 +237,8 @@ Saknas priserna visas `kostnad okänd` och summan märks ofullständig — aldri
 påhittad nolla. Ett anrop där leverantören inte
 rapporterar någon usage alls bokförs ändå (annars visar räknaren "0 anrop" mot
 en endpoint som struntar i `stream_options`). Räknaren omfattar bara
-Utredning-sidans fyra svarsvägar: kunskapsgrafens entitetsextraktion,
-Vittnesjämförelsen och bakgrundsjobbens LLM-anrop bokförs inte, så summan är en
+Fråga-sidans fyra svarsvägar: kunskapsgrafens entitetsextraktion
+och bakgrundsjobbens LLM-anrop bokförs inte, så summan är en
 undre gräns. Cachade indata-token måste prissättas
 med cache-priset: DeepSeek cachar automatiskt och cache-träffen är ~50×
 billigare, så annars överskattas kostnaden kraftigt. Ett namnbyte flyttar
@@ -249,7 +249,9 @@ Sidofältets panel är en enda markdown-klump i ett `st.empty()` som skrivs om
 vid rendering, eftersom två dollartecken i samma markdown-block blir
 LaTeX-matte hos Streamlit.
 
-**PDF-opener för citat/källor**: inline-citat och källkort använder `casebook_ui.render_pdf_opener` + `citations.pdf_anchor`. När sidnummer finns ska länken bära `page=N`; openern validerar både PDF-token och sida, bygger `file://...#page=N` och öppnar PDF:en med `webbrowser.open(..., new=2)` så den hamnar i en ny webbläsarflik i stället för macOS Preview. WPU-uppslag måste även acceptera stammar där ett `Pol-..._...`-dokument-ID följs direkt av titeltext. Referenser utan sida (`[Nr X]`) länkar till hela filen utan `page=`, och flera sidnummer i samma citat hör till samma länk. Utredning, Jämförelse, Utredningspärm och grafens dokumentöppningar ska använda samma opener. Ett avkortat id (`[Nr Pol-…-E15-A…, sida 3]`, även `...`) löses med `citations.resolve_truncated` och länkas bara när prefixet ger exakt en PDF efter avsmalning mot hämtade källor — i utredningsläget `source`-raderna i verktygssvaren (`sources_from_tool_output`), eftersom sidan annars inte vet vilka dokument modellen läste. Ett tvetydigt prefix förblir text och loggas på debugnivå; gissa aldrig fram en länk. `[samma dokument, sida Y]`, `[samma källa]` och `[samma sida]` ärver närmast föregående entydigt lösta hänvisning och förblir text efter en olöst eller tvetydig. Promptarna kräver ändå hela dokument-ID:t i varje hänvisning — toleransen är ett skyddsnät.
+**Citat och källor öppnas i läsvyn**: `linkify_citations`, spårens belägg och grafens dokumentlänkar använder `citations.reader_anchor`, med den namngivna fliken `palme_las`. Länka aldrig ett citat i samma flik: en vanlig länk startar en ny session och svaret försvinner. Källkort och sökträffar använder i stället `st.page_link` med `reader_params`, som behåller sessionen. Saknar referensen sida öppnas dokumentets första sida.
+
+**PDF-opener**: *Öppna PDF*, Mordnatten (citatmarkeringen) och övriga PDF-länkar använder `casebook_ui.render_pdf_opener` + `citations.pdf_anchor`. När sidnummer finns ska länken bära `page=N`; openern validerar både PDF-token och sida, bygger `file://...#page=N` och öppnar PDF:en med `webbrowser.open(..., new=2)` så den hamnar i en ny webbläsarflik i stället för macOS Preview. WPU-uppslag måste även acceptera stammar där ett `Pol-..._...`-dokument-ID följs direkt av titeltext. Flera sidnummer i samma citat hör till samma länk. Alla PDF-öppningar ska använda samma opener. Ett avkortat id (`[Nr Pol-…-E15-A…, sida 3]`, även `...`) löses med `citations.resolve_truncated` och länkas bara när prefixet ger exakt en PDF efter avsmalning mot hämtade källor — i utredningsläget `source`-raderna i verktygssvaren (`sources_from_tool_output`), eftersom sidan annars inte vet vilka dokument modellen läste. Ett tvetydigt prefix förblir text och loggas på debugnivå; gissa aldrig fram en länk. `[samma dokument, sida Y]`, `[samma källa]` och `[samma sida]` ärver närmast föregående entydigt lösta hänvisning och förblir text efter en olöst eller tvetydig. Promptarna kräver ändå hela dokument-ID:t i varje hänvisning — toleransen är ett skyddsnät.
 
 **Avklippta modellsvar (`stop_notice` i `src/rag/ask.py`)**: leverantörerna kan avsluta mitt i en mening och ändå svara HTTP 200 — DeepSeek `length`/`insufficient_system_resource`, Claude `max_tokens`/`error_max_turns`. Varje svarsväg i Utredning (`ask.openai`, `ask.openai-mcp`, `ask.claude`) ska därför gå via `ask.stop_notice` och visa `*[Svar avklippt — …]*` i svaret plus logga i `errors.log`; bara `stop`/`end_turn` (och motsvarande kompletta orsaker) får vara tysta. Lägg inte till en ny svarsväg utan slutorsakskontroll, och återinför inte den gamla ensidiga `finish_reason == "length"`-kontrollen.
 
@@ -270,8 +272,8 @@ startläge (`McpSdkServerConfig`) för sidans räkning — `mcp_server.py` måst
 finnas som fristående server, och två startvägar ger två kontrakt att hålla i synk.
 
 **Experimentell Jev-reranker (`rag/ask.py` + `Utredning.py`)**: Jev är valbar i
-RAG-läget och i utredningsläget (MCP); BGE förblir standard i båda, och
-Jämförelse-sidan använder den befintliga BGE-vägen. Jev använder den fasta
+RAG-läget och i utredningsläget (MCP); BGE förblir standard i båda.
+Jämför källor delar RAG-lägets val. Jev använder den fasta
 Noul-frågan från piloten, högst fyra parallella anrop och `OPENROUTER_API_KEY`.
 I RAG-läget visar UI:t API:ets rapporterade usage per sökning men lagrar den inte
 i `llm_usage`; i MCP-läget går samma mätvärden till subprocessens stderr i
@@ -384,7 +386,7 @@ avsiktligt billigt: bara annoteringarna läses, så en stor modell ger inte bät
 träffar. Förstahandsvalet bor i **LLM-konfigurationen**:
 `config.save_search_default()`/`load_search_default()` skriver
 `web_search_default` i `generated/llm_config.json`, och kryssrutan **Använd som
-standard för webbsök** i profilformuläret (Admin → LLM-konfigurationer) sätter
+standard för webbsök** i profilformuläret (Admin → LLM-profiler) sätter
 den — samma form och samma sparflöde som **Använd som standardkonfiguration**,
 via den rena hjälparen `apply_web_search_default_form` (namnbytet följer med,
 urkryssad ruta tar bort valet). Rutan är grå när tjänsten saknar sök-API. Den
@@ -578,19 +580,40 @@ ingest ur filnamnen före indexeringen. Modulen
 egen SQL.
 
 **Utredningspärm → Graf/export**: sparade svar i Utredningspärmen visas kollapsade.
-När en post öppnas renderas källor som källkort med PDF/text-knappar och
+När en post öppnas renderas källor som källkort och
 grafentiteter som en länk till Graf-sidan. Länken kodar sparade center-entiteter
-i query-parametern `centers`; `src/pages/3_Graf.py` läser den och återskapar
+i query-parametern `centers`; `src/sidor/3_Graf.py` läser den och återskapar
 startgrafen utan ny sökning. Utredningspärmen kan exporteras till Markdown och
 JSON via `src/casebook_export.py`, utan databas-migrering.
 
-**Källor och Sökverkstad**: `src/pages/1_Källor.py` bläddrar i
-`generated/text/*.txt` via `src/archive_browser.py` och återanvänder källkort
-för PDF/text/bokmärken. `src/pages/4_Sökverkstad.py` är en fristående
-Streamlit-flik för manuell retrieval-inspektion. Den återanvänder `search`,
-`search_hybrid` och `rerank` från `src/rag/ask.py`, formaterar träffar via
-`src/search_workbench.py` och renderar bokmärkningsbara källkort via
-`casebook_ui.render_source_cards`. Den ska inte anropa någon LLM.
+**Bakgrundssvar (`src/live_answer.py`)**: LLM-anropen i Utredning körs i en egen tråd,
+eftersom Streamlit avbryter sidkörningen vid sidbyte. Tråden får aldrig röra `st.*` eller
+`session_state`: den skriver till `LiveAnswer`, och sidan bokför usage, citerade sidor och
+spår i `_follow_answer`/`_finish_*`. Nya svarsvägar tar `live` som platshållare och visar
+fel som text i svaret, inte med `st.error`. `valt_lage` speglar `main_mode`, eftersom
+Streamlit glömmer widgetvärden vid sidbyte och ett pågående svar annars döljs. Chattrutan
+ritas av ett enda anrop (`disabled` medan svaret skrivs); två olika syns samtidigt.
+
+**Sök (`src/sidor/0_Sök.py`)**: en lista där varje dokument står en gång, med skälet till
+att det kom med. Dela inte upp den i en titel- och en textlista igen: de såg ut att höra
+ihop men gjorde inte det. Stavningsvarianter hämtas bara ur arkivets egna titlar och visas
+alltid för användaren. Sidan ska inte anropa någon LLM.
+
+**Menyn (`src/webapp.py`)**: sex synliga sidor. Läsvyn, grafen och Sidgranskning öppnas
+från sitt sammanhang och ligger dolda i `LINKED`; lägg inte till en ny menypost för något
+som går att nå från en träff, ett dokument eller ett flöde. Kalla aldrig sidmappen `pages`: då visar
+Streamlit sin egen sidlista när en citatlänk öppnas först efter en omstart. Länka mellan sidor med
+`st.page_link`, som behåller sessionen. Läsvyns adress (`/Läs`) är fast, eftersom
+citatlänkarna i sparade svar pekar dit.
+
+**Flöden och Admin (`src/workflows.py`)**: Admin är bara driften (jobb, logg, databas,
+profiler, inställningar). Allt som bearbetar eller granskar materialet hör till ett flöde.
+Lägg en ny operation som steg eller delsteg i ett flöde, inte som en flik i Admin. Håll
+`MAIN_FIELDS` kort: det som sällan ändras ska ligga under *Fler inställningar*.
+
+**Jämför källor** är ett läge i Utredning.py, inte en egen sida, så att det får samma
+profil, sökinställningar, tokenräknare och bakgrundssvar. Svaren hålls isär med prefixet
+`jmf_` i `_AnswerState`.
 
 **Dubbletter i träfflistan (`src/duplicates.py`)**: arkivet har samma handling i flera
 dokument. `collapse_duplicates` slår ihop nästan lika utdrag ur **olika** dokument till en
@@ -895,7 +918,7 @@ Bekräftelsens nyckel bär stam, sidantal, motor och profil och rensas när jobb
 följde en ikryssad ruta med till ett annat, större dokument (Streamlit behåller en nycklad
 kryssruta när etiketten ändras).
 
-**Sidgranskningens statusfragment (`src/pages/9_Sidgranskning.py`)**: sidans långlivade `state_conn()` används bara i sidkörningen. `st.fragment(run_every=2)` kan köras på en annan tråd, så slutstatusen läses med en egen `db.connect()` som stängs i `finally` i samma anrop och tråd; `check_same_thread` är kvar på. Lägg aldrig tillbaka den fångade anslutningen i fragmentet — det ger `sqlite3.ProgrammingError` när jobbet avslutas.
+**Sidgranskningens statusfragment (`src/sidor/9_Sidgranskning.py`)**: sidans långlivade `state_conn()` används bara i sidkörningen. `st.fragment(run_every=2)` kan köras på en annan tråd, så slutstatusen läses med en egen `db.connect()` som stängs i `finally` i samma anrop och tråd; `check_same_thread` är kvar på. Lägg aldrig tillbaka den fångade anslutningen i fragmentet — det ger `sqlite3.ProgrammingError` när jobbet avslutas.
 
 **Pipeline-resume (`scripts/run_pipeline.py`)**: OCR- och ingest-stegen körs alltid, även när download inte hittade nya PDF:er. Stegen är idempotenta och detta gör att en tidigare avbruten körning kan slutföras.
 

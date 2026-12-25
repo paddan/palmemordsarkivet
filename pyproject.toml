@@ -117,7 +117,7 @@ py-modules = [
     "surya_worker",
     "utredningsspar",
     "web_log",
-    "webapp",
+    "webapp", "workflows",
     "casebook_export",
     "search_workbench",
 ]

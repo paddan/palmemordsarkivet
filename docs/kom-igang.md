@@ -104,7 +104,7 @@ export OPENROUTER_API_KEY=sk-or-...
 ```
 
 OAuth-token genereras med `claude setup-token` (engångsåtgärd). I **Admin →
-Inställningar → LLM-inställningar** skapar du en sammanhållen konfiguration med
+LLM-profiler** skapar du en sammanhållen konfiguration med
 namn, tjänst och modell och kan markera den som standard. Webgränssnittet sparar
 konfigurationerna i `generated/llm_config.json` mellan sessioner — se
 [LLM-konfiguration](teknisk-referens.md#llm-konfiguration-generatedllm_configjson).
@@ -135,8 +135,8 @@ Eller steg för steg:
 
 Varje steg är idempotent — avbryt och fortsätt när som helst.
 `./install.sh` skapar ett tomt sökindex, så `./web.sh` går att starta direkt efter
-installationen. Utredning och Jämförelse säger då att indexet är tomt och hur det
-fylls; pipelinen kan också startas under **Admin → Pipeline**.
+installationen. Sök och Fråga säger då att indexet är tomt och hur det
+fylls; pipelinen kan också startas under **Flöden → Nya dokument**.
 `scripts/run_pipeline.py` kör därför OCR och ingest även när nedladdningssteget inte
 hittar nya filer, så väntande arbete från en tidigare avbruten körning slutförs.
 
@@ -149,17 +149,26 @@ hittar nya filer, så väntande arbete från en tidigare avbruten körning slutf
 `./web.sh` startar Streamlit och vidarebefordrar eventuella Streamlit-flaggor —
 se [Kortkommandon](#kortkommandon) för fler genvägar.
 
-Fliken **Utredning** har två lägen: **Fråga arkivet (RAG)** (snabbt,
+Sidan **Fråga** har tre lägen: **Fråga arkivet (RAG)** (snabbt,
 deterministiskt — bra för faktafrågor) och **Utredningsläge (MCP)** (autonomt,
-bättre täckning på komplexa frågor), valda med en segmenterad kontroll högst upp.
+bättre täckning på komplexa frågor) och **Jämför källor** (visar var källorna säger
+emot varandra), valda med en segmenterad kontroll högst upp.
 Detaljer i
 [Teknisk referens](teknisk-referens.md#4-ställ-frågor).
 
-Fliken **Källor** låter dig bläddra och söka bland OCR-textdokumenten direkt.
-Varje träff visar en kort förhandsvisning och knappar för PDF, text och
-bokmärkning. Fliken **Sökverkstad** är till för att granska sökningen innan
-AI-svaret: testa söktermer, jämför vektor/hybrid/rerank, läs utdrag och bokmärk
-källor som är värda att ta vidare.
+Ett svar skrivs klart även om du byter sida under tiden; det finns kvar när du
+kommer tillbaka. Laddar du om hela webbsidan börjar du däremot om.
+
+Startsidan **Sök** är snabbaste vägen till ett dokument: skriv ett namn, en plats eller ett
+dokumentnummer. Titlar och text söks samtidigt och varje dokument visas en gång, med
+träffsidorna under sig. Klicka på en träff för att öppna läsvyn, där PDF-sidan visas
+bredvid texten och du kan söka i dokumentet, bokmärka och anteckna. Citaten i
+AI-svaren öppnar samma vy i en egen webbläsarflik, så att svaret ligger kvar.
+
+Finns samma text i flera dokument visas den en gång, med en knapp som listar de andra
+ställena och säger om en kopia har annan maskering. Med **Bara maskerat** söker du bland
+svärtade avsnitt; utan sökord listas dokumenten med flest maskeringar. Reranker, antal
+kandidater och ordsökning ligger under **Avancerat**.
 
 I RAG-läget ligger sökvalen i den hopfällbara sektionen **Sökinställningar** i
 sidofältet (minimerad som standard), ovanför räknaren för token och kostnad. Välj
@@ -195,14 +204,14 @@ ställer dess följdfråga som nästa fråga, och knappen blir **Grävt** när s
 har kommit. Misslyckas anropet går spåret att gräva igen. Spåren ingår i konversationen och
 nollställs av **Ny konversation**.
 
-När du hittar något intressant kan du spara svaret i fliken **Utredningspärm**.
+När du hittar något intressant kan du spara svaret i **Pärm**.
 Sparade spår visas som kollapsade poster med kort rubrik; öppna posten för att
-se frågan, svaret, källkort med PDF/text-knappar, modellvalet och eventuella
-grafentiteter. Grafentiteterna kan öppnas som en länk som återskapar grafen i
-Graf-fliken. Du kan också bokmärka enskilda källor från källistan för att
+se frågan, svaret, källkort, modellvalet och eventuella
+grafentiteter. Grafentiteterna kan öppnas som en länk som återskapar
+grafen. Du kan också bokmärka enskilda källor från källistan för att
 snabbt komma tillbaka till samma PDF eller sida senare, och skriva fria
 **anteckningar** på en källa via ✏️-rutan på källkorten (samlas på en egen flik
-i Utredningspärmen).
+i pärmen).
 
 I båda lägena kan du avgränsa arkivsökningen till en **Ankarhändelse**,
 ett **Uppslag** eller båda. I utredningsläget kan modellen även hämta
@@ -216,23 +225,22 @@ organisation ur kunskapsgrafen) och **OCR-tolerant fuzzy-sökning** (fångar
 söktermer som OCR:en felstavat, t.ex. *Engstrcm* för *Engström* — första
 körningen bygger ett index och tar en stund). Med likhetströskeln (sliden under
 toggeln) avgör du hur tolerant matchningen är: sänk den mot ~0.6 för korta namn
-med ett OCR-fel som *Palme*→*Paine*, höj den för mindre brus. Två fristående
-flikar hjälper dig dessutom
-att gräva: **Maskeringar** listar svärtad text i en tabell och visar detaljer
-för klickad dokumentrad, och
-**Jämförelse** ställer flera källor mot varandra och lyfter fram motstridiga
-uppgifter. Referenserna i jämförelsesvaret är klickbara och öppnar matchande
-PDF i en ny webbläsarflik, på refererad sida när sidnumret är känt.
+med ett OCR-fel som *Palme*→*Paine*, höj den för mindre brus.
+
+Läget **Jämför källor** ställer flera källor mot varandra och lyfter fram motstridiga
+uppgifter. Det har samma sökinställningar som RAG-läget, men skickar åtta utdrag som
+standard i stället för sex.
 
 ### Sidgranskning
 
-**Sidgranskning** visar en PDF-sida bredvid den text OCR:en gav. Välj dokument
+**Sidgranskning** öppnas från **Flöden → Granska och skanna om** eller med *Skanna om sidan* i läsvyn. Den
+visar en PDF-sida bredvid den text OCR:en gav. Välj dokument
 (skriv i listan för att söka) och sida; flikarna visar **Text** (exakt som den
 indexeras), och för sidor som lästs med `surya-layout` även **Markdown**,
 **Markdown-källa**, **Layout** och **Formulärfält**. Kryssrutan **Visa
 layoutblock** ritar blockens ramar på sidbilden. Ser texten dålig ut, välj motor
 och klicka **Skanna om sidan** — det startar ett bakgrundsjobb (samma som
-Admin → OCR → *Skanna om sida*) och sidan visar jobbets logg tills det är klart.
+delsteget *Skanna om sida* i Flöden) och sidan visar jobbets logg tills det är klart.
 Den tidigare läsningen sparas under **Historik**, där **Återställ** lägger
 tillbaka den om omskanningen blev sämre. Saknas PDF:en går sidan inte att
 skanna om, men en sparad läsning kan fortfarande återställas. **Skanna om hela
@@ -242,11 +250,11 @@ behåller den bättre läsningen, utom när **Ersätt alltid** är ikryssad — 
 nya läsningen gällande och den gamla ligger kvar i historiken. Länken
 `?doc=<filstam>&page=<n>` öppnar en sida direkt.
 
-Vill du skanna om många dåliga sidor på en gång: Admin → OCR → *Skanna om sidor*
+Vill du skanna om många dåliga sidor på en gång: Flöden → Granska och skanna om → *Skanna om många sidor*
 (eller `./rescan_pages.sh --dry-run` för att först se urvalet). Den bättre läsningen
 behålls, och en sämre sparas i historiken som underkänd (`--force` hoppar över
 jämförelsen). Sidor som redan lästs med samma motor väljs inte igen. Hur poängen
-fördelar sig, även per motor, visar `./quality.sh --histogram`. Admin ber dig bekräfta innan
+fördelar sig, även per motor, visar `./quality.sh --histogram`. Steget ber dig bekräfta innan
 jobbet startar. Med motorn `llm-vision` väljer du en LLM-profil med bildmodell (även i
 Sidgranskning); en extern profil får sidbilderna och kostar per sida.
 
@@ -272,7 +280,7 @@ sidor. Välj alla profiler och en modell om du också vill fånga misslyckade
 försök. Där finns endast modell sparad.
 
 Kör `./extract_mordnatten.sh --dry-run --profile "<profil>"` för att
-förhandsvisa ett nytt urval. Under **Admin → Extraktion och graf** kan du
+förhandsvisa ett nytt urval. Samma steg finns under **Flöden → Mordnatten**, och under **Admin → Databas** kan du
 säkerhetskopiera och återställa granskningsarbetet.
 
 ## Kunskapsgraf
@@ -297,7 +305,7 @@ podman machine init --memory 4096
 personer, platser, organisationer och relationer. Det kan därför ta tid och
 kosta API-tokens. Skriptet använder normalt samma standardprofil som
 webgränssnittet och `scripts/llm_correct.py`. Namngivna profiler hanteras i ett
-gemensamt formulär under **Admin → Inställningar → LLM-inställningar**. Välj en
+gemensamt formulär under **Admin → LLM-profiler**. Välj en
 profil eller skapa en ny, redigera namn, standardstatus, tjänst och modell och
 spara allt tillsammans. Endpoint och namnet på eventuell API-nyckelvariabel
 ligger under **Avancerade inställningar**; själva nyckeln sparas aldrig.
@@ -349,13 +357,13 @@ Neo4j är igång. Börja med en kostnadsfri dry-run och en begränsad provkörni
 ./neo4j.sh  # starta Neo4j; skapar container och lösenord första gången
 ./neo4j.sh status  # kontrollera om Neo4j kör
 ./load_graph.sh  # ladda extraherade entiteter/relationer från state.db
-./web.sh  # öppna "Graf"-sidan i sidofältet
+./web.sh  # öppna Flöden → Kunskapsgraf
 
 ./neo4j.sh stop  # stoppa Neo4j
 ./neo4j.sh  # starta samma container igen senare
 ```
 
-I Graf-sidans vy **Granska och uppdatera** leds du genom tre steg: **Analysera**
+I **Flöden → Kunskapsgraf → Granska och uppdatera** leds du genom tre steg: **Analysera**
 med standardprofilen, **Granska** ett källbundet förslag i taget och
 **Uppdatera** Neo4j efter en lättläst förhandsvisning. Förslagen måste godkännas
 manuellt. Standardanalysen tar högst 20 källsidor per omgång. Profilval, annan
@@ -380,7 +388,7 @@ börja om:
 2. `./reset_mordnatten.sh` — tömmer tidigare extraktioner (grafens extraktionsnoder
    och state.db); dokumentlager, händelser, belägg och kunskapsgraf rörs inte. Neo4j
    måste vara igång: svarar den inte avbryts körningen och ingenting tas bort.
-   Samma sak finns i Admin → Extraktion och graf.
+   Samma sak finns i Admin → Databas.
 3. `./extract_mordnatten.sh --dry-run --max-pages 30 --profile "<profil>"` — visar
    urval och beräknad kostnad utan LLM-anrop. Granska urvalet.
 4. Kör samma kommando utan `--dry-run`.

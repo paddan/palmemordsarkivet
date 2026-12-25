@@ -35,7 +35,11 @@ Varje `scripts/X.py` har en genväg `./X.sh`; övriga kommandon står i
 - **Ny operation** = post i `src/operations/registry.py` + `scripts/X.py` som kör
   `run("<id>")` + `./X.sh` (bara `exec … "$@"`). Admin och CLI genereras ur
   registret; lägg aldrig flaggor på bara ena sidan. Varje fält i Admin behöver en
-  punkt i `OPERATION_HELP`, layout bor i `FORM_LAYOUT` (`src/admin_ui.py`).
+  punkt i `OPERATION_HELP`, layout bor i `FORM_LAYOUT` och `MAIN_FIELDS`
+  (`src/admin_ui.py`). Lägg operationen i ett flöde eller i `ADMIN_OPERATIONS`
+  (`src/workflows.py`).
+- **Ny sida** läggs i `src/sidor/` (aldrig `src/pages/`) och registreras i
+  `src/webapp.py`.
 - **Ny toppnivåmodul i `src/`** → `py-modules` i `pyproject.toml`.
 - **All SQLite-SQL** bor i `src/db/` och re-exporteras i `src/db/__init__.py`.
 - Hårdkoda inte CPU-standarder; använd `cpu_jobs()` i registret.

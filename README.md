@@ -17,11 +17,11 @@ webgränssnitt där du kan ställa frågor om Palme-mordet — med källhänvisn
 tillbaka till original-PDF:erna. Som komplement kan materialet byggas upp som en
 kunskapsgraf och utforskas visuellt.
 
-![Utredning-sidan i webbgränssnittet: frågan "Hur många och vilka bevittnade
+![Fråga-sidan i webbgränssnittet: frågan "Hur många och vilka bevittnade
 mordet?" i RAG-läget, svaret med källhänvisningar till dokumentnummer och sida,
 sökinställningarna i sidofältet och räknaren för token och kostnad i botten](Palmemordsarkivet.png)
 
-*Utredning-sidan i RAG-läget: läget väljs högst upp, frågan ställs i mitten och
+*Fråga-sidan i RAG-läget: läget väljs högst upp, frågan ställs i mitten och
 svaret citerar källorna med dokumentnummer och sida. Sökvalen (reranker,
 top-K/top-N, facetter och fuzzy) ligger minimerade i sidofältet, och under dem
 står räknaren för token och kostnad.*
@@ -43,19 +43,23 @@ LLM-korrigering är valfri och separat från LLM:en som senare besvarar frågor.
 
 Efter nedladdning och OCR-scanning finns ett webgränssnitt (`./web.sh`, en
 genväg till `.venv/bin/python scripts/web.py`) med
-flikar: **Utredning** för frågor (med facett- och OCR-tolerant fuzzy-filter),
-**Källor** för att bläddra och söka bland dokumenten, **Sökverkstad** för att
-granska sökträffar själv innan AI:n svarar,
-**Utredningspärm** för sparade spår, bokmärken och anteckningar, **Graf** för
-relationer, **Maskeringar** för att utforska svärtad text och **Jämförelse**
-för att ställa källor mot varandra, **Mordnatten** för källhänvisade
-observationer på mordkvällen, **Sidgranskning** för att jämföra en PDF-sida med
-OCR-texten och skanna om den, samt **Admin** för att starta/övervaka/avbryta
-produktionsflöden och bakgrundsjobb.
+sex sidor i menyn:
 
-### Utredning
+- **Sök** hittar i titlar och text från en enda ruta, även svärtade avsnitt.
+- **Fråga** ger AI-svar med källhänvisningar, i tre lägen: fråga arkivet, utredning
+  och jämför källor.
+- **Mordnatten** visar källhänvisade händelser och observationer från mordkvällen.
+- **Pärm** samlar sparade svar, bokmärken och anteckningar.
+- **Flöden** leder dig steg för steg genom arbetet med materialet: nya dokument,
+  granska och skanna om, förbättra texten, kunskapsgraf och Mordnatten.
+- **Admin** är driften: jobbhistorik, logg, grafdatabas, LLM-profiler och inställningar.
 
-Det finns två sätt att besvara en fråga. I RAG-läget hämtar programmet kontext
+Läsvyn, kunskapsgrafen och Sidgranskning står inte i menyn. De öppnas från en
+sökträff, ett citat, ett dokument eller ett flöde.
+
+### Fråga
+
+Det finns två sätt att besvara en fråga, och ett tredje läge som jämför källor. I RAG-läget hämtar programmet kontext
 före LLM-anropet; i MCP-läget styr LLM:en själv vilka sökningar och sidläsningar
 som behövs. [Teknisk referens → Ställ frågor](docs/teknisk-referens.md#4-ställ-frågor)
 visar båda flödena i ett diagram.
@@ -119,69 +123,62 @@ toggle och en räknare över token och ackumulerad kostnad för profilen, som al
 ligger allra sist.
 
 LLM-profiler skapas och redigeras i ett sammanhållet formulär under **Admin →
-Inställningar → LLM-inställningar** och väljs i Utredningssidans sidofält. I
+LLM-profiler** och väljs i Utredningssidans sidofält. I
 samma panel anger du profilnamn, standardstatus, tjänst och modell; endpoint,
 miljövariabel och priser (USD per 1M token, för kostnadsräkningen) ligger under
 avancerade inställningar. Själva API-nyckeln sparas aldrig.
 
-Samma flik har en sektion **Promptar** där systempromptarna för RAG-läget och
+**Admin → Inställningar** har en sektion **Promptar** där systempromptarna för RAG-läget och
 Utredningsläget kan skrivas om, var för sig, och återställas till standard.
 Varje promptkort har en hopfällbar **Skrivhjälp** med riktlinjer och MCP-verktygens
 parametrar — en egen sparad prompt ersätter hela standardtexten, inte bara det du
 ändrat. Ändringarna sparas i `generated/prompts.json` och gäller vid nästa fråga.
 
-### Källor
+### Sök
 
-Fliken **Källor** låter dig bläddra och söka i OCR-textdokumenten utan att först
-ställa en AI-fråga. Varje träff visar en kort textförhandsvisning och samma
-PDF/text-/bokmärkningsknappar som källkorten i Utredning och Utredningspärm.
+Fliken **Sök** letar i både dokumenttitlar och text utan att fråga AI:n. Varje
+dokument visas en gång, med sina träffsidor och en rad om varför det kom med.
+Namn hittas även när arkivet stavar dem med enkel eller dubbel konsonant
+(*Jeppson*/*Jeppsson*). **Bara maskerat** begränsar till textavsnitt där något är
+svärtat; utan sökord visas dokumenten med flest maskeringar. De tekniska
+reglagen ligger under **Avancerat**.
 
-### Utredningspärm
+### Läsvyn
 
-I fliken **Utredningspärm** visas fråga/svar-spår som sparats från både RAG- och
+Läsvyn visar en PDF-sida bredvid texten. Sökträffar, källkort och citat i
+svaren öppnas här, på rätt sida. Du kan söka i dokumentet, bläddra, bokmärka,
+anteckna och gå vidare till dokumentet i grafen.
+
+### Pärm
+
+I **Pärm** visas fråga/svar-spår som sparats från både RAG- och
 MCP-läget som kollapsade poster med kort rubrik; öppna en post för att läsa
 svaret, källorna, modellvalet, grafentiteterna och eventuell egen anteckning.
-Källorna visas som klickbara källkort med PDF/text-knappar, och sparade
-grafentiteter har en länk som återskapar grafen i Graf-fliken. Källor i svarens
+Källorna visas som källkort som öppnas i läsvyn eller som PDF, och sparade
+grafentiteter har en länk som återskapar grafen i Graf-sidan. Källor i svarens
 källista kan också bokmärkas separat så att du snabbt hittar tillbaka till
 viktiga PDF:er och sidor. En egen flik samlar dessutom alla **anteckningar** du
 skrivit på källor (✏️-rutan på källkorten) — flera anteckningar per källa.
 Hela pärmen (svar, bokmärken och anteckningar) går att ladda ner som Markdown
 eller JSON.
 
-### Källor och Sökverkstad
-
-Fliken **Källor** listar OCR-textdokumenten med nummer, titel och en kort
-förhandsvisning; sök på nummer, titel eller filnamn och öppna PDF, text eller
-bokmärk direkt. **Sökverkstad** kör arkivsökningen (vektor eller hybrid, med
-eller utan reranker) utan att fråga AI:n, så att du kan pröva söktermer och läsa
-utdragen själv.
-
-### Maskeringar
-
-Fliken **Maskeringar** listar dokument efter hur mycket text som svärtats över
-(`[MASKAD]`). Klicka på en dokumentrad i tabellen för att visa källknappar och
-kontextutdrag runt maskeringarna. Det som dolts är ofta lika intressant som
-innehållet.
-
 ### Sidgranskning
 
-Fliken **Sidgranskning** visar en PDF-sida bredvid texten som OCR:en gav (text,
+**Sidgranskning** (öppnas från Flöden → Granska och skanna om, eller *Skanna om sidan* i läsvyn) visar
+en PDF-sida bredvid texten som OCR:en gav (text,
 Markdown, layoutblock och blankettfält), och låter dig skanna om just den sidan
 med en annan motor eller återställa en tidigare läsning. För att skanna om
-många sidor på en gång finns operationen **Skanna om sidor** i Admin
+många sidor på en gång finns steget **Skanna om många sidor** i samma flöde
 (`./rescan_pages.sh`): den läser om alla sidor under en kvalitetspoäng med vald
 motor — även en LLM-profil som läser sidbilden — och behåller den bättre
 läsningen. Se [Teknisk referens](docs/teknisk-referens.md).
 
-### Jämförelse
+### Jämför källor
 
-Fliken **Jämförelse** är ett korsförhörsläge: ange ett ämne så hämtas flera
-källor och AI:n ställer dem mot varandra och lyfter fram var de **säger emot**
+Läget **Jämför källor** under **Fråga** är ett korsförhörsläge: ange ett ämne så hämtas
+flera källor och AI:n ställer dem mot varandra och lyfter fram var de **säger emot**
 varandra — i stället för att jämka ihop uppgifterna som i vanliga svar.
-Referenserna i svaret är klickbara och öppnar matchande PDF.
-PDF:en öppnas i en ny webbläsarflik; när sidnumret är känt skickas det med så
-webbläsarens PDF-visare kan hoppa till rätt sida.
+Referenserna i svaret öppnar sidan i läsvyn.
 
 ### Mordnatten
 

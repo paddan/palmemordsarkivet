@@ -548,7 +548,7 @@ def _render_mcp_sokmodell(profiles: dict | None, web_search: bool) -> str:
                 "Anthropic `web_search` i Messages-API:et) och profilens modell "
                 "gör själva anropet. En billig profil räcker: sökträffarna kommer "
                 "från sökmotorn, inte från modellen. Förstahandsvalet ställs in i "
-                "**Admin → Inställningar**."
+                "**Admin → LLM-profiler**."
             ),
         )
         vald_profil = profil_etikett.get(sokmodell_etikett, "")
@@ -571,7 +571,7 @@ def _render_mcp_sokmodell(profiles: dict | None, web_search: bool) -> str:
             help=(
                 "Webbsök kräver en LLM-konfiguration vars leverantör har en "
                 "sök-API (OpenRouter, OpenAI eller Anthropic). Lägg till en sådan "
-                "i Admin → Inställningar."
+                "i Admin → LLM-profiler."
             ),
         )
         vald_profil = ""
@@ -1035,7 +1035,7 @@ def _render_usage_panel(cfg: dict) -> None:
         # anropets kostnad (inklusive sökavgiften), och då behövs inga priser.
         summa = _llm_usage.totals_from_row(totals)
         if not summa["calls"] or summa["cost_partial"]:
-            rader.append("Priser saknas — sätt dem i Admin → Inställningar.")
+            rader.append("Priser saknas — sätt dem i Admin → LLM-profiler.")
     # Två $ i samma markdown-block blir LaTeX-matte hos Streamlit. Här ritas
     # panelen som HTML (för den mindre stilen), och där gäller inte markdowns
     # backslash-escape — dollartecknet skrivs som HTML-entitet i stället.
@@ -1071,7 +1071,7 @@ with st.sidebar:
             st.stop()
         backend_name = backend["backend_name"]
         _profile_runtime_key = _llm_config.profile_cache_key(_profile_name, _profile)
-        st.caption("Hantera profiler i **Admin → Inställningar**.")
+        st.caption("Hantera profiler i **Admin → LLM-profiler**.")
         show_graph = st.toggle(
             "Visa kunskapsgraf",
             value=True,
@@ -1403,7 +1403,7 @@ async def stream_openai(user_msg: str, placeholder, parts: list[str], cfg) -> No
                 # Be om tokenräkningen i ett eget slut-chunk (stöds av
                 # OpenAI-kompatibla servrar).
                 stream_options={"include_usage": True},
-                # Profilens modellinställningar (Admin → Inställningar).
+                # Profilens modellinställningar (Admin → LLM-profiler).
                 **_llm_config.sampling_kwargs(cfg),
             )
         except NotFoundError as exc:

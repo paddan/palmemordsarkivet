@@ -29,7 +29,7 @@ Inspektera med t.ex. `sqlite3 generated/db/state.db`. Tabellerna:
 - `source_bookmarks` — bokmärkta källor från källlistorna i webgränssnittet
 - `source_annotations` — utredarens fritextanteckningar knutna till en källa/sida (flera per källa tillåts)
 - `map_places` — äldre platskatalog som behålls vid migration 17
-- `llm_usage` — ackumulerade token och kostnader per LLM-profil (en rad per profil, `calls`/`input_tokens`/`output_tokens`/`cache_hit_tokens`/`cost_usd`/`cost_partial`/`last_model`). Räknas upp av Utredningssidans anrop och visas både i sidofältet och i Admin → Inställningar
+- `llm_usage` — ackumulerade token och kostnader per LLM-profil (en rad per profil, `calls`/`input_tokens`/`output_tokens`/`cache_hit_tokens`/`cost_usd`/`cost_partial`/`last_model`). Räknas upp av Utredningssidans anrop och visas både i sidofältet och i Admin → LLM-profiler
 
 Schemat är versionsstyrt i `src/db/_schema.py`. `init_schema(conn)` skapar en färsk
 databas direkt, migrerar äldre databaser via pending migrations och skriver
@@ -507,7 +507,7 @@ att anroparen kan skilja ett misslyckat försök från en lyckad omskanning.
 
 #### Skanna om en sida (`scripts/rescan_page.py`)
 
-Operationen `rescan-page` (Admin → OCR → *Skanna om sida*, CLI
+Operationen `rescan-page` (Flöden → Granska och skanna om → delsteget *Skanna om sida*, CLI
 `./rescan_page.sh`) skannar om **en** sida med vald motor som ett vanligt
 bakgrundsjobb (ett skrivande jobb åt gången) och sparar den tidigare läsningen i
 `pdf_page_readings`, så att den kan återställas från Sidgranskning.
@@ -531,7 +531,7 @@ bakgrundsjobb (ett skrivande jobb åt gången) och sparar den tidigare läsninge
 
 #### Skanna om många sidor (`scripts/rescan_pages.py`)
 
-Operationen `rescan-pages` (Admin → OCR → *Skanna om sidor*, CLI `./rescan_pages.sh`)
+Operationen `rescan-pages` (Flöden → Granska och skanna om → *Skanna om många sidor*, CLI `./rescan_pages.sh`)
 skannar om **alla sidor under en poängtröskel** med vald motor som ett vanligt
 bakgrundsjobb och **behåller den bättre läsningen** per sida. Dokumenten tas ett i
 taget (flera samtidigt för `llm-vision` och `tesseract`); för varje dokument arkiveras de gällande
@@ -552,12 +552,12 @@ jobbet kan startas.
 ```bash
 .venv/bin/python scripts/rescan_pages.py --engine tesseract --threshold 30 --max-pages 2 --dry-run
 .venv/bin/python scripts/rescan_pages.py --engine surya-layout --threshold 50
+.venv/bin/python scripts/rescan_pages.py --engine tesseract --empty-pages --jobs 14
 .venv/bin/python scripts/rescan_pages.py --engine llm-vision --profile "<profil>" --max-pages 50
 .venv/bin/python scripts/rescan_pages.py --engine surya-layout --pdf-stem "<stam>"   # hela dokumentet
 ```
 
 | Flagga | Standard | Betydelse |
-.venv/bin/python scripts/rescan_pages.py --engine tesseract --empty-pages --jobs 14
 |---|---|---|
 | `--engine` | `surya-layout` | `surya-layout`, `surya`, `tesseract`, `vision` eller `llm-vision` |
 | `--profile` | – | LLM-profil som läser sidbilderna; krävs för `llm-vision` |
@@ -848,7 +848,7 @@ Klassisk *retrieval-augmented generation*: en fast pipeline i tre steg.
    som standard, i sidofältet och bara synlig i RAG-läget), där **Ingen** också
    finns. Utredningsläget (MCP) har samma meny för sina egna sökningar, se
    [Sökinställningar i utredningsläget](#sökinställningar-i-utredningsläget).
-   Jämförelse-sidan använder BGE.
+   Läget Jämför källor använder samma inställning.
    Samma meny erbjuder i stället **Jev – OpenRouter, experimentell**: samma väg
    som pilotstudien [jev-reranker-pilot.md](jev-reranker-pilot.md) mätte —
    modellalias `typesafe/jev-1.13` mot `/api/alpha/decisions`, ett anrop per
@@ -866,6 +866,10 @@ Klassisk *retrieval-augmented generation*: en fast pipeline i tre steg.
    (adaptive thinking). Svaret innehåller källhänvisningar `[Nr X, sida Y]`.
 
 Snabbt och förutsägbart. Passar enkla faktafrågor där ett enstaka söksteg räcker.
+
+Finns samma text i flera dokument blir det en träff med raden *Finns även i: …*, så att
+de sex platserna går till olika innehåll. Raden säger också om en kopia har annan
+maskering. Det gäller alla sökvägar: RAG, `search_archive`, Sök och Jämför källor.
 
 #### MCP-läge (`--mcp`)
 
@@ -903,10 +907,10 @@ Enkla faktafrågor  → RAG-läge (snabbt, deterministiskt)
 Komplexa utredningsfrågor  → MCP-läge (--mcp, autonomt, bättre täckning)
 ```
 
-Fliken **Utredning** har två lägen, **Fråga arkivet (RAG)** med den fasta
-pipelinen och **Utredningsläge (MCP)** med chatten, valda med en segmenterad
+Sidan **Fråga** (`src/Utredning.py`) har tre lägen, **Fråga arkivet (RAG)** med den fasta
+pipelinen, **Utredningsläge (MCP)** med chatten och **Jämför källor**, valda med en segmenterad
 kontroll högst upp på sidan (`st.segmented_control`) — inte `st.tabs`, eftersom
-flikarnas båda kroppar annars körs varje rerun och sidofältet inte kan veta vilket
+flikarnas alla kroppar annars körs varje rerun och sidofältet inte kan veta vilket
 läge som är valt. Bara den valda kroppen ritas, så ett misslyckat RAG-svar lämnar
 chatten orörd.
 I MCP-läget får du en chatt där Claude minns tidigare frågor i konversationen
@@ -919,10 +923,10 @@ RAG-läget tillåter top-K 5–100 och top-N 1–30. Sidofältet har annars
 LLM-profilen och kunskapsgrafens toggle, som gäller båda lägena, samt
 tokenräknaren, som är fäst i botten av sidofältet.
 
-#### Utredning-fliken
+#### Fråga-sidan
 
 Stödjer flera AI-backends via namngivna profiler. Profiler skapas och redigeras
-i **Admin → Inställningar → LLM-inställningar**; i Utredning väljer du vilken
+i **Admin → LLM-profiler**; i Utredning väljer du vilken
 profil som ska användas för frågan.
 
 - **Claude Opus 4.8** (default) — via `claude-agent-sdk` med adaptive thinking,
@@ -948,7 +952,7 @@ Lägg till `openai` om du vill använda andra backends än Claude:
 .venv/bin/pip install openai
 ```
 
-För oMLX på Mac, välj **oMLX (lokal)** i Admin → Inställningar → LLM-konfiguration.
+För oMLX på Mac, välj **oMLX (lokal)** i Admin → LLM-profiler.
 Standardadressen är `http://127.0.0.1:8000/v1`. Sätt `OMLX_API_KEY` i miljön
 för Admin eller CLI om servern kräver autentisering; mot en lokal adress
 (`localhost`, `127.0.0.1`, `::1`) avbryts ingen körning för att nyckeln saknas
@@ -958,13 +962,13 @@ innehåller `gemma-4-31B-it-qat-4bit`, `gemma-4-31B-it-qat-4bit:gemma4`,
 `gemma-4-31B-it-qat-assistant-mxfp8`, `Inkling-2-Mini-oQ4e-mtp` och
 `Qwen3.8-Flash-Next-oQ2.5e-fp16-mtp`. Det går även att skriva in modell-ID:t manuellt.
 
-Citat i svaret renderas som små inline-knappar — klick skickas via en gömd
-iframe så huvudsidan inte laddas om. Openern validerar PDF-token och sidnummer,
-bygger en `file://...#page=N`-URL när sida finns och öppnar PDF:en i en ny
-webbläsarflik. Om samma dokument-ID delas av flera
+Citat i svaret renderas som små inline-knappar som öppnar sidan i läsvyn, i en egen
+webbläsarflik så att svaret ligger kvar. Knapparna **Öppna PDF** går via en öppnare
+som validerar PDF-token och sidnummer, bygger en `file://...#page=N`-URL när sida
+finns och öppnar PDF:en i en ny webbläsarflik. Om samma dokument-ID delas av flera
 filer (t.ex. en palme- och en wpu-version) och svaret inte entydigt pekar ut
 vilken, visas en knapp per fil märkt med titeldelen. Referenser utan sida
-(`[Nr X]`) länkar till hela filen, och en referens som listar flera sidor
+(`[Nr X]`) länkar till dokumentets första sida, och en referens som listar flera sidor
 (`[Nr X, sida 3, 7]`) öppnar den första.
 
 Modellen avkortar ibland långa WPU-id (`[Nr Pol-1986-03-04_1050_E15-A…, sida 3]`,
@@ -993,7 +997,7 @@ efterhand går det att se hur ofta och varför svar klipptes av.
 
 #### Redigerbara promptar
 
-Systempromptarna för Utredning-sidans båda lägen (RAG och Utredningsläge/MCP)
+Systempromptarna för Fråga-sidans båda lägen (RAG och Utredningsläge/MCP)
 kan ändras under **Admin → Inställningar → Promptar**. Overrides sparas i
 `generated/prompts.json` (nycklarna `rag` och `mcp`); saknas filen eller en
 nyckel används standardtexterna i `src/prompts.py` (`SYSTEM_PROMPT` /
@@ -1007,7 +1011,7 @@ standard**-knapp, så de kan ändras oberoende av varandra. Tomt fält eller
 Varje promptkort har hopfällbar **Skrivhjälp för RAG/MCP** med riktlinjer,
 formuleringsexempel och MCP-verktygens parametrar. Utgå från standardtexten,
 ändra en sak i taget och jämför svar på samma fråga. Skriv arbetsinstruktioner
-i systemprompten och själva utredningsfrågan i Utredning-fliken. Behåll regler
+i systemprompten och själva utredningsfrågan i Fråga-sidan. Behåll regler
 om källhänvisningar, osäkerhet och motsägelser: en sparad egen prompt ersätter
 hela standardtexten, inte bara de delar som ändrats. RAG kan inte anropa
 verktyg; sökinställningar görs i RAG-läget (sidofältet). MCP kan använda verktygen nedan,
@@ -1022,7 +1026,7 @@ fokuserat sökflöde och dessa verktyg:
 
 | Verktyg | Parametrar och användning |
 | --- | --- |
-| `search_archive` | `query` på svenska; `top_k=50` (5–50), `top_n=6` (1–15), `hybrid=true`, `rerank=true`. Returnerar ett urval av textutdrag med dokument-ID, sida, titel och exakt `source`-filnamn. När verktyget körs från Utredning-sidan går operatörens sökinställningar före parametrarna (se [Sökinställningar i utredningsläget](#sökinställningar-i-utredningsläget)). |
+| `search_archive` | `query` på svenska; `top_k=50` (5–50), `top_n=6` (1–15), `hybrid=true`, `rerank=true`. Returnerar ett urval av textutdrag med dokument-ID, sida, titel och exakt `source`-filnamn. Kopior av samma text slås ihop till en träff med `Finns även i:` och kopiornas `source`. När verktyget körs från Fråga-sidan går operatörens sökinställningar före parametrarna (se [Sökinställningar i utredningsläget](#sökinställningar-i-utredningsläget)). |
 | `get_page` | `source`: exakt textfilnamn eller filstam, med valfri `.txt`; `page`: sidnummer från 1. Läser sidtext, inte PDF-bilden. |
 | `web_search` | `query` på svenska; `max_results=5` (3–10). Söker på nätet och returnerar webbsidor med titel, adress och ett utdrag på högst 700 tecken. Finns bara när **Tillåt webbsök** är påslagen i sökinställningarna; annars är verktyget inte med i listan modellen ser. |
 | `timeline` | `handelse`, `vittne`, `nyckelperson`, `fran`, `till` och `bara_granskade`. Tomma strängar lämnar filtren öppna. Tider visas som `HH:MM` eller `HH:MM–HH:MM`; en härledd tid (relativ uppgift) är märkt `(härledd: …)`, och en rad utan tid utelämnas ur tidsfönstret. |
@@ -1285,44 +1289,59 @@ källorna i verktygssvaren på samma sätt som på sidan, och ett spår utan
 kvarvarande belägg skrivs inte ut. CLI:t håller ingen
 spårlista mellan frågor, så där finns ingen **Gräv**-knapp.
 
-#### Källor-fliken
+#### Menyn
 
-Webgränssnittet har en fristående flik, **Källor**, för att bläddra, söka,
-förhandsvisa och bokmärka källdokument utan att först ställa en AI-fråga.
-Listan byggs från `generated/text/*.txt`; matchande PDF hittas i
-`generated/ocr`, `downloaded/files` eller `downloaded/wpu_files`. Sidan använder
-`src/archive_browser.py` för testbar listning, filtrering och preview-logik och
-renderar samma PDF/text-/bokmärkningsknappar som övriga källkort.
+`src/webapp.py` är startfilen och bygger menyn med `st.navigation`: `MENU` är de sex
+synliga sidorna och `LINKED` de som bara nås via länkar (läsvyn, grafen, Sidgranskning).
+Mappen heter `sidor` och inte `pages`: finns `pages/` bredvid
+startfilen visar Streamlit sin egen sidlista när en djuplänk öppnas först efter en omstart.
+En ny fil i `src/sidor/` måste läggas till i en av listorna, annars går den inte att öppna
+eller länka till. `tests/test_webapp.py` bevakar det.
 
-#### Sökverkstad-fliken
+#### Bakgrundssvar
 
-**Sökverkstad** är en fristående Streamlit-sida för manuell retrieval-inspektion
-innan något LLM-svar formuleras. Den laddar samma LanceDB-tabell och
-embedding-modell som Utredning-fliken, och återanvänder `search`,
-`search_hybrid` och `rerank` från `src/rag/ask.py`. I sidebaren väljer du
-sökfråga, vektor- eller hybrid/BM25-sökning, om cross-encoder-reranking ska
-användas samt `Top-K` och `Top-N`. Resultaten renderas som kort med stabil
-källa/sida/chunk-nyckel, rubrik och kollapsat utdrag via `src/search_workbench.py`.
+Streamlit avbryter sidkörningen vid sidbyte och varje klick. LLM-anropen i Utredning
+körs därför i en egen tråd (`src/live_answer.py`, `LiveAnswer`). Sidan startar svaret
+med `_start_answer`, sparar det i `session_state["rag_live"]` eller `["mcp_live"]` (`["jmf_rag_live"]` för jämförelsen) och
+följer det med `_follow_answer`; kommer du tillbaka från en annan sida fortsätter
+visningen där den var. Citatlänkar, spår och tokenräknare bokförs när sidan hämtar det
+färdiga svaret. En ny RAG-fråga eller **Ny konversation** avbryter det pågående svaret.
+Svaret finns bara i sessionen: laddas webbsidan om går det förlorat.
 
-Sidan anropar ingen LLM. Den är till för att testa söktermer, jämföra
-vektor/hybrid/rerank och bokmärka källor innan du låter Utredning-fliken skriva
-ett svar. Källkort och bokmärken renderas med samma `casebook_ui.render_source_cards`
-som övriga webgränssnittet.
+#### Sök
+
+`src/sidor/0_Sök.py` söker utan LLM-anrop. Titlarna matchas i `title_matches`, texten med
+`search_hybrid` (eller `search`) och `rerank`, och kopior slås ihop med
+`collapse_duplicates`. `group_by_document` väger ihop listorna (RRF) till en post per
+dokument, och `match_reason` skriver varför det kom med: titel, text eller bara
+liknande innehåll. `spelling_variants` lägger till stavningar ur arkivets egna titlar som
+bara skiljer i dubbeltecknade bokstäver (*Jeppson*/*Jeppsson*); siffror rörs inte.
+**Bara maskerat** filtrerar på `[MASKAD]` i indexet, och utan sökord listas dokumenten med
+flest maskeringar. Frågan ligger i adressen (`?q=`). Logiken utan Streamlit finns i
+`src/search_workbench.py`.
+
+#### Läsvyn
+
+`src/sidor/10_Läs.py` visar en PDF-sida bredvid texten, med sökning i dokumentet
+(`page_review.find_in_document`), bokmärke, anteckning och en länk till Sidgranskning
+(*Skanna om sidan*). `?doc=<pdf_stem>&page=<n>` öppnar en sida direkt, och `&find=<ord>` söker också i
+dokumentet. *Visa i grafen* öppnar dokumentets grannskap i kunskapsgrafen. Länkarna byggs av
+`citations.reader_params` och `citations.reader_anchor`.
 
 #### Utredningspärm och bokmärken
 
 Webgränssnittet har en egen flik, **Utredningspärm**, för återupptagbart
 grävarbete. Varje RAG-svar och varje assistentsvar i MCP-chatten kan sparas
-från Utredning-fliken med frågan, svaret, källistan, backend/modell, eventuella
+från Fråga-sidan med frågan, svaret, källistan, backend/modell, eventuella
 inline-grafentiteter och en kort egen anteckning. Poster sparas i
 `casebook_entries` i `generated/db/state.db` och visas nyast först på
 Utredningspärm-sidan. Sparade svar renderas som stängda expanders med en kort
 rubrik byggd från anteckningen om den finns, annars från frågan; fullständigt
 svar och metadata visas först när posten öppnas. Källorna i en öppnad post
-renderas som samma typ av källkort som i Utredning-fliken, med knappar för
-matchande PDF och extraherad text när filerna finns lokalt. Sparade
+renderas som samma typ av källkort som i Fråga-sidan, med länk till
+läsvyn och en knapp för matchande PDF när filen finns lokalt. Sparade
 grafentiteter renderas inte som en passiv lista, utan som en länk till
-Graf-fliken; länken skickar de sparade center-entiteterna i query-parametern
+Graf-sidan; länken skickar de sparade center-entiteterna i query-parametern
 `centers` och Graf-sidan återskapar då samma flerkärniga startgraf.
 
 Källlistorna i både RAG- och MCP-läget har dessutom knappen **Bokmärk**. Den
@@ -1335,19 +1354,9 @@ Utredningspärmen kan laddas ner som Markdown eller JSON (`src/casebook_export.p
 `casebook_to_markdown`/`casebook_to_json`, med sparade svar, bokmärken och
 anteckningar).
 
-#### Källor och Sökverkstad
-
-`src/pages/1_Källor.py` listar textfilerna i `generated/text` via
-`src/archive_browser.py` (ren logik: `iter_documents`, `filter_documents` på
-nummer/titel/filnamn, `read_preview`, PDF-uppslag med `generated/ocr` först).
-`src/pages/4_Sökverkstad.py` kör `rag.ask.search`/`search_hybrid` och valfritt
-`rerank` direkt mot LanceDB utan LLM-anrop; rubrik, utdrag och träffnyckel
-formateras i `src/search_workbench.py`. Båda sidorna använder de vanliga
-källkorten (`casebook_ui.render_source_cards`).
-
 #### Anteckningar på källor
 
-Varje källkort (i Utredning, Jämförelse och Maskeringar) har en hopfällbar
+Varje källkort under **Fråga**, och läsvyn, har en hopfällbar
 **✏️ Anteckna**-ruta för fritextanteckningar. Till skillnad från bokmärken kan
 en källa/sida ha flera anteckningar; de sparas i `source_annotations` och
 samlas på en egen flik (**Anteckningar**) i Utredningspärmen där de kan läsas,
@@ -1357,7 +1366,7 @@ samlas på en egen flik (**Anteckningar**) i Utredningspärmen där de kan läsa
 
 #### Sökfilter: facetter och OCR-tolerant fuzzy-sökning
 
-I RAG-läget har Utredning-flikens sidofält två sökfilter. De visas inte i
+I RAG-läget har Fråga-sidans sidofält två sökfilter. De visas inte i
 MCP-läget eftersom MCP-verktygen väljer egna sökparametrar per verktygsanrop:
 
 - **Facetter** — en multiselect med personer, platser och organisationer ur
@@ -1379,18 +1388,9 @@ MCP-läget eftersom MCP-verktygen väljer egna sökparametrar per verktygsanrop:
   bland topp-N även utan reranker; med rerankern rangordnas hela den utökade
   kandidatmängden.
 
-#### Maskeringsutforskaren (Maskeringar-fliken)
+#### Sidgranskning
 
-Sidan `pages/5_Maskeringar.py` listar dokument sorterade efter hur många
-`[MASKAD]`-markörer redaktionsdetekteringen infogat. Kontextutdrag och
-källknappar renderas först för den dokumentrad användaren klickar i tabellen,
-så sidan inte bygger hundratals dolda detaljblock vid sidbyte. All aggregering sker i
-`src/redactions.py` direkt mot `pdf_pages` i state.db (ingen ny pipeline-körning
-behövs).
-
-#### Sidgranskning (Sidgranskning-fliken)
-
-`src/pages/9_Sidgranskning.py` visar en PDF-sida bredvid dess text; all logik
+Öppnas från Flöden → Granska och skanna om och från läsvyn. `src/sidor/9_Sidgranskning.py` visar en PDF-sida bredvid dess text; all logik
 som inte är Streamlit ligger i `src/page_review.py` (`load_page_view`,
 `render_page_image`, `draw_layout_overlay`, `escape_markdown_dollars`).
 
@@ -1460,19 +1460,16 @@ som inte är Streamlit ligger i `src/page_review.py` (`load_page_view`,
 - **Historik:** hopfällbar lista över `pdf_page_readings` (tid, motor, poäng,
   orsak) med *Visa* (texten i `st.code`) och *Återställ*.
 
-#### Vittnesjämförelse (Jämförelse-fliken)
+#### Vittnesjämförelse (läget Jämför källor)
 
-Sidan `pages/6_Jämförelse.py` är ett korsförhörsläge: ange ett ämne, hämta
-flera källor med samma sök+rerank som Utredning (den lokala BGE-rerankern; det
-experimentella Jev-läget är valbart i RAG- och MCP-läget, inte här), och låt
-språkmodellen ställa
-dem mot varandra. System-prompten (i `src/compare.py`) ber modellen lyfta fram
-**motstridiga** och **överensstämmande** uppgifter med källhänvisningar, i
-stället för att syntetisera bort konflikterna. Backend följer det val som
-sparats i `generated/llm_config.json` (sätts i Utredning-flikens sidofält).
-Inline-referenser renderas med samma `?pdf=&page=`-opener som Utredning-sidan,
-så klick på en referens öppnar matchande PDF i ny webbläsarflik på refererad
-sida utan att jämförelsesvaret laddas om.
+Läget är ett korsförhörsläge i `src/Utredning.py`: ange ett ämne, hämta flera källor med
+samma sökning och sökinställningar som RAG-läget (åtta utdrag som standard,
+`jmf_top_n`), och låt språkmodellen ställa dem mot varandra. Systemprompten (i
+`src/compare.py`) ber modellen lyfta fram **motstridiga** och **överensstämmande**
+uppgifter med källhänvisningar, i stället för att syntetisera bort konflikterna.
+Kroppen delas med RAG-läget (`_render_rag_tab(compare=True)`), men fråga, träffar och svar
+har egna `jmf_*`-nycklar (`_AnswerState`), så lägena skriver inte över varandras svar.
+Profilen i sidofältet gäller, och anropen räknas i tokenräknaren.
 
 #### Mordnatten
 
@@ -1513,7 +1510,7 @@ avbryts med en konflikt om filen ändrats sedan formuläret byggdes. Vyn fungera
 Neo4j; `BELÄGG`-kanterna (kopian) uppdateras vid nästa inläsning
 (`./extract_mordnatten.sh --load-only`).
 
-Sidan `src/pages/7_Mordnatten.py` hämtar källbundna observationer ur Neo4j
+Sidan `src/sidor/7_Mordnatten.py` hämtar källbundna observationer ur Neo4j
 via `ontologi.queries`. Tidslinjen omfattar 23.00–23.40 och kartans
 tidsanimering visar observationer med tid och koordinater. Observationer med
 ofullständiga uppgifter kan granskas via listan.
@@ -1632,7 +1629,7 @@ I grafsektionen finns en sidopanel med:
 - **Återställ** — tar bort utfällda noder. Utfällda noder sparas per svar och
   nollställs automatiskt vid nytt svar.
 - **Dokumentlänkar** — grafens dokumentnoder som klickbara länkar; öppnar
-  PDF:en i ny webbläsarflik via samma `?pdf=`-mekanism som citatlänkarna i svaret
+  dokumentet i läsvyn, i samma flik som citatlänkarna i svaret
   (utan sidnummer om grafnoden inte har sida).
 
 Grafen är frivillig: är Neo4j nere eller LLM-konfig saknas visas en kort notis
@@ -1649,7 +1646,7 @@ ersättning — LanceDB sköter fortfarande all sökning, medan Neo4j ger
 relationsfrågor och visualisering. De två lagren delar nyckeln `pdf_stem`.
 
 Extraktionen använder samma LLM som är konfigurerad i `generated/llm_config.json`
-(samma config som Utredning-fliken/`scripts/llm_correct.py`); finns ingen config används Claude
+(samma config som Fråga-sidan/`scripts/llm_correct.py`); finns ingen config används Claude
 Haiku som default. Flaggorna `--provider`, `--model`, `--base-url` och
 `--api-key` skriver över den sparade konfigurationen för just denna körning.
 
@@ -1684,7 +1681,7 @@ containern och väntar tills Neo4j svarar:
 
 ### Återkommande grafgranskning
 
-Graf-flikens vy **Granska och uppdatera** är ett guidat flöde med stegen
+Graf-sidans vy **Granska och uppdatera** är ett guidat flöde med stegen
 **Analysera**, **Granska** och **Uppdatera**. Den hittar bland annat korta
 personnamn, initialer, OCR-skräp, dubbletter och relationer med saknade eller
 tvetydiga ändpunkter. Varje post visas för sig med ett kort källutdrag; hela
@@ -1745,7 +1742,7 @@ NEO4J_PASSWORD=... .venv/bin/python scripts/load_graph.py     # ladda grafen til
 > Podman-maskinen behöver ≥4 GiB minne för Neo4j:s 2G-heap:
 > `podman machine set --memory 4096` (en gång, med maskinen stoppad).
 
-> Om Utredning-fliken har sparat en dyrare modell (t.ex. Opus) i `llm_config.json`, kör
+> Om Fråga-sidan har sparat en dyrare modell (t.ex. Opus) i `llm_config.json`, kör
 > `.venv/bin/python scripts/extract_entities.py --model claude-haiku-4-5-20251001` för att tvinga
 > Haiku och hålla kostnaden nere.
 
@@ -1900,7 +1897,7 @@ gör redan extraherade sidor inaktuella (ändrat id/namn/beskrivning) varnar vyn
 Händelser och sparar först vid ett andra tryck.
 
 **Nollställ mordnatten (`reset-mordnatten`).** `./reset_mordnatten.sh` (flaggor `--uri`,
-`--user`; Admin → Extraktion och graf, med bekräftelse) tömmer `ontology_extractions` och
+`--user`; Admin → Databas, med bekräftelse) tömmer `ontology_extractions` och
 `ontology_failures` i state.db och grafens extraktionsnoder (`Observation`, `Vittne`,
 `MaskadUppgift`, `ObserveradPerson`, `Egenskap` samt borttagna `Händelse` utan `AVSER`).
 Dokumentlagret, ankarhändelser, belägg, kartplatser, nyckelpersoner och kunskapsgrafen
@@ -2000,7 +1997,7 @@ med `revoked_at`. En återkallning nollställer även observationen när en anna
 kontrollerat den, eftersom posten då ska tillbaka till människan. Mänskliga beslut rörs
 aldrig.
 
-**Admin.** Operationen visas i *Extraktion och graf* som *Maskinkontrollera mordnatten*
+**Admin.** Operationen visas i Flöden → Mordnatten som *Kontrollera mot källan*
 och kräver en bekräftelse. Kör först *Visa urval och kostnad* (`--dry-run`). Flaggor:
 `--profile`, `--max-observations` (200), `--dry-run`, `--force`, `--load-only`,
 `--max-error-rate` (0,05), `--min-judged` (20), `--jobs` (LLM-standard), `--uri`,
@@ -2145,7 +2142,7 @@ Varje avslutat svarsgenererande LLM-anrop i Utredning bokförs i `llm_usage` (st
 profilens namn: antal anrop, indata-/utdata-token, cachade indata-token och
 kostnad. Summeringen **ärvs mellan sessioner** — den nollställs inte när
 webbläsaren laddas om — och visas både längst ner i Utrednings sidofält
-("Totalt" och "Session", kompakt form `↑34k ↓8k`) och i Admin → Inställningar
+("Totalt" och "Session", kompakt form `↑34k ↓8k`) och i Admin → LLM-profiler
 vid varje profil (`Ackumulerat: … · senast <modell>`). Ett namnbyte flyttar
 räknaren med profilen; **Ta bort** raderar den, så ett återanvänt namn inte ärver gamla
 siffror.
@@ -2161,7 +2158,7 @@ saknade pris. Priserna slås upp när anropet görs — ändrar du dem i efterha
 
 Två saker att känna till innan siffran läses som en faktura:
 
-- **Bara Utredning-sidans svar räknas.** Kunskapsgrafens entitetsextraktion,
+- **Bara Fråga-sidans svar räknas.** Kunskapsgrafens entitetsextraktion,
   Vittnesjämförelsen och bakgrundsjobbens LLM-anrop (entitetsextraktion,
   LLM-korrigering, kartextraktion) bokförs inte, så summan är en undre gräns för
   vad materialet kostat.
@@ -2204,7 +2201,7 @@ delas mellan Admin, Utredning och `scripts/llm_config.py`.
 
 Produktionsflöden (download, OCR, kvalitet, ingest, LLM-extraktion, Neo4j) kan
 köras i förgrunden som vanliga scripts eller som **bakgrundsjobb** från CLI
-eller adminsidan (`src/pages/8_Admin.py`). Jobbet startas som en fristående
+eller adminsidan (`src/sidor/8_Admin.py`). Jobbet startas som en fristående
 worker-process och fortsätter även om webbläsaren eller Streamlit stängs.
 
 ### Jobbmodell (`admin_jobs` i `state.db`)
@@ -2261,7 +2258,25 @@ heartbeat-loopen, externa barnprocesser får SIGTERM som processgrupp och efter
 en grace-period SIGKILL. Ctrl-C i förgrunden ger exitkod 130. Redan committade
 per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
 
-### Adminsidan (`src/pages/8_Admin.py`)
+### Flöden (`src/sidor/11_Flöden.py`)
+
+`src/workflows.py` beskriver flödena: `FLOWS` med numrerade steg (en operation med
+formulär, eller en länk till en granskningsvy) och `extra`, delsteg som visas med
+**Visa enskilda delsteg**. `ADMIN_OPERATIONS` är de operationer som i stället ligger i
+Admin → Databas. Varje admin-synlig operation har exakt ett av de två hemmen
+(`tests/test_workflows.py`), men får ingå i flera flöden. Bara det valda flödet ritas, och
+`?flode=<id>` öppnar ett flöde direkt. Grafens och Mordnattens granskning öppnas med
+`?vy=granska` respektive `?vy=Granskning`.
+
+Jobbpanelen (`admin_ui.render_job_panel`) och korten (`admin_ui.render_operation`) är
+gemensamma för Flöden och Admin och beskrivs nedan.
+
+### Adminsidan (`src/sidor/8_Admin.py`)
+
+Flikarna är **Jobbhistorik**, **Logg**, **Databas** (Neo4j, säkerhetskopior och
+nollställning), **LLM-profiler** och **Inställningar** (sökvägar och promptar).
+`?flik=<namn>` öppnar en flik direkt.
+
 
 - Lokal, utan inloggning; exponerar bara produktionsflöden (installation,
   tester, tessdata och webbstart visas inte).
@@ -2276,6 +2291,7 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
   jobb: de tre sista loggraderna (vad det kom fram till, t.ex. Neo4j-status).
   Misslyckat eller avbrutet: loggens `[error]`-rader utan traceback
   (`job_failure_reasons`), eftersom jobbets `error` bara anger exitkoden.
+  Ett lyckat jobb visas i en timme (`is_old_success`), ett misslyckat tills det döljs.
   **Dölj** gömmer rutan för just det jobbet under sessionen. Jobbhistoriken visar
   samma felorsak (`job_failure_text`). Loggtolkningen ligger i `admin_ui.py`;
   sidan läser aldrig loggfiler själv (`test_admin_page_has_a_log_tab_that_owns_all_logging`).
@@ -2283,7 +2299,7 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
   sparas på servern och speglas till `admin_tab_sparad`, som skickas som
   `default`. Utan nyckel räknas flikarnas identitet ur positionen: när toppen
   byts (resultatruta ↔ jobbpanel) vid start eller avslut blev flikarna ett nytt
-  element och hoppade tillbaka till Pipeline.
+  element och hoppade tillbaka till den första.
 - **Logg**-fliken äger all loggning och använder hela sidbredden
   (`layout="wide"`): **ett** loggfönster med källväljare — **Systemlogg (nu)**
   (felloggen, som alla steg skriver till), **Webbsidorna** (`generated/web.log`,
@@ -2311,30 +2327,27 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
 - API-nycklar visas eller lagras inte — sidan visar bara om relevant
   miljövariabel är tillgänglig. LLM-provider, modell och base URL sparas via
   den gemensamma konfigurationsmodulen (`generated/llm_config.json`).
-- Varje operation är ett eget kort (`st.container(border=True)`) i fliken med
-  rubrik (operationens etikett, eller en kortare från `FORM_LAYOUT`). Till höger
-  i kortet står avsnittets hjälp (`OPERATION_HELP`): en kort förklaring av vad
-  det gör, följd av en punktlista som förklarar varje val. Punktlistans etiketter
-  hämtas från formuläret, så de matchar fälten, och hela hjälpen renderas som en
-  `st.caption` (`section_help_markdown`) så att förklaring och punkter får samma
-  stil. Punkterna står i samma ordning som fälten i formuläret, och varje fält
-  som visas har en förklaring (båda kontrolleras av tester).
+- Varje operation är ett eget kort (`st.container(border=True)`) med rubrik (stegets namn
+  i ett flöde, annars operationens etikett eller en kortare från `FORM_LAYOUT`) och en kort
+  förklaring (`OPERATION_HELP`). Varje fält har sin förklaring bakom **?** vid fältet, och
+  tester kontrollerar att inget fält saknar en.
+- Bara de viktigaste fälten (`MAIN_FIELDS`) och obligatoriska fält syns direkt. Resten
+  ligger hopfällda under **Fler inställningar** med sina standardvärden.
 - Parametrar som är en fil (Sid-OCR:s PDF, *Slå ihop per-sida-text*:s dokument och
   LLM-korrigeringens textfil) väljs i en **filväljare** i stället för att skrivas:
   rullistan listas ur den katalog som hör till funktionens syfte
   (`FILE_PICKERS` — PDF-arkivet, dokument med per-sida-text i state.db, respektive
   `generated/text`), och listan cachas i en minut.
 - Neo4j-operationerna (`neo4j-start`, `neo4j-stop`, `neo4j-status`) har inga
-  parametrar och visas som en gemensam sektion **Neo4j** först i fliken
-  *Extraktion och graf* — grafen kräver en startad databas — med knapparna
-  Starta, Stopp och Status.
+  parametrar och visas som ett gemensamt kort **Neo4j** först i Admin → Databas med
+  knapparna Starta, Stopp och Status.
 - Modell, provider och API-URL väljs med **LLM-konfiguration** (profilen). De
   äldre flaggorna `--provider`/`--model`/`--base-url` finns bara kvar i CLI:t och
   visas aldrig som fält i adminsidan.
 - Fälten i ett kort grupperas per sort — **Alternativ** (kryssrutor, en per rad),
   **Inställningar** (val, text och tal) och **Sökvägar** (obligatoriska filer) —
-  så att likartade fält hamnar intill varandra. Grupprubriken visas bara när
-  kortet har fler än en grupp.
+  så att likartade fält hamnar intill varandra. Grupprubriken visas bara under
+  *Fler inställningar*, och bara när där finns fler än en grupp.
 - Formulär, validering och startknappar genereras ur samma operationsregistry
   som CLI:n, så parametrar/defaults är identiska. Parametrarna läggs i ett rutnät
   (`FORM_COLUMNS` fält per rad) eftersom sidan körs i full bredd; hårdkodade
@@ -2378,28 +2391,33 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
 | `scripts/detect_redactions.py` → `src/operations/detect_redactions.py` | Kör redaktionsdetektering på befintliga text/OCR-par, parallellt i separata processer (`--jobs`) — aldrig trådar, eftersom PDFium inte är trådsäkert; dör en arbetsprocess körs de drabbade filerna om en i taget så att bara den skyldiga filen blir ett fel |
 | `scripts/ingest.py` → `src/rag/ingest.py` | Bygg vektorindex (LanceDB + BM25 FTS) och fyll `document_meta` |
 | `src/dokumentmeta.py` | Tolkar filnamnsstammar efter form (`parse_stem`) till metadata för `document_meta` och ger LanceDB:s `nr`/`titel` (`lance_name_fields`) |
-| `src/rag/ask.py` | Frågefunktioner — RAG-läge och MCP-läge (importeras av Utredning-sidan och mcp_server), `format_leads` för CLI:ts spårutskrift samt `stop_notice` som flaggar avklippta modellsvar |
+| `src/rag/ask.py` | Frågefunktioner — RAG-läge och MCP-läge (importeras av Fråga-sidan och mcp_server), `format_leads` för CLI:ts spårutskrift samt `stop_notice` som flaggar avklippta modellsvar |
 | `src/rag/mcp_server.py` | MCP-server för arkivsökning, sidläsning, ontologiverktyg, webbsök och spår (startas av ask.py/Utredning.py) |
 | `src/utredningsspar.py` | Konversationens spårlista för utredningsläget (Streamlit-fri): registrera spår, status, beläggsfilter mot sedda källor och sammanfattningen som skickas till modellen |
 | `src/prompts.py` | Redigerbara systempromptar (RAG/MCP): default-texter samt läsning/skrivning av overrides |
 | `generated/llm_config.json` | Sparad LLM-konfiguration (backend, modell, URL) — se ovan |
 | `generated/prompts.json` | Sparade prompt-overrides (nycklarna `rag` och `mcp`) — se *Redigerbara promptar* ovan |
-| `src/config.py` | Läser/skriver `generated/llm_config.json` (delas av Utredning-sidan och llm_correct) |
-| `src/backends.py` | Delad backend-katalog (Claude/OpenAI/DeepSeek/OpenRouter/oMLX/custom) + `fetch_models`/`available_models`/`fetch_model_pricing` — delas av Utredning-sidan och `scripts/llm_config.py` |
+| `src/config.py` | Läser/skriver `generated/llm_config.json` (delas av Fråga-sidan och llm_correct) |
+| `src/backends.py` | Delad backend-katalog (Claude/OpenAI/DeepSeek/OpenRouter/oMLX/custom) + `fetch_models`/`available_models`/`fetch_model_pricing` — delas av Fråga-sidan och `scripts/llm_config.py` |
 | `scripts/llm_config.py` → `src/llm_config_cli.py` | Visa/ändra `generated/llm_config.json` utan webgränssnittet (interaktiv meny i terminal) |
 | `src/citations.py` | Slår upp `[Nr X, sida Y]` (även `[Nr X, sida Y, Z]` och sida-lösa `[Nr X]`) och WPU-prefix som `[Pol-..., sida Y]` mot PDF:er och renderar citatlänkar; hanterar även WPU-stammar där dokument-ID och titel sitter ihop utan avskiljare, avkortade id (`…`) som löses bara när prefixet är entydigt, och tillbakasyftningar som `[samma dokument, sida Y]`/`[samma sida]` |
+| `src/workflows.py` → `src/sidor/11_Flöden.py` | Arbetsflödena: steg, delsteg och vilka operationer som hör till Admin |
+| `src/webapp.py` | Startfil för webbgränssnittet: menyn och vilka sidor som finns |
+| `src/live_answer.py` | `LiveAnswer`: LLM-svar i en egen tråd som överlever sidbyte; samlar text, steg och usage tills sidan hämtar dem |
+| `src/search_workbench.py` → `src/sidor/0_Sök.py` | Sök: träffar per dokument, stavningsvarianter, utdrag med markerade ord |
+| `src/page_review.py` → `src/sidor/10_Läs.py` | Läsvyn: PDF-sida bredvid text, sökning i dokumentet, bokmärke och anteckning |
 | `src/web_log.py` | Streamlit-sidornas logg: `get_logger(namn)` skriver till `generated/web.log` i jobbloggarnas radformat (`<tid> [nivå] namn: meddelande`); debugrader bara när Debugloggning är på (`admin_settings.json` eller `PALME_DEBUG_LOG`), visas som källan **Webbsidorna** i Admin → Logg |
-| `src/Utredning.py` | Streamlit-sida för frågor (RAG- och MCP-läget, valda med en segmenterad kontroll), token-/kostnadsräknare, svarsgraf, sparknapp, källbokmärken samt facett-/fuzzy-sökfilter i sidofältet |
+| `src/Utredning.py` | Streamlit-sida för frågor (RAG, MCP och Jämför källor, valda med en segmenterad kontroll), token-/kostnadsräknare, svarsgraf, sparknapp, källbokmärken samt facett-/fuzzy-sökfilter i sidofältet |
 | `src/llm_usage.py` | Token- och kostnadsräkning för LLM-anrop (Streamlit-fri): parsning av leverantörernas usage, prissättning inkl. cache-träffar och formatering av räknaren |
 | `src/casebook_ui.py` | Delade Streamlit-komponenter: kompakt sidhuvud (`render_page_header`), utredningspärm, källbokmärken och anteckningar |
-| `src/pages/2_Utredningspärm.py` | Streamlit-sida för sparade fråga/svar-spår, bokmärkta källor och anteckningar |
+| `src/sidor/2_Utredningspärm.py` | Streamlit-sida för sparade fråga/svar-spår, bokmärkta källor och anteckningar |
 | `src/facets.py` | Facetterad sökning: entiteter ur `doc_entities` → filtrera sökträffar |
 | `src/search_fuzzy.py` | OCR-tolerant fuzzy-sökning (difflib token-index över chunk-korpusen) |
-| `src/redactions.py` → `src/pages/5_Maskeringar.py` | Maskeringsutforskaren: aggregera `[MASKAD]` ur `pdf_pages`, visa kontext |
-| `src/page_review.py` → `src/pages/9_Sidgranskning.py` | Sidgranskning: PDF-sida bredvid text/Markdown/layout/blankettfält, omskanning och återställning via `rescan-page` |
+| `src/redactions.py` | Räknar `[MASKAD]` per dokument ur `pdf_pages` (Sök → Bara maskerat) |
+| `src/page_review.py` → `src/sidor/9_Sidgranskning.py` | Sidgranskning: PDF-sida bredvid text/Markdown/layout/blankettfält, omskanning och återställning via `rescan-page` |
 | `src/pdf_repair.py` | Reservväg för PDF-sidor som PDFium inte kan ladda: läser dem ur en tillfällig qpdf-lagad kopia (`open_pdf`) |
-| `src/compare.py` → `src/pages/6_Jämförelse.py` | Vittnesjämförelse (korsförhörsläge — letar motstridiga uppgifter) |
-| `src/ontologi/view.py` → `src/pages/7_Mordnatten.py` | Tidslinje, karta, motsägelser och vyerna Händelser, Översikt, Granskning och Identiteter |
+| `src/compare.py` | Vittnesjämförelse (korsförhörsläge — letar motstridiga uppgifter) |
+| `src/ontologi/view.py` → `src/sidor/7_Mordnatten.py` | Tidslinje, karta, motsägelser och vyerna Händelser, Översikt, Granskning och Identiteter |
 | `src/ontologi/citat.py` | Citatmatchning mot OCR-text (avstavning, skräptecken, enstaka felläsningar); ger sidans egen text för träffen |
 | `src/ontologi/tider.py` (+ `data/ontologi/tidsmarginaler.json`) | Härledning av relativa tider ur ankarhändelsens fönster och marginaler; sparas aldrig |
 | `src/ontologi/titelnamn.py` | Personnamn ur dokumenttiteln (hellre `None`), `liknar` och `bestam_namn` för vittnets namn och namnkälla |
@@ -2419,12 +2437,12 @@ per-dokumentresultat behålls; ett avbrutet jobb markeras aldrig `succeeded`.
 | `scripts/neo4j.py` → `src/operations/neo4j.py` | Starta/stoppa Neo4j via podman (genererar lösenord → `neo4j/.password`) |
 | `src/graph/viz.py` | Bygg ego-nätverk (flera center) + Cytoscape-konvertering för grafvyerna |
 | `src/graph/answer_entities.py` | Vald LLM-backend listar nyckelentiteter ur ett RAG-svar — DeepSeek/OpenAI använder vald modell, Claude använder Haiku |
-| `src/pages/3_Graf.py` | Streamlit-grafsida: utforska nätverket eller granska noder/relationer med källtext och LLM-förslag |
+| `src/sidor/3_Graf.py` | Streamlit-grafsida: utforska nätverket eller granska noder/relationer med källtext och LLM-förslag |
 | `neo4j/docker-compose.yml` | Neo4j 5 för kunskapsgrafen med Docker (Browser på :7474) |
 | `scripts/web.py` | Startar Streamlit-servern |
 | `*.sh` i projektroten | Tunna genvägar till `scripts/*.py` (`./ingest.sh` = `.venv/bin/python scripts/ingest.py`); en per entrypoint, ingen egen flaggparsning eller logik |
 | `src/operations/` | Delat operationslager: modeller, registry, CLI, `job_service`/`worker`, OCR/redactions/pipeline/neo4j-orkestrering |
-| `src/admin_ui.py` + `src/pages/8_Admin.py` | Lokal Streamlit-adminsida: bakgrundsjobb, operationer och LLM-inställningar |
+| `src/admin_ui.py` + `src/sidor/8_Admin.py` | Lokal Streamlit-adminsida: bakgrundsjobb, operationer och LLM-inställningar |
 | `src/db/` | SQLite-state (paket; `__init__` re-exporterar allt som `db.X`, `tests/test_sql_boundary.py` förbjuder SQL utanför paketet): versionsstyrt schema + CRUD + delta-queries, inklusive `admin_jobs`, grafbeslut/LLM-förslag, utredningspärm, källbokmärken och anteckningar |
 | `tests/fixtures/state_db_v4.sql` + `tests/fixtures/state_db_v5_missing_surya.sql` | Gamla state-db-fixtures som verifierar schema-migreringar |
 | `tessdata/swe.user-words` | Palme-specifika ord (committat) |
@@ -2462,7 +2480,7 @@ citatuppslag/-länkning (citations), RRF-hybridsökningen (ask) och `get_page` (
 entitetsextraktion (extract_entities), graf-laddning (load_neo4j) och
 nyckelentiteter ur svar (answer_entities), mordnattens ontologi (`test_ontologi_*`: konfiguration, tolkning, urval, LLM-återförsök och körflödet med fejkad LLM, sökning och Neo4j) samt maskinkontrollen (`test_ontologi_verify_*`, `test_ontologi_status`, `test_ontologi_review_flow`, `test_db_ontology_verifications`: regler, andra modellen med fejkad LLM, spärr, projektion och återkallning) samt de sparade promptändringarna och
 Admin-formuläret för dem (prompts, admin_ui). `tests/test_utredning_ui.py` kör
-Utredning-sidan headless med Streamlits AppTest och kontrollerar lägesvalet
+Fråga-sidan headless med Streamlits AppTest och kontrollerar lägesvalet
 (att varje läge visar sin egen sökinställningssektion, att valen överlever ett
 varv i det andra läget och att tokenpanelen finns i båda lägena) med fejkad vektor-db, modell och
 state-db.

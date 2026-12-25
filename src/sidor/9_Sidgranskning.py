@@ -318,7 +318,7 @@ with st.container(border=True):
             profile = str(st.selectbox(
                 "LLM-profil", vision_names, key="sg_profile",
                 help="LLM-konfigurationen som läser sidbilden (OpenAI-kompatibel, med "
-                     "bildmodell). Skapas under Admin → Inställningar.",
+                     "bildmodell). Skapas under Admin → LLM-profiler.",
             ))
     with c_reindex:
         reindex = st.checkbox("Uppdatera sökindexet", value=default_reindex, key="sg_reindex")
@@ -365,7 +365,7 @@ with st.container(border=True):
         log.debug("llm-vision vald men ingen OpenAI-kompatibel LLM-profil finns")
         st.caption("Motorn llm-vision kräver en OpenAI-kompatibel LLM-profil med "
                    "bildmodell (OpenAI, OpenRouter eller egen endpoint) — "
-                   "skapa en under Admin → Inställningar.")
+                   "skapa en under Admin → LLM-profiler.")
     elif vision:
         st.caption("Sidbilden skickas till profilens endpoint — en extern tjänst, med "
                    "kostnad, om den inte är localhost.")

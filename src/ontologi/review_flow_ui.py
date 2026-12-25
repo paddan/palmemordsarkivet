@@ -149,7 +149,7 @@ def _render_prepare(s: Summary, blocked: set, rates: dict, verifs: list[dict],
     choices = verify_profiles([str(e.get("model") or "") for e in extractions])
     if not choices:
         st.warning("Ingen LLM-profil med en annan modell än extraktionens finns. Skapa en "
-                   "under Admin → Inställningar.")
+                   "under Admin → LLM-profiler.")
     profile = st.selectbox("LLM-profil för maskinkontroll", choices, key="mordnatten_flow_profile",
                            disabled=not choices)
     st.caption("Bara profiler vars modell skiljer sig från extraktionsmodellen visas: samma "

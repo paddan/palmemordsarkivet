@@ -107,7 +107,7 @@ def test_handelser_is_default_view_and_works_without_graph(app_utan_graf):
 def test_other_views_still_report_offline_graph(app_utan_graf):
     at = app_utan_graf.at.run()
     at.segmented_control(key="mordnatten_vy").set_value("Översikt").run()
-    assert any("Admin → Extraktion och graf" in e.value for e in at.error)
+    assert any("Admin → Databas" in e.value for e in at.error)
     at.segmented_control(key="mordnatten_vy").set_value(None).run()
     assert not at.error  # avmarkering faller tillbaka på Händelser
 

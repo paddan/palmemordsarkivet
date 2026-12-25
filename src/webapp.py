@@ -1,7 +1,7 @@
 """Webbgränssnittets meny (startas av ``scripts/web.py``).
 
-Fem synliga sidor. Läsvyn, grafen och Sidgranskning står inte i menyn utan öppnas
-från sitt sammanhang: en träff, ett dokument eller Admin. En ny sida i ``sidor/``
+Sex synliga sidor. Läsvyn, grafen och Sidgranskning står inte i menyn utan öppnas
+från sitt sammanhang: en träff, ett dokument eller ett flöde. En ny sida i ``sidor/``
 måste läggas till här, annars går den varken att länka till eller öppna. Mappen får
 inte heta ``pages``: då visar Streamlit sin egen sidlista tills startsidan körts en gång.
 """
@@ -28,6 +28,7 @@ MENU = (
     Entry("Utredning.py", "Fråga", ":material/forum:", "Fråga"),
     Entry("sidor/7_Mordnatten.py", "Mordnatten", ":material/schedule:", "Mordnatten"),
     Entry("sidor/2_Utredningspärm.py", "Pärm", ":material/bookmarks:", "Pärm"),
+    Entry("sidor/11_Flöden.py", "Flöden", ":material/account_tree:", "Flöden"),
     Entry("sidor/8_Admin.py", "Admin", ":material/settings:", "Admin"),
 )
 LINKED = (

@@ -44,7 +44,7 @@ from ontologi.view import (  # noqa: E402
 from web_log import get_logger  # noqa: E402
 
 LOG = get_logger("mordnatten")
-OFFLINE = "Kunskapsgrafen svarar inte — starta den i Admin → Extraktion och graf."
+OFFLINE = "Kunskapsgrafen svarar inte — starta den i Admin → Databas."
 VYER = ["Händelser", "Översikt", "Granskning", "Identiteter"]
 
 
@@ -477,7 +477,9 @@ def _vyval() -> str:
     ger Streamlits varning om dubbla startvärden.
     """
     if "mordnatten_vy" not in st.session_state:
-        st.session_state["mordnatten_vy"] = st.session_state.get("mordnatten_vy_sparad", VYER[0])
+        linked = st.query_params.get("vy")  # Flöden länkar direkt till granskningen
+        st.session_state["mordnatten_vy"] = (
+            linked if linked in VYER else st.session_state.get("mordnatten_vy_sparad", VYER[0]))
     mode = st.segmented_control("Vy", VYER, key="mordnatten_vy", on_change=_spegla_vy,
                                 label_visibility="collapsed") or VYER[0]
     LOG.debug("Vald vy: %s", mode)

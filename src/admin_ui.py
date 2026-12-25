@@ -14,14 +14,13 @@ import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
 import prompts
 from operations.context import debug_value_enabled
 from operations.exceptions import OperationFailed
-from operations.registry import OperationRegistry
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_FILE = ROOT / "generated" / "admin_settings.json"
@@ -90,6 +89,7 @@ def error_log_path() -> Path:
 ACTIVE_JOB_LOG_LINES = 5
 # Antal loggrader i resultatrutan för ett lyckat jobb.
 JOB_RESULT_LOG_LINES = 3
+SUCCESS_SHOWN_SECONDS = 3600
 
 TERMINAL_JOB_STATUSES = frozenset({"succeeded", "failed", "cancelled", "interrupted"})
 
@@ -218,6 +218,14 @@ def latest_finished_job(
     return newest
 
 
+def is_old_success(job: Mapping[str, object], *, now: datetime | None = None) -> bool:
+    """Ett lyckat jobb är en nyhet i en timme; sedan räcker Jobbhistorik. Fel står kvar."""
+    finished = _parse_iso(job.get("finished_at"))
+    if job.get("status") != "succeeded" or finished is None:
+        return False
+    return ((now or datetime.now(UTC)) - finished).total_seconds() > SUCCESS_SHOWN_SECONDS
+
+
 def job_option_labels(jobs: Sequence[Mapping[str, object]]) -> list[str]:
     """Etiketter för loggväljaren: operation, status, kort id och starttid."""
     return [
@@ -291,6 +299,7 @@ FORM_LAYOUT: dict[str, dict[str, Any]] = {
             "pdf_stem": "Bara dokument",
             "engine": "Motor",
             "profile": "LLM-profil",
+            "empty_pages": "Bara tomma sidor",
             "threshold": "Poängtröskel",
             "source": "Källa",
             "max_pages": "Högst antal sidor",
@@ -299,9 +308,27 @@ FORM_LAYOUT: dict[str, dict[str, Any]] = {
             "reindex": "Indexera om dokumenten",
             "jobs": "Parallella dokument",
             "dpi": "Render-DPI",
-            "empty_pages": "Bara tomma sidor",
         },
     },
+}
+
+# Fälten som syns direkt i kortet; övriga ligger hopfällda under *Fler inställningar*.
+# Obligatoriska fält syns alltid (``is_main_field``).
+MAIN_FIELDS: dict[str, tuple[str, ...]] = {
+    "run-pipeline": ("with_llm", "profile"),
+    "ocr-pages": ("engine",),
+    "merge-pages": ("all", "stem"),
+    "merge-wpu": ("dry_run",),
+    "rescan-page": ("engine", "profile"),
+    "rescan-pages": ("empty_pages", "dry_run", "engine", "profile", "threshold", "max_pages"),
+    "normalize": ("dry_run",),
+    "llm-correct": ("dry_run", "profile"),
+    "extract-entities": ("dry_run", "profile"),
+    "extract-mordnatten": ("dry_run", "profile"),
+    "verify-mordnatten": ("dry_run", "profile"),
+    "graph-review-llm": ("profile",),
+    "graph-sync": ("apply", "expected"),
+    "neo4j-restore": ("file",),
 }
 
 # Formulärets fält grupperas per sort så att likartade fält hamnar intill
@@ -329,12 +356,12 @@ class SectionHelp:
 # till höger i sektionskortet. Nya admin-synliga operationer ska få en rad här.
 OPERATION_HELP: dict[str, SectionHelp] = {
     "run-pipeline": SectionHelp(
-        "Kör hela kedjan: nedladdning → OCR → kvalitet → vektorindex. Starta och följ körningen i panelen högst upp; hela loggen finns i Logg-fliken.",
+        "Kör hela kedjan: nedladdning → OCR → kvalitet → vektorindex. Starta och följ körningen i panelen högst upp; hela loggen finns under Admin → Logg.",
         (
             ("skip_wpu", "Hämtar inte kompletterande PDF:er från wpu.nu."),
             ("skip_redo", "Snabbare körning, men svåra sidor får sämre text."),
             ("with_llm", "Rättar sidor under score-tröskeln med vald LLM-konfiguration efter OCR:en."),
-            ("profile", "Vilken LLM-konfiguration som används; skapas under Inställningar."),
+            ("profile", "Vilken LLM-konfiguration som används; skapas i Admin → LLM-profiler."),
             ("jobs", "Hur många filer som bearbetas samtidigt."),
             ("test_limit", "Begränsar körningen — bra för att prova flödet först."),
         ),
@@ -425,7 +452,7 @@ OPERATION_HELP: dict[str, SectionHelp] = {
         ),
     ),
     "detect-redactions": SectionHelp(
-        "Letar svarta maskeringsblock i OCR-bilderna och infogar [MASKAD] i texten. Resultatet utforskas i Maskeringar-fliken.",
+        "Letar svarta maskeringsblock i OCR-bilderna och infogar [MASKAD] i texten. Resultatet söks fram med Bara maskerat i Sök.",
         (
             ("rebuild", "Tar även filer som redan kontrollerats."),
             ("rebuild_text", "Bygger om texten från OCR-PDF:erna."),
@@ -446,7 +473,7 @@ OPERATION_HELP: dict[str, SectionHelp] = {
     "llm-correct": SectionHelp(
         "Låter en LLM rätta sidor under score-tröskeln. Kör gärna en torrkörning först.",
         (
-            ("profile", "Vilken LLM-konfiguration som används; skapas under Inställningar."),
+            ("profile", "Vilken LLM-konfiguration som används; skapas i Admin → LLM-profiler."),
             ("dry_run", "Räknar hur många sidor som skulle rättas."),
             ("threshold", "Sidor med lägre poäng än så här rättas."),
             ("test", "Väljs ur generated/text."),
@@ -480,9 +507,9 @@ OPERATION_HELP: dict[str, SectionHelp] = {
         ),
     ),
     "extract-entities": SectionHelp(
-        "Låter en LLM hitta personer, platser, organisationer och relationer per sida. Resultatet hamnar i doc_entities och granskas vidare i Graf-fliken.",
+        "Låter en LLM hitta personer, platser, organisationer och relationer per sida. Resultatet hamnar i doc_entities och granskas i nästa steg.",
         (
-            ("profile", "Vilken LLM-konfiguration som används; skapas under Inställningar."),
+            ("profile", "Vilken LLM-konfiguration som används; skapas i Admin → LLM-profiler."),
             ("dry_run", "Visar hur många sidor som återstår."),
             ("limit", "Hur många dokument som körs denna omgång."),
             ("jobs", "Hur många sidor som bearbetas samtidigt."),
@@ -495,12 +522,12 @@ OPERATION_HELP: dict[str, SectionHelp] = {
     "graph-review-llm": SectionHelp(
         "Tar fram förslag på förbättringar för flaggade poster, alltid med källbelägg. Förslagen hamnar i granskningskön och måste godkännas manuellt.",
         (
-            ("profile", "Vilken LLM-konfiguration som används; skapas under Inställningar."),
+            ("profile", "Vilken LLM-konfiguration som används; skapas i Admin → LLM-profiler."),
             ("limit", "0 betyder alla återstående sidor."),
         ),
     ),
     "load-graph": SectionHelp(
-        "Skriver det granskade underlaget till Neo4j så att grafen kan utforskas i Graf-fliken. Andra data i databasen lämnas orörda.",
+        "Skriver det granskade underlaget till Neo4j så att grafen kan utforskas. Andra data i databasen lämnas orörda.",
         (
             ("uri", "Adressen till instansen — tom betyder lokal Neo4j."),
             ("user", "Neo4j-användare; standard är neo4j."),
@@ -521,7 +548,7 @@ OPERATION_HELP: dict[str, SectionHelp] = {
             ("dry_run", "Visar hur många sidor som väljs och varför, de första sidorna och en kostnadsuppskattning ur profilens priser — utan LLM-anrop och utan att något skrivs. Kör den först."),
             ("force", "Extraherar om sidor med granskade observationer även när händelselistans namn/beskrivningar eller schemat ändrats; de granskade blir då inaktuella. Ogranskade sidor väljs om automatiskt vid en sådan ändring. Tar också med sidor som klippts av två gånger (upprepade fel). Sidor med oförändrad text, schemaversion och händelselista väljs aldrig om, inte ens med detta val — för att köra om efter byte av modell eller prompt höjs schemaversion i data/ontologi/schema.json."),
             ("load_only", "Hoppar över urval och LLM och läser in alla sparade råsvar i grafen igen — t.ex. när Neo4j var nere vid förra körningen."),
-            ("profile", "Vilken LLM-konfiguration som läser sidorna; skapas under Inställningar. Sidtexten skickas till profilens tjänst, med kostnad per sida."),
+            ("profile", "Vilken LLM-konfiguration som läser sidorna; skapas i Admin → LLM-profiler. Sidtexten skickas till profilens tjänst, med kostnad per sida."),
             ("uri", "Adressen till instansen — tom betyder lokal Neo4j."),
             ("user", "Neo4j-användare; standard är neo4j."),
             ("max_pages", "Högst så många sidor per körning, i prioritetsordning (uttryckliga sidor före sökträffar före serier). Kostnadsbromsen; 0 använder urvalsfilens max_sidor."),
@@ -541,7 +568,7 @@ OPERATION_HELP: dict[str, SectionHelp] = {
             ("dry_run", "Visar hur många observationer som väljs och en kostnadsuppskattning ur profilens priser — utan LLM-anrop och utan att något skrivs. Kör den först."),
             ("force", "Kontrollerar om även observationer som redan kontrollerats med samma modell och kontrollversion."),
             ("load_only", "Hoppar över LLM och läser bara in sparade kontroller i grafen igen."),
-            ("profile", "Vilken LLM-konfiguration som kontrollerar observationerna; skapas under Inställningar. Sidtexten skickas till profilens tjänst, med kostnad per anrop."),
+            ("profile", "Vilken LLM-konfiguration som kontrollerar observationerna; skapas i Admin → LLM-profiler. Sidtexten skickas till profilens tjänst, med kostnad per anrop."),
             ("max_observations", "Högst så många observationer per körning, kostnadsbromsen. 0 betyder ingen gräns: alla väljs, vilket kan bli dyrt. Kör Visa urval och kostnad först."),
             ("max_error_rate", "Högsta andel felaktiga svar innan modellen spärras, t.ex. 0,05 för fem procent. Nya kontroller får då utfallet till granskning och inget blir maskinkontrollerat."),
             ("min_judged", "Minsta antal bedömda svar innan felandelen börjar gälla, så att ett fåtal svar inte spärrar modellen."),
@@ -599,7 +626,7 @@ NEO4J_OPERATION_IDS: tuple[str, ...] = tuple(
 )
 NEO4J_HEADING = "Neo4j"
 NEO4J_HELP = SectionHelp(
-    "Neo4j är den lokala grafdatabasen som Graf-fliken läser och skriver till. "
+    "Neo4j är den lokala grafdatabasen som grafen läser och skriver till. "
     "Starta den innan du laddar eller uppdaterar grafen.",
     (
         ("Starta", "Drar igång containern; första gången skapas den automatiskt med ett nytt lösenord."),
@@ -695,14 +722,6 @@ def filter_log_lines(text: str, *, level: str = "all", query: str = "") -> list[
             continue
         kept.append(line)
     return kept
-
-
-def group_admin_operations(registry: OperationRegistry) -> dict[str, list]:
-    """Gruppera administrationssynliga operationer på (group, label)-ordning."""
-    grouped: dict[str, list] = {}
-    for definition in registry.admin_operations():
-        grouped.setdefault(definition.group, []).append(definition)
-    return grouped
 
 
 def load_settings() -> dict[str, str]:
@@ -1946,7 +1965,7 @@ def file_choices(
 
 def _render_file_picker(
     spec: Mapping[str, Any], *, label: str, widget_key: str, disabled: bool,
-    settings: Mapping[str, str],
+    settings: Mapping[str, str], help_text: str | None = None,
 ) -> str:
     """Välj en befintlig fil i stället för att skriva sökvägen."""
     import streamlit as st
@@ -1962,7 +1981,7 @@ def _render_file_picker(
         format_func=lambda value: labels.get(value, value),
         disabled=disabled,
         key=widget_key,
-        help=f"{len(choices)} filer att välja mellan.",
+        help=" ".join(filter(None, (help_text, f"{len(choices)} filer att välja mellan."))),
     )
     if not selected:
         return ""
@@ -1972,14 +1991,15 @@ def _render_file_picker(
 def _render_parameter(
     parameter, *, widget_key: str, version: int, disabled: bool, label: str,
     picker: Mapping[str, Any] | None = None, settings: Mapping[str, str] | None = None,
+    help_text: str | None = None,
 ) -> object:
-    """Rendera en parameter och returnera dess värde."""
+    """Rendera en parameter och returnera dess värde; ``help_text`` visas bakom ?."""
     import streamlit as st
 
     if picker is not None:
         return _render_file_picker(
             picker, label=label, widget_key=widget_key, disabled=disabled,
-            settings=settings or {},
+            settings=settings or {}, help_text=help_text,
         )
     if parameter.name == "profile":
         import config as llm_config
@@ -1993,10 +2013,12 @@ def _render_parameter(
             index=profile_names.index(default_profile),
             key=widget_key,
             disabled=disabled,
+            help=help_text,
         )
     if parameter.kind == "bool":
         return st.checkbox(
             label, value=bool(parameter.default), disabled=disabled, key=widget_key,
+            help=help_text,
         )
     if parameter.kind in ("int", "float"):
         min_value, max_value = numeric_input_bounds(parameter.name, parameter.kind)
@@ -2005,7 +2027,7 @@ def _render_parameter(
         st.markdown(
             f"<div style='font-size:0.875rem;line-height:1.4;"
             f"margin:0 0 0.25rem 0'>{html.escape(label)}</div>",
-            unsafe_allow_html=True,
+            unsafe_allow_html=True, help=help_text,
         )
         kind = "int" if parameter.kind == "int" else "float"
         value = int(parameter.default or 0) if kind == "int" else float(parameter.default or 0.0)
@@ -2022,17 +2044,18 @@ def _render_parameter(
         index = options.index(default_selection) if default_selection in options else 0
         selection = st.selectbox(
             label, options=options, index=index, disabled=disabled,
-            key=widget_key,
+            key=widget_key, help=help_text,
         )
         return normalize_choice_selection(parameter, selection)
     if parameter.kind == "path" and parameter.required:
         # Specifik fil användaren måste ange (t.ex. --in för sid-OCR).
         return st.text_input(
             label, value=str(parameter.default or ""), disabled=disabled,
-            key=f"{widget_key}__v{version}",
+            key=f"{widget_key}__v{version}", help=help_text,
         )
     return st.text_input(
         label, value=str(parameter.default or ""), disabled=disabled, key=widget_key,
+        help=help_text,
     )
 
 
@@ -2152,6 +2175,11 @@ def form_fields(definition, *, key: str | None = None) -> list:
     ])
 
 
+def is_main_field(operation_id: str, parameter) -> bool:
+    """Syns fältet direkt, eller ligger det under *Fler inställningar*?"""
+    return bool(parameter.required) or parameter.name in MAIN_FIELDS.get(operation_id, ())
+
+
 def parameter_groups(parameters: list) -> list[tuple[str, list]]:
     """Gruppera formulärfälten i visningsordning; tomma grupper hoppas över.
 
@@ -2186,11 +2214,6 @@ def form_button_label(operation_id: str, fallback: str) -> str:
     return str(FORM_LAYOUT.get(operation_id, {}).get("button") or fallback)
 
 
-def section_help_markdown(text: str, bullets: list[str]) -> str:
-    """Hjälpen som markdown: förklaringen följd av punktlistan."""
-    return "\n\n".join(part for part in (text, "\n".join(bullets)) if part)
-
-
 def operation_help(operation_id: str) -> SectionHelp:
     """Hjälp för ett avsnitt, eller en tom hjälp."""
     return OPERATION_HELP.get(operation_id, SectionHelp(""))
@@ -2217,9 +2240,11 @@ def latest_review_backup(folder: Path) -> Path | None:
 
 def render_operation_form(
     definition, *, disabled: bool = False, settings: Mapping[str, str] | None = None,
+    heading: str = "",
 ) -> dict[str, object] | None:
     """Rendera ett Streamlit-formulär för en operation.
 
+    Bara de viktigaste fälten (``MAIN_FIELDS``) syns direkt; resten är hopfällda.
     Parametrarna läggs i ett rutnät (``FORM_COLUMNS`` per rad) så att fälten inte
     blir onödigt breda på en sida i full bredd. Returnerar parametrarna som dict
     när användaren startar operationen, annars None. Riskoperationer kräver en
@@ -2234,7 +2259,7 @@ def render_operation_form(
 
     layout = FORM_LAYOUT.get(definition.id, {})
     labels: Mapping[str, str] = layout.get("labels") or {}
-    heading = form_header(definition.id, definition.label)
+    heading = heading or form_header(definition.id, definition.label)
     parameters = _visible_parameters(definition, key)
     # Hårdkodade/om-rotade sökvägar injiceras tyst — de ska inte bli ett fält.
     # dry_run/rebuild blir en radioknapp när layouten säger det.
@@ -2247,74 +2272,137 @@ def render_operation_form(
         parameter for parameter in parameters if parameter.name not in silent
     ])
 
+    help_info = operation_help(definition.id)
+    meanings = dict(help_info.options)
+
+    def draw_fields(parameters_to_draw: list, *, headings: bool = False) -> None:
+        groups = parameter_groups(parameters_to_draw)
+        for group, group_parameters in groups:
+            if headings and len(groups) > 1:
+                st.markdown(f"##### {group}")
+            for row in group_rows(group, group_parameters):
+                if group == GROUP_ALTERNATIVES:
+                    # En kryssruta per rad i full bredd: i en smal kolumn klipps texten.
+                    columns = [st.container()]
+                elif is_numeric_row(row):
+                    widths, total = numeric_row_spec(row, labels)
+                    columns = st.columns(widths, gap="small", width=total)
+                else:
+                    columns = st.columns(row_specs(row, labels))
+                for parameter, column in zip(row, columns, strict=False):
+                    with column:
+                        params[parameter.name] = _render_parameter(
+                            parameter, widget_key=f"{key}__{parameter.name}", version=version,
+                            disabled=disabled,
+                            label=parameter_label(parameter, labels),
+                            picker=FILE_PICKERS.get((definition.id, parameter.name)),
+                            settings=settings,
+                            help_text=meanings.get(parameter.name),
+                        )
+
     # Ett kort per operation ger tydlig avgränsning mellan sektionerna.
     with st.container(border=True):
-        fields, help_column = st.columns([3, 1], gap="large")
-        with help_column:
-            help_info = operation_help(definition.id)
-            meanings = dict(help_info.options)
-            # Punkterna följer samma ordning som fälten i formuläret.
-            bullets = [
-                f"- **{parameter_label(parameter, labels)}** — {meanings[parameter.name]}"
-                for parameter in editable
-                if parameter.name in meanings
-            ]
-            # Förklaring och punktlista i samma stil som övrig hjälptext.
-            if help_info.text or bullets:
-                st.caption(section_help_markdown(help_info.text, bullets))
+        st.subheader(heading)
+        if help_info.text:
+            st.caption(help_info.text)
+        if definition.id == "neo4j-backup":
+            folder = Path(str(params["out_dir"]))
+            latest = latest_review_backup(folder)
+            st.caption(f"Senaste kopian: {latest}" if latest else "Ingen säkerhetskopia finns ännu.")
 
-        with fields:
-            # Förklaringen ligger till höger i kortet, så rubriken står ensam här.
-            st.subheader(heading)
-            if definition.id == "neo4j-backup":
-                folder = Path(str(params["out_dir"]))
-                latest = latest_review_backup(folder)
-                st.caption(f"Senaste kopian: {latest}" if latest else "Ingen säkerhetskopia finns ännu.")
+        draw_fields([p for p in editable if is_main_field(definition.id, p)])
+        folded = [p for p in editable if not is_main_field(definition.id, p)]
+        if folded:
+            with st.expander("Fler inställningar"):
+                draw_fields(folded, headings=True)
 
-        groups = parameter_groups(editable)
-        with fields:
-            for group, group_parameters in groups:
-                if len(groups) > 1:
-                    st.markdown(f"##### {group}")
-                for row in group_rows(group, group_parameters):
-                    if is_numeric_row(row):
-                        widths, total = numeric_row_spec(row, labels)
-                        columns = st.columns(widths, gap="small", width=total)
-                    else:
-                        columns = st.columns(row_specs(row, labels))
-                    for parameter, column in zip(row, columns, strict=False):
-                        widget_key = f"{key}__{parameter.name}"
-                        with column:
-                            params[parameter.name] = _render_parameter(
-                                parameter, widget_key=widget_key, version=version,
-                                disabled=disabled,
-                                label=parameter_label(parameter, labels),
-                                picker=FILE_PICKERS.get((definition.id, parameter.name)),
-                                settings=settings,
-                            )
+        # Obligatoriska path-parametrar utan värde får inte skickas vidare —
+        # ett tomt fält skulle normaliseras till Path("") (cwd).
+        missing = missing_required_paths(definition, params)
+        if missing and not disabled:
+            named = [
+                parameter_label(parameter, labels)
+                for parameter in editable if parameter.name in missing
+            ] or missing
+            st.error(f"Välj ett värde för: {', '.join(named)}")
 
-            # Obligatoriska path-parametrar utan värde får inte skickas vidare —
-            # ett tomt fält skulle normaliseras till Path("") (cwd).
-            missing = missing_required_paths(definition, params)
-            if missing and not disabled:
-                named = [
-                    parameter_label(parameter, labels)
-                    for parameter in editable if parameter.name in missing
-                ] or missing
-                st.error(f"Välj ett värde för: {', '.join(named)}")
-
-            confirmed = True
-            if definition.confirmation:
-                confirmed = st.checkbox(
-                    definition.confirmation, disabled=disabled, key=f"{key}__confirm",
-                )
-
-            clicked = st.button(
-                form_button_label(definition.id, f"Starta {definition.label}"),
-                disabled=disabled or not confirmed or bool(missing),
-                key=f"{key}__start",
+        confirmed = True
+        if definition.confirmation:
+            confirmed = st.checkbox(
+                definition.confirmation, disabled=disabled, key=f"{key}__confirm",
             )
+
+        clicked = st.button(
+            form_button_label(definition.id, f"Starta {definition.label}"),
+            disabled=disabled or not confirmed or bool(missing),
+            key=f"{key}__start",
+        )
     return params if clicked else None
+
+
+def render_operation(definition, *, disabled: bool = False, heading: str = "") -> None:
+    """Rita operationens kort och starta jobbet när användaren klickar."""
+    import streamlit as st
+
+    from operations.job_service import start_job
+
+    params = render_operation_form(definition, disabled=disabled, heading=heading)
+    if params is None:
+        return
+    try:
+        start_job(definition.id, params)
+    except Exception as exc:  # noqa: BLE001 — felet visas vid kortet
+        st.error(f"Kunde inte starta: {exc}")
+        return
+    st.session_state["job_started_label"] = operation_label(definition.id)
+    st.rerun(scope="app")
+
+
+def render_job_panel() -> bool:
+    """Pågående jobb eller senaste utfall, överst på Flöden och Admin.
+
+    Returnerar True medan ett jobb körs, eftersom bara ett får köras åt gången.
+    """
+    import streamlit as st
+
+    import db
+    from operations.job_service import cancel_job, reconcile_active_job
+
+    # Startbekräftelsen sparas till körningen efter st.rerun — annars hinner den
+    # aldrig synas.
+    started_label = st.session_state.pop("job_started_label", None)
+    if started_label:
+        st.toast(f"{started_label} startat")
+
+    active = reconcile_active_job()
+    if active is None:
+        # Senaste avslutade jobbets utfall står kvar tills det döljs.
+        conn = db.connect()
+        db.init_schema(conn)
+        latest_jobs = [dict(job) for job in db.list_admin_jobs(conn, limit=1)]
+        conn.close()
+        dismissed = st.session_state.setdefault("dismissed_job_results", set())
+        finished = latest_finished_job(latest_jobs, dismissed=dismissed)
+        if finished is None or is_old_success(finished):
+            st.caption("Inget jobb körs.")
+        elif render_job_result(finished):
+            dismissed.add(str(finished["id"]))
+            st.rerun()
+        return False
+
+    @st.fragment(run_every=2.0)
+    def active_job_fragment() -> None:
+        job = reconcile_active_job()
+        if job is None:
+            # Jobbet är klart: rita om hela sidan så resultatrutan visas.
+            st.rerun(scope="app")
+        render_active_job(job)
+        if st.button("Avbryt", key="active_job_cancel"):
+            cancel_job()
+            st.rerun(scope="app")
+
+    active_job_fragment()
+    return active["status"] not in TERMINAL_JOB_STATUSES
 
 
 def render_neo4j_section(*, disabled: bool = False) -> None:
@@ -2324,30 +2412,25 @@ def render_neo4j_section(*, disabled: bool = False) -> None:
     from operations.job_service import start_job
 
     with st.container(border=True):
-        fields, help_column = st.columns([3, 1], gap="large")
-        with help_column:
-            st.caption(section_help_markdown(NEO4J_HELP.text, [
-                f"- **{label}** — {meaning}" for label, meaning in NEO4J_HELP.options
-            ]))
-
-        with fields:
-            st.subheader(NEO4J_HEADING)
-            columns = st.columns(len(NEO4J_BUTTONS))
-            for column, (operation_id, label) in zip(columns, NEO4J_BUTTONS, strict=True):
-                clicked = column.button(
-                    label, disabled=disabled, key=f"{operation_id}__start",
-                    use_container_width=True,
-                )
-                if not clicked:
-                    continue
-                try:
-                    start_job(operation_id, {})
-                except (ValueError, RuntimeError, OSError, OperationFailed) as exc:
-                    st.error(f"Kunde inte starta: {exc}")
-                else:
-                    # Visas som toast av Admin-sidan efter omritningen.
-                    st.session_state["job_started_label"] = operation_label(operation_id)
-                    st.rerun(scope="app")
+        st.subheader(NEO4J_HEADING)
+        st.caption(NEO4J_HELP.text)
+        meanings = dict(NEO4J_HELP.options)
+        columns = st.columns(len(NEO4J_BUTTONS))
+        for column, (operation_id, label) in zip(columns, NEO4J_BUTTONS, strict=True):
+            clicked = column.button(
+                label, disabled=disabled, key=f"{operation_id}__start",
+                use_container_width=True, help=meanings[label],
+            )
+            if not clicked:
+                continue
+            try:
+                start_job(operation_id, {})
+            except (ValueError, RuntimeError, OSError, OperationFailed) as exc:
+                st.error(f"Kunde inte starta: {exc}")
+            else:
+                # Visas som toast av jobbpanelen efter omritningen.
+                st.session_state["job_started_label"] = operation_label(operation_id)
+                st.rerun(scope="app")
 
 
 def _read_job_log(job: Mapping[str, object]) -> str:
@@ -2425,7 +2508,7 @@ def render_job_result(job: Mapping[str, object]) -> bool:
             lines.extend(f"- {reason}" for reason in reasons)
         elif job.get("error"):
             lines.append(str(job["error"]))
-        lines.append("Hela loggen finns i fliken Logg.")
+        lines.append("Hela loggen finns under Admin → Logg.")
     # Markdown: $ i loggrader blir annars LaTeX hos Streamlit.
     body = "\n\n".join(line.replace("$", "\\$") for line in lines)
     getattr(st, kind)(body)

@@ -368,7 +368,7 @@ def test_unreachable_graph_shows_actionable_error(page, monkeypatch):
     monkeypatch.setattr(page.viz, "connect", offline)
     at = page.at.run()
     assert not at.exception
-    assert any("Admin → Extraktion och graf" in e.value for e in at.error)
+    assert any("Admin → Databas" in e.value for e in at.error)
 
 
 def test_signalement_correction_passes_numeric_and_nullable_fields(page):

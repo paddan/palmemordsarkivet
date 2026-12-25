@@ -1,4 +1,4 @@
-"""Menyn i ``src/webapp.py``: fem synliga sidor, resten nås från sitt sammanhang."""
+"""Menyn i ``src/webapp.py``: sex synliga sidor, resten nås från sitt sammanhang."""
 
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 
 
-def test_menu_has_five_entries_and_starts_with_search():
+def test_menu_has_six_entries_and_starts_with_search():
     import webapp
 
-    assert [p.title for p in webapp.MENU] == ["Sök", "Fråga", "Mordnatten", "Pärm", "Admin"]
+    assert [p.title for p in webapp.MENU] == ["Sök", "Fråga", "Mordnatten", "Pärm",
+                                                "Flöden", "Admin"]
 
 
 def test_every_page_file_is_registered_once():
@@ -51,7 +52,7 @@ def test_web_starts_the_menu():
     assert '"webapp.py"' in (ROOT / "scripts" / "web.py").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("page", ["sidor/8_Admin.py", "sidor/10_Läs.py"])
+@pytest.mark.parametrize("page", ["sidor/8_Admin.py", "sidor/10_Läs.py", "sidor/11_Flöden.py"])
 def test_pages_with_links_run_inside_the_menu(page, tmp_path, monkeypatch):
     """Riktiga ``st.page_link`` mot den riktiga menyn: en oregistrerad sida ger fel."""
     from streamlit.testing.v1 import AppTest

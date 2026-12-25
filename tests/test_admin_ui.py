@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 
 import pytest
 
@@ -17,7 +16,6 @@ from admin_ui import (
     choice_form_options,
     format_fetched_price,
     format_job_status,
-    group_admin_operations,
     llm_form_defaults,
     llm_model_options,
     load_settings,
@@ -28,10 +26,16 @@ from admin_ui import (
     resolve_path_default,
 )
 from operations.models import OperationDefinition, ParameterDefinition
-from operations.registry import OperationRegistry
 
 # Absolut sökväg: AppTest löser relativa sökvägar mot testfilen, inte cwd.
 ADMIN_PAGE = ROOT / "src" / "sidor" / "8_Admin.py"
+FLOW_PAGE = ROOT / "src" / "sidor" / "11_Flöden.py"
+
+
+@pytest.fixture(autouse=True)
+def _utan_meny(monkeypatch):
+    """Sidan körs här utan menyn; riktiga sidlänkar provas i test_webapp.py."""
+    monkeypatch.setattr("streamlit.page_link", lambda *a, **k: None)
 
 
 def _llm_settings_app(tmp_path, monkeypatch) -> object:
@@ -91,22 +95,6 @@ def test_progress_fraction_handles_unknown_total() -> None:
     assert progress_fraction({"completed_units": 3, "total_units": None}) is None
     assert progress_fraction({"completed_units": 3, "total_units": 0}) is None
     assert progress_fraction({"completed_units": 3, "total_units": 10}) == 0.3
-
-
-def test_only_admin_visible_operations_are_grouped() -> None:
-    registry = OperationRegistry()
-    registry.register(_definition("run-pipeline", group="Pipeline"))
-    registry.register(_definition("ingest", group="Index"))
-    hidden = replace(_definition("install", group="System"), admin_visible=False)
-    registry.register(hidden)
-
-    grouped = group_admin_operations(registry)
-    ids = {definition.id for values in grouped.values() for definition in values}
-
-    assert "run-pipeline" in ids
-    assert "ingest" in ids
-    assert "install" not in ids
-    assert set(grouped.keys()) == {"Pipeline", "Index"}
 
 
 def test_format_job_status_returns_swedish_labels() -> None:
@@ -1079,7 +1067,7 @@ def test_number_fields_are_narrow(monkeypatch) -> None:
     assert "Parallella processer" in labels[0]
 
 
-def test_pipeline_tab_shows_only_the_pipeline_operation(tmp_path, monkeypatch) -> None:
+def test_new_documents_flow_shows_only_the_pipeline_operation(tmp_path, monkeypatch) -> None:
     """Nedladdningarna körs som första steg i pipelinen eller via CLI:t."""
     from streamlit.testing.v1 import AppTest
 
@@ -1090,14 +1078,14 @@ def test_pipeline_tab_shows_only_the_pipeline_operation(tmp_path, monkeypatch) -
         db.init_schema(conn)
     monkeypatch.setattr("config.CONFIG_FILE", tmp_path / "llm_config.json")
 
-    app = AppTest.from_file(str(ADMIN_PAGE)).run(timeout=60)
+    app = AppTest.from_file(str(FLOW_PAGE)).run(timeout=60)
 
     assert not app.exception
     def label_of(widget) -> str:
         return widget.label
 
     assert [label_of(box) for box in app.checkbox if box.key.startswith("run-pipeline__")] == [
-        "Hoppa över wpu", "Hoppa över Surya", "Kör LLM-korrigering",
+        "Kör LLM-korrigering", "Hoppa över wpu", "Hoppa över Surya",
     ]
     assert [box.label for box in app.number_input if box.key.startswith("run-pipeline__")] == [
         "Parallella processer", "Testläge: Antal filer att ladda ner",
@@ -1116,9 +1104,6 @@ def test_pipeline_tab_shows_only_the_pipeline_operation(tmp_path, monkeypatch) -
     from operations.registry import get_registry
 
     registry = get_registry()
-    assert [definition.id for definition in admin_ui.group_admin_operations(registry)["Pipeline"]] == [
-        "run-pipeline",
-    ]
     download_flags = {flag for parameter in registry.get("download").parameters
                       for flag in parameter.flags}
     assert "--dry-run" in download_flags and "--rebuild" in download_flags
@@ -1152,30 +1137,35 @@ def test_numeric_rows_are_compact_and_labels_fit() -> None:
     assert admin_ui.is_numeric_row(mixed) is False
 
 
-def test_every_admin_section_is_a_card_with_heading_and_help(tmp_path, monkeypatch) -> None:
-    """Varje operation ska vara ett eget avsnitt med rubrik och hjälptext."""
+def test_every_operation_is_a_card_with_heading_and_help(tmp_path, monkeypatch) -> None:
+    """Varje operation ska vara ett eget kort med rubrik och hjälptext."""
+    from streamlit.testing.v1 import AppTest
+
     from operations.registry import get_registry
 
-    at = _admin_page_app(tmp_path, monkeypatch, active=False)
+    monkeypatch.setenv("STATE_DB", str(tmp_path / "state.db"))
+    ids = [d.id for d in get_registry().admin_operations()
+           if d.id != "llm-config" and d.id not in admin_ui.NEO4J_OPERATION_IDS]
+    app = AppTest.from_string(
+        "import admin_ui\n"
+        "from operations.registry import get_registry\n"
+        f"for op in {ids!r}:\n"
+        "    admin_ui.render_operation_form(get_registry().get(op), settings={'base': '.'})\n"
+    ).run(timeout=60)
+    assert not app.exception
+    headings = [sub.value for sub in app.subheader]
+    captions = [caption.value for caption in app.caption]
+    for operation_id in ids:
+        definition = get_registry().get(operation_id)
+        assert admin_ui.form_header(definition.id, definition.label) in headings
+        assert admin_ui.operation_help(definition.id).text in captions
 
-    assert not list(at.exception)
-    grouped = admin_ui.group_admin_operations(get_registry())
-    grouped.pop("LLM-inställningar", None)
-
-    headings = [sub.value for sub in at.subheader]
-    captions = [caption.value for caption in at.caption]
-    for definitions in grouped.values():
-        for definition in definitions:
-            if definition.id in admin_ui.NEO4J_OPERATION_IDS:
-                # Neo4j-operationerna delar ett kort med egna knappar.
-                assert admin_ui.NEO4J_HEADING in headings
-                assert any(caption.startswith(admin_ui.NEO4J_HELP.text) for caption in captions)
-                continue
-            assert admin_ui.form_header(definition.id, definition.label) in headings
-            assert any(
-                caption.startswith(admin_ui.operation_help(definition.id).text)
-                for caption in captions
-            )
+    # Profilväljaren finns, men aldrig fälten som profilen styr.
+    labels = [w.label for w in [*app.text_input, *app.selectbox]]
+    assert not set(labels) & {"LLM-provider", "Modellnamn", "API-URL"}
+    with_profile = [i for i in ids if any(
+        p.name == "profile" for p in admin_ui._visible_parameters(get_registry().get(i), i))]
+    assert labels.count("LLM-konfiguration") + labels.count("LLM-profil") == len(with_profile)
 
     # Kortet (border) ger avgränsningen mellan sektionerna.
     source = (ROOT / "src" / "admin_ui.py").read_text(encoding="utf-8")
@@ -1183,7 +1173,7 @@ def test_every_admin_section_is_a_card_with_heading_and_help(tmp_path, monkeypat
     assert "st.container(border=True)" in form
 
 
-def test_form_fields_are_grouped_in_render_order() -> None:
+def test_folded_fields_are_grouped_in_render_order() -> None:
     """Kryssrutor får inte blandas med val och talfält i samma rutnät."""
     from streamlit.testing.v1 import AppTest
 
@@ -1194,38 +1184,13 @@ def test_form_fields_are_grouped_in_render_order() -> None:
     ).run(timeout=20)
 
     assert not app.exception
-    kinds = [type(element).__name__ for element in list(app.main)]
-    headings = [getattr(element, "value", "") for element in list(app.main)]
-
+    folded = list(app.expander[0])
+    kinds = [type(element).__name__ for element in folded]
+    headings = [getattr(element, "value", "") for element in folded]
     first_settings = headings.index("##### Inställningar")
-    first_paths = headings.index("##### Sökvägar")
-    assert headings.index("##### Alternativ") < first_settings < first_paths
-    # Alla kryssrutor ligger i Alternativ-gruppen, före val/talfälten.
-    assert "Checkbox" not in kinds[first_settings:first_paths + 1]
+    assert headings.index("##### Alternativ") < first_settings
     checkboxes = [index for index, kind in enumerate(kinds) if kind == "Checkbox"]
     assert checkboxes and max(checkboxes) < first_settings
-
-
-def _column_index_of(app, predicate) -> int | None:
-    """Hitta vilken kolumn (0 = vänster) ett element ligger i."""
-    def walk(node, depth: int = 0, column: int | None = None) -> int | None:
-        if depth > 4:
-            return None
-        try:
-            children = list(node.children.values())
-        except AttributeError:
-            return None
-        for index, child in enumerate(children):
-            name = type(child).__name__
-            current = index if name == "Column" else column
-            if predicate(child):
-                return current
-            found = walk(child, depth + 1, current)
-            if found is not None:
-                return found
-        return None
-
-    return walk(app.main)
 
 
 def test_legacy_llm_fields_are_hidden_for_every_operation_with_a_profile() -> None:
@@ -1246,57 +1211,39 @@ def test_legacy_llm_fields_are_hidden_for_every_operation_with_a_profile() -> No
         assert {"--provider", "--model", "--base-url"} <= flags
 
 
-def test_no_admin_form_shows_a_legacy_llm_field(tmp_path, monkeypatch) -> None:
-    """Provider, modell och API-URL styrs av LLM-konfigurationen — inga fält."""
-    at = _admin_page_app(tmp_path, monkeypatch, active=False)
-
-    assert not list(at.exception)
-    labels = [
-        widget.label
-        for widget in [*at.text_input, *at.selectbox, *at.number_input, *at.checkbox,
-                       *at.toggle, *at.radio]
-    ]
-    removed = {"LLM-provider", "Modellnamn", "API-URL"}
-    assert not set(labels) & removed, f"kvar i adminformulären: {sorted(set(labels) & removed)}"
-    # Profilväljaren finns kvar i varje operation som har en profilparameter.
-    from operations.registry import get_registry
-
-    visible_profiles = [
-        definition for definition in get_registry().admin_operations()
-        if any(
-            parameter.name == "profile"
-            for parameter in admin_ui._visible_parameters(definition, definition.id)
-        )
-    ]
-    assert labels.count("LLM-konfiguration") == len(visible_profiles)
-
-
-def test_section_help_is_rendered_to_the_right_of_the_fields() -> None:
+def test_every_field_carries_its_explanation(tmp_path, monkeypatch) -> None:
+    """Förklaringen sitter bakom ? vid fältet i stället för i en lång lista bredvid."""
     from streamlit.testing.v1 import AppTest
 
-    app = AppTest.from_string(
-        "import admin_ui\n"
-        "from operations.registry import get_registry\n"
-        "admin_ui.render_operation_form(get_registry().get('ocr-pages'), settings={'base': '.'})\n"
-    ).run(timeout=20)
+    from operations.registry import get_registry
 
-    assert not app.exception
-    help_info = admin_ui.operation_help("ocr-pages")
-    help_captions = [
-        element.value for element in app.caption
-        if element.value.startswith(help_info.text)
-    ]
-    assert len(help_captions) == 1, "förklaring och punktlista ska vara en hjälptext"
-    assert "- **Motor** —" in help_captions[0]
-    for _, meaning in help_info.options:
-        assert f"— {meaning}" in help_captions[0]
-    assert _column_index_of(
-        app, lambda element: type(element).__name__ == "Caption"
-        and element.value.startswith(help_info.text),
-    ) == 1, "hjälpen ska ligga i högerkolumnen"
-    assert _column_index_of(
-        app, lambda element: type(element).__name__ == "Subheader",
-    ) == 0, "rubriken hör till fältkolumnen"
+    # rescan-page läser dokumentlistan ur state.db — aldrig projektets riktiga.
+    monkeypatch.setenv("STATE_DB", str(tmp_path / "state.db"))
+    for operation_id in ("ocr", "ocr-pages", "merge-wpu", "ingest", "run-pipeline", "rescan-page"):
+        app = AppTest.from_string(
+            "import admin_ui\n"
+            "from operations.registry import get_registry\n"
+            f"admin_ui.render_operation_form(get_registry().get('{operation_id}'), "
+            "settings={'base': '.'})\n"
+        ).run(timeout=20)
+        assert not app.exception
+        # Talfältens rubrik ritas som markdown, och hjälpen sitter där.
+        shown = " ".join(str(getattr(w, "help", "") or "") for w in [
+            *app.checkbox, *app.selectbox, *app.text_input]) + " ".join(
+            m.proto.help for m in app.markdown)
+        meanings = dict(admin_ui.operation_help(operation_id).options)
+        for parameter in admin_ui.form_fields(get_registry().get(operation_id), key="osatt"):
+            assert meanings[parameter.name] in shown, f"{operation_id}: {parameter.name}"
+
+
+def test_old_success_is_not_news_but_failures_stay() -> None:
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+    old, fresh = "2026-12-25T10:00:00+00:00", "2026-12-25T11:30:00+00:00"
+    assert admin_ui.is_old_success({"status": "succeeded", "finished_at": old}, now=now)
+    assert not admin_ui.is_old_success({"status": "succeeded", "finished_at": fresh}, now=now)
+    assert not admin_ui.is_old_success({"status": "failed", "finished_at": old}, now=now)
 
 
 def test_every_admin_operation_has_a_help_text() -> None:
@@ -1335,34 +1282,6 @@ def test_help_explains_every_field_in_every_operation() -> None:
         assert not set(explained) & silent, f"{definition.id} förklarar dolda fält"
 
 
-def test_help_bullets_follow_the_field_order(tmp_path, monkeypatch) -> None:
-    """Punktlistan ska ha samma ordning som fälten i formuläret."""
-    from streamlit.testing.v1 import AppTest
-
-    # rescan-page läser dokumentlistan ur state.db — aldrig projektets riktiga.
-    monkeypatch.setenv("STATE_DB", str(tmp_path / "state.db"))
-    for operation_id in ("ocr", "ocr-pages", "merge-wpu", "ingest", "run-pipeline", "rescan-page"):
-        app = AppTest.from_string(
-            "import admin_ui\n"
-            "from operations.registry import get_registry\n"
-            f"admin_ui.render_operation_form(get_registry().get('{operation_id}'), "
-            "settings={'base': '.'})\n"
-        ).run(timeout=20)
-        assert not app.exception
-
-        widget_labels = [
-            element.label for element in list(app.main)
-            if type(element).__name__ in ("Checkbox", "Selectbox", "NumberInput", "TextInput")
-        ]
-        bullet_labels = [
-            line.removeprefix("- **").split("** —")[0]
-            for caption in app.caption
-            for line in caption.value.splitlines()
-            if line.startswith("- **")
-        ]
-        assert bullet_labels == widget_labels, f"{operation_id}: punkterna följer inte fälten"
-
-
 def test_neo4j_operations_share_one_card_with_three_buttons(tmp_path, monkeypatch) -> None:
     """Starta/Stopp/Status ska vara en sektion, inte tre separata kort."""
     at = _admin_page_app(tmp_path, monkeypatch, active=False)
@@ -1378,33 +1297,12 @@ def test_neo4j_operations_share_one_card_with_three_buttons(tmp_path, monkeypatc
         "neo4j-stop__start": "Stopp",
         "neo4j-status__start": "Status",
     }
-    # Den gemensamma hjälpen förklarar alla tre knapparna.
-    expected = admin_ui.section_help_markdown(admin_ui.NEO4J_HELP.text, [
-        f"- **{label}** — {meaning}" for label, meaning in admin_ui.NEO4J_HELP.options
-    ])
-    assert [c.value for c in at.caption if c.value == expected] == [expected]
+    meanings = dict(admin_ui.NEO4J_HELP.options)
+    assert all(b.help == meanings[b.label] for b in at.button if b.key in buttons)
 
-    # Sektionen ligger först i graf-fliken: grafen kräver en startad databas.
-    def position(predicate) -> int:
-        for index, element in enumerate(list(at.main)):
-            if predicate(element):
-                return index
-        raise AssertionError("elementet saknas")
-
-    graph_tab = position(
-        lambda element: type(element).__name__ == "Tab"
-        and element.label == "Extraktion och graf"
-    )
-    neo4j = position(
-        lambda element: type(element).__name__ == "Subheader"
-        and element.value == admin_ui.NEO4J_HEADING
-    )
-    first_operation = position(
-        lambda element: type(element).__name__ == "Subheader"
-        and element.value == "Entitetsextraktion"
-    )
-    assert graph_tab < neo4j < first_operation
-    assert neo4j > position(lambda element: type(element).__name__ == "Tab")
+    # Sektionen ligger först i Databas: kopiorna kräver en startad databas.
+    databas = next(tab for tab in at.tabs if tab.label == "Databas")
+    assert databas.subheader[0].value == admin_ui.NEO4J_HEADING
 
 
 def test_neo4j_buttons_start_their_operation(tmp_path, monkeypatch) -> None:
@@ -1755,7 +1653,7 @@ def test_active_job_panel_shows_label_and_latest_log_lines(tmp_path, monkeypatch
     assert "10:00:10 Saknar textfil för 123.pdf" in shown
 
 
-def test_admin_page_confirms_a_started_job_after_the_rerun(tmp_path, monkeypatch) -> None:
+def test_flow_page_confirms_a_started_job_after_the_rerun(tmp_path, monkeypatch) -> None:
     """Bekräftelsen överlever st.rerun (tidigare försvann st.success direkt)."""
     from streamlit.testing.v1 import AppTest
 
@@ -1771,7 +1669,7 @@ def test_admin_page_confirms_a_started_job_after_the_rerun(tmp_path, monkeypatch
         lambda operation_id, params: started.append(operation_id) or {"id": "x"},
     )
 
-    at = AppTest.from_file(str(ADMIN_PAGE)).run(timeout=60)
+    at = AppTest.from_file(str(FLOW_PAGE)).run(timeout=60)
     next(b for b in at.button if b.key == "run-pipeline__start").click().run(timeout=60)
 
     assert started == ["run-pipeline"]
@@ -1801,7 +1699,7 @@ def _selected_admin_tab(at) -> str:
 
 def test_admin_tab_survives_starting_a_job(tmp_path, monkeypatch) -> None:
     """Regression: startat jobb byter toppen av sidan, och flikarna (utan nyckel)
-    blev då ett nytt element som hoppade tillbaka till Pipeline."""
+    blev då ett nytt element som hoppade tillbaka till den första."""
     from streamlit.testing.v1 import AppTest
 
     import db
@@ -1816,14 +1714,14 @@ def test_admin_tab_survives_starting_a_job(tmp_path, monkeypatch) -> None:
 
     at = AppTest.from_file(str(ADMIN_PAGE)).run(timeout=60)
     # Som ett flikbyte i webbläsaren: widgetvärdet sätts och on_change körs.
-    at.session_state["admin_tab"] = "OCR"
-    at.session_state["admin_tab_sparad"] = "OCR"
+    at.session_state["admin_tab"] = "Databas"
+    at.session_state["admin_tab_sparad"] = "Databas"
     at.run(timeout=60)
-    assert _selected_admin_tab(at) == "OCR"
+    assert _selected_admin_tab(at) == "Databas"
 
-    next(b for b in at.button if b.key == "ocr__start").click().run(timeout=60)
+    next(b for b in at.button if b.key == "neo4j-backup__start").click().run(timeout=60)
 
-    assert _selected_admin_tab(at) == "OCR"
+    assert _selected_admin_tab(at) == "Databas"
 
 
 def test_admin_log_tab_can_show_the_web_log(tmp_path, monkeypatch) -> None:
