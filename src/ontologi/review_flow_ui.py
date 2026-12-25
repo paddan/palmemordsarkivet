@@ -377,7 +377,7 @@ def render_review(session, rows: list[dict], places: list[dict], cfg, *,
     cited_ids, cited_groups = resolve_cited_rows(active, st.session_state.get(CITED_PAGES_KEY, set()))
     # Flera kandidater på en citerad sida: granskaren avgör, så alla ingår i kön.
     cited_ids |= {oid for ids in cited_groups.values() for oid in ids}
-    queue = build_queue(with_rejected, queries.find_contradictions(active), cited_ids=cited_ids,
+    queue = build_queue(with_rejected, queries.find_contradictions(active, cfg), cited_ids=cited_ids,
                         verifications=verifs, include_reviewed=True)
     open_queue = [e for e in queue if not e["klar"]]
     statuses = {r["id"]: r["status"] for r in rows}

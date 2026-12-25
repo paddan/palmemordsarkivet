@@ -80,7 +80,7 @@ Tillgängliga arkivverktyg:
 - find_contradictions(handelse="", slag="", bara_granskade=false): ger par av
   observationer med källsidor och en förklaring. Slag kan vara tid, plats eller
   signalement. Tomt slag ger alla. Tider jämförs bara mellan uttalade klockslag,
-  aldrig mellan härledda tider.
+  aldrig mellan härledda tider, och platser bara för samma vittne.
 - document_context(source): ger uppslag, hänvisningar, dokumentdelar och antal
   observationer per status. Använd exakt source-värde från search_archive.
   För timeline och find_contradictions behåller bara_granskade=true endast

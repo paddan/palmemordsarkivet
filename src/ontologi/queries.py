@@ -15,7 +15,7 @@ from ontologi.tider import effektiv_tid_harledning
 if TYPE_CHECKING:
     from ontologi.config import OntologiConfig
 
-from ontologi.status import AKTIVA, AVVISAD, MANSKLIGT_GODKANDA, UTESLUTNA, cypher, lista
+from ontologi.status import AKTIVA, AVVISAD, GODKAND, MANSKLIGT_GODKANDA, UTESLUTNA, cypher, lista
 
 HAVERSINE_R = 6_371_000
 _KATEGORIER = ("kroppsbyggnad", "hår", "klädsel", "färg", "övrigt")
@@ -209,13 +209,50 @@ def _klockslag(row: dict) -> bool:
     return row.get("tid_typ") == "klockslag"
 
 
-def find_contradictions(rows: list[dict], *, tolerans_min: int = 2,
-                        avstand_m: float = 150.0) -> list[dict]:
-    """Hitta tid-, plats- och intervallmotsägelser mellan oberoende uppgifter.
+def _samma_vittne(a: dict, b: dict) -> bool:
+    """Samma vittnespost, eller två poster som en människa har kopplat ihop."""
+    va, vb = a.get("vittne") or {}, b.get("vittne") or {}
+    if not va.get("id") or not vb.get("id"):
+        return False
+    return va["id"] == vb["id"] or any(
+        link.get("id") == other["id"] and link.get("status") == GODKAND
+        for one, other in ((va, vb), (vb, va)) for link in one.get("samma_person") or [])
 
-    Tider jämförs bara när båda uppgifterna är uttalade klockslag; en härledd tid
-    är en tolkning av en relativ uppgift och kan inte motsäga något.
+
+# Ett klockslag längre bort från händelsen än så handlar om något annat.
+MAX_FRAN_HANDELSEN_MIN = 60
+
+
+def _nara_handelsen(row: dict, fonster: dict[str, tuple[int, int]]) -> bool:
+    """Ligger klockslaget nära händelsens tidsfönster? Okänt fönster räknas som nära."""
+    event = fonster.get((row.get("handelse") or {}).get("id", ""))
+    start, end = _minuter(row.get("tid_fran")), _minuter(row.get("tid_till"))
+    if event is None or start is None or end is None:
+        return True
+
+    def avstand(minut: int) -> int:
+        if event[0] <= minut <= event[1]:
+            return 0
+        return min(min(abs(minut - kant), 24 * 60 - abs(minut - kant)) for kant in event)
+
+    return min(avstand(start), avstand(end)) <= MAX_FRAN_HANDELSEN_MIN
+
+
+def find_contradictions(rows: list[dict], cfg: OntologiConfig | None = None, *,
+                        tolerans_min: int = 2, avstand_m: float = 150.0) -> list[dict]:
+    """Hitta uppgifter om samma sak som säger emot varandra.
+
+    Tid: två uttalade klockslag för samma händelse. En härledd tid är en tolkning
+    och kan inte motsäga något. Med ``cfg`` utelämnas klockslag som ligger långt
+    från händelsen (en smäll kl 21 är inte en uppgift om när skotten föll).
+    Plats: bara uppgifter från samma vittne. Platsen är vittnets, så två personer
+    på olika ställen motsäger inte varandra.
     """
+    fonster: dict[str, tuple[int, int]] = {}
+    for event in cfg.handelser if cfg else ():
+        start, end = _minuter(event.tid_fran), _minuter(event.tid_till)
+        if start is not None and end is not None:
+            fonster[event.id] = (start, end)
     active = [r for r in rows if _aktiv(r)]
     results: list[dict] = []
     for index, first in enumerate(active):
@@ -225,7 +262,8 @@ def find_contradictions(rows: list[dict], *, tolerans_min: int = 2,
             h1, h2 = first.get("handelse"), second.get("handelse")
             samma_handelse = bool(h1 and h2 and h1.get("id") == h2.get("id"))
             aid, bid = sorted((first.get("id", ""), second.get("id", "")))
-            if samma_handelse and _klockslag(first) and _klockslag(second):
+            if (samma_handelse and _klockslag(first) and _klockslag(second)
+                    and _nara_handelsen(first, fonster) and _nara_handelsen(second, fonster)):
                 a0, a1 = _minuter(first.get("tid_fran")), _minuter(first.get("tid_till"))
                 b0, b1 = _minuter(second.get("tid_fran")), _minuter(second.get("tid_till"))
                 if all(value is not None for value in (a0, a1, b0, b1)):
@@ -236,7 +274,7 @@ def find_contradictions(rows: list[dict], *, tolerans_min: int = 2,
                         results.append({"slag": "tid", "a": aid, "b": bid,
                             "skal": f"{first['tid_fran']}–{first['tid_till']} mot "
                                     f"{second['tid_fran']}–{second['tid_till']}"})
-            if samma_handelse:
+            if samma_handelse and _samma_vittne(first, second):
                 p1, p2 = first.get("plats"), second.get("plats")
                 if (p1 and p2 and all(isinstance(p.get(c), (int, float)) for p in (p1, p2)
                                       for c in ("lat", "lon"))):

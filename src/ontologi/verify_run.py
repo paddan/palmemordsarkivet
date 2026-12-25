@@ -394,7 +394,7 @@ def run_verify_mordnatten(
 
     ctx.log(f"Kontrollerar {len(kandidater)} observationer med profilen {profil!r} "
             f"({modell}), {jobs} parallella anrop.")
-    motsagelser = queries.find_contradictions(rader)
+    motsagelser = queries.find_contradictions(rader, cfg)
     with closing(state_db.connect()) as conn:
         state_db.init_schema(conn)
         res = asyncio.run(_kontrollera(

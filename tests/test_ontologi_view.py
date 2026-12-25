@@ -46,19 +46,24 @@ def test_geojson_omits_missing_coordinates_time_and_inactive_rows():
     assert "Får inte visas" not in str(data)
 
 
-def test_contradiction_cards_keep_both_sources_and_skip_stale_pairs():
-    from ontologi.view import contradiction_cards
+def test_contradictions_are_grouped_by_what_they_are_about():
+    from ontologi.view import contradiction_groups
 
-    rows = {"a": rad(), "b": rad("b", stem="B", sida=7, status="rättad"),
-            "c": rad("c", status="inaktuell")}
-    pairs = [{"a": "a", "b": b, "slag": "tid", "skal": "Olika tider"}
-             for b in ("b", "c", "saknas")]
-    cards = contradiction_cards(pairs, rows)
-    assert len(cards) == 1
-    assert cards[0]["a"]["stem"] == "A"
-    assert cards[0]["b"]["sida"] == 7
-    assert cards[0]["b"]["status"] == "rättad"
-    assert cards[0]["a"]["utdrag"] == "Hörde skott"
+    def tid(oid, start, **kw):
+        return {**rad(oid, stem=oid, **kw), "tid_fran": start, "tid_till": start}
+
+    rows = {"a": tid("a", "23:30"), "b": tid("b", "23:21"), "c": tid("c", "23:25"),
+            "gammal": tid("gammal", "23:40", status="inaktuell")}
+    pairs = [{"a": a, "b": b, "slag": "tid", "skal": "Olika tider"}
+             for a, b in (("a", "b"), ("b", "c"), ("a", "gammal"), ("a", "saknas"))]
+    pairs.append({"a": "a", "b": "b", "slag": "plats", "skal": "214 meter"})
+
+    time, place = contradiction_groups(pairs, rows)
+
+    assert [r["id"] for r in time["rader"]] == ["b", "c", "a"]
+    assert time["rubrik"] == "Skotten: 3 uppgifter om tiden, 23:21–23:30"
+    assert place["rubrik"].startswith("Skotten: ") and place["skal"] == "214 meter"
+    assert [r["id"] for r in place["rader"]] == ["a", "b"]
 
 
 def test_witness_groups_separates_name_only_and_merges_approved_links():

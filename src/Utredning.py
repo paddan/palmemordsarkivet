@@ -873,7 +873,7 @@ OPENAI_TOOLS: list[Any] = [
         "type": "function",
         "function": {
             "name": "find_contradictions",
-            "description": "Hitta motstridiga uppgifter. Tider jämförs bara mellan uttalade klockslag, aldrig härledda tider. Läs båda källsidorna med get_page före citat.",
+            "description": "Hitta motstridiga uppgifter. Tider jämförs bara mellan uttalade klockslag, aldrig härledda tider. Platser jämförs bara för samma vittne. Läs båda källsidorna med get_page före citat.",
             "parameters": {
                 "type": "object",
                 "properties": {

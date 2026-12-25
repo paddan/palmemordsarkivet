@@ -1504,7 +1504,9 @@ den valda extraktionsversionen. Stickprovet visar också felandelen per
 (modell, kontrollversion) mot spärrgränsen.
 
 Vyerna väljs med en segmenterad kontroll: **Tidslinje och karta** (förvald),
-Motsägelser, Händelser, Granskning och Identiteter. De två första delar filtren i sidofältet. **Händelser** (`src/ontologi/handelser_ui.py`)
+Motsägelser, Händelser, Granskning och Identiteter. De två första delar filtren i sidofältet.
+Motsägelser samlar klockslagen per händelse (`view.contradiction_groups`), och **Rätta** öppnar
+observationen under tidslinjen. **Händelser** (`src/ontologi/handelser_ui.py`)
 visar ankarhändelserna med belägg. Där rättar du tider och lägger till eller tar bort
 belägg. Källtexten visas direkt i sidan med citatet markerat och en länk till PDF:en
 (`src/ontologi/source_view.py`). Sparandet skriver `ankarhandelser.json` atomärt och

@@ -33,7 +33,7 @@ from ontologi.status import (  # noqa: E402
 from ontologi.tider import NARHETER, RIKTNINGAR  # noqa: E402
 from ontologi.view import (  # noqa: E402
     AKTIVA_STATUS,
-    contradiction_cards,
+    contradiction_groups,
     geojson_features,
     time_text,
     time_window_rows,
@@ -488,36 +488,52 @@ def _vyval() -> str:
     return mode
 
 
-def _render_contradictions(visible: list[dict], all_rows: dict[str, dict],
+def _open_observation(oid: str) -> None:
+    """Visa observationen under tidslinjen, där händelse och tid kan rättas."""
+    st.session_state["mordnatten_vy"] = st.session_state["mordnatten_vy_sparad"] = OVERSIKT
+    st.session_state["mordnatten_selected"] = oid
+
+
+def _render_contradictions(visible: list[dict], all_rows: dict[str, dict], cfg,
                            people: dict[str, str], selected_people: list[str]) -> None:
-    """Uppgifter som säger emot varandra, med båda källorna under varandra."""
-    cards = contradiction_cards(queries.find_contradictions(visible), all_rows)
-    st.caption(f"{len(cards)} motsägelser i urvalet")
-    if not cards:
+    """Uppgifter om samma sak som säger emot varandra, samlade per händelse."""
+    groups = contradiction_groups(queries.find_contradictions(visible, cfg), all_rows)
+    st.caption("Här samlas uppgifter om samma händelse som anger olika klockslag, och vittnen "
+               "som lämnat olika uppgifter vid olika tillfällen. Kopplingen till händelsen är "
+               "gjord av en LLM. Hör en uppgift inte hit, välj **Rätta**.")
+    if not groups:
         st.info("Inga motsägelser hittades i urvalet.")
-    page = 1
-    if len(cards) > 10:
-        pages = (len(cards) + 9) // 10
-        if st.session_state.get("mordnatten_conflict_page", 1) > pages:
-            st.session_state["mordnatten_conflict_page"] = 1
-        page = st.number_input("Motsägelsesida", min_value=1, max_value=pages,
-                               step=1, key="mordnatten_conflict_page")
-    for card in cards[(page - 1) * 10:page * 10]:
+    for number, group in enumerate(groups):
         with st.container(border=True):
-            st.markdown(f"**{card['slag']}** — {card['skal']}")
-            for side, column in zip(("a", "b"), st.columns(2, gap="large"), strict=True):
-                with column:
-                    _source(card[side])
-    st.subheader("Spridning per nyckelperson")
-    for pid in selected_people or list(people):
-        spread = queries.spridning(visible, pid)
-        if spread:
-            st.write(people[pid])
+            st.subheader(group["rubrik"])
+            if group["skal"]:
+                st.caption(group["skal"])
+            for row in group["rader"]:
+                key = f"{group['slag']}_{row['id']}_{number}"
+                c_time, c_text, c_source, c_fix = st.columns([1.2, 6, 1.3, 1],
+                                                             vertical_alignment="center")
+                c_time.markdown(f"**{_time_label(row)}**")
+                with c_text:
+                    # Arkivtext: ren text, så att Markdown och $ i OCR:en aldrig tolkas.
+                    st.text(" ".join((row.get("utdrag") or "").split()))
+                    st.caption(markdown_text(f"{witness_text(row)} · Nr {row.get('nr') or row['stem']}, "
+                                             f"sida {row['sida']} · {etikett(row['status'])}"))
+                show = c_source.toggle("Visa källan", key=f"mots_kalla_{key}")
+                c_fix.button("Rätta", key=f"mots_ratta_{key}", on_click=_open_observation,
+                             args=(row["id"],), width="stretch")
+                if show:
+                    _source(row)
+    spreads = {pid: queries.spridning(visible, pid) for pid in selected_people or list(people)}
+    if any(any(values.values()) for values in spreads.values()):
+        st.subheader("Så beskrivs nyckelpersonerna")
+    for pid, spread in spreads.items():
+        if any(spread.values()):
+            st.markdown(f"**{people[pid]}**")
             for kind, values in spread.items():
-                st.write(kind)
                 for value in values:
-                    st.write(value["varde_text"])
-                    _source(all_rows[value["observation_id"]])
+                    row = all_rows[value["observation_id"]]
+                    st.text(f"{kind}: {value['varde_text']} "
+                            f"(Nr {row.get('nr') or row['stem']}, sida {row['sida']})")
 
 
 def _render(session, rows: list[dict], places: list[dict], cfg, mode: str) -> None:
@@ -562,7 +578,7 @@ def _render(session, rows: list[dict], places: list[dict], cfg, mode: str) -> No
               len(rows), len(active), len(visible), reviewed, selected_events, selected_people,
               len(selected_witnesses))
     if mode == MOTSAGELSER:
-        _render_contradictions(visible, all_rows, people, selected_people)
+        _render_contradictions(visible, all_rows, cfg, people, selected_people)
         return
     if st.session_state.get("mordnatten_time_window") and st.button("Visa hela tidsfönstret"):
         st.session_state.pop("mordnatten_time_window", None)

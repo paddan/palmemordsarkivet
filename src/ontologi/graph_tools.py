@@ -165,7 +165,7 @@ def tool_contradictions(*, handelse: str = "", slag: str = "", bara_granskade: b
                                       bara_granskade=bara_granskade)
     except GraphUnavailable as exc:
         return _unavailable("find_contradictions", exc)
-    pairs = find_contradictions(rows)
+    pairs = find_contradictions(rows, cfg)
     if slag:
         pairs = [pair for pair in pairs if pair["slag"] == slag]
     _LOG.debug("find_contradictions: %d par från %d observationer (händelse=%s, slag=%s)",

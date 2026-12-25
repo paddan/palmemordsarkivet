@@ -147,8 +147,36 @@ def test_missing_time_or_place_gives_no_contradiction():
     assert find_contradictions([_rad("1", lat=59.33, lon=18.06), _rad("2", stem="B")]) == []
 
 
+def test_different_witnesses_may_stand_in_different_places():
+    # Platsen är vittnets, inte händelsens: två personer kan höra samma skott var för sig.
+    rows = [_rad("1", lat=59.333, lon=18.06), _rad("2", lat=59.3345, lon=18.06, stem="B")]
+    assert find_contradictions(rows) == []
+    # Två okända vittnen är inte samma person bara för att båda saknar id.
+    for row in rows:
+        row["vittne"] = {"typ": "okänd", "id": None, "namn": None, "samma_person": []}
+    assert find_contradictions(rows) == []
+
+
+def test_same_witness_through_approved_link_is_compared_on_place():
+    rows = [_rad("1", lat=59.333, lon=18.06), _rad("2", lat=59.3345, lon=18.06, stem="B")]
+    rows[0]["vittne"]["samma_person"] = [{"id": "v-2", "namn": "Anna", "status": "ogranskad"}]
+    assert find_contradictions(rows) == []
+    rows[0]["vittne"]["samma_person"][0]["status"] = "godkänd"
+    assert [c["slag"] for c in find_contradictions(rows)] == ["plats"]
+
+
+def test_time_far_from_the_event_is_about_something_else(cfg):
+    # En smäll kl 21 och ett dödsbud 01:30 är inte uppgifter om när skotten föll.
+    rows = [_rad("skott", f="23:21", t="23:21"),
+            _rad("sent", f="23:35", t="23:35", stem="B"),
+            _rad("smäll", f="21:00", t="22:00", stem="C"),
+            _rad("bud", f="01:30", t="01:30", stem="D")]
+    assert [(c["a"], c["b"]) for c in find_contradictions(rows, cfg)] == [("sent", "skott")]
+
+
 def test_place_contradiction_over_150_m():
     rows = [_rad("1", lat=59.333, lon=18.06), _rad("2", lat=59.3345, lon=18.06, stem="B")]
+    rows[1]["vittne"]["id"] = rows[0]["vittne"]["id"]
     assert [c["slag"] for c in find_contradictions(rows)] == ["plats"]
     rows[1]["plats"] = dict(rows[0]["plats"])
     assert find_contradictions(rows) == []

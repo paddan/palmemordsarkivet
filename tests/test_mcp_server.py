@@ -507,6 +507,7 @@ def test_grafverktygen_beskriver_harledda_tider_lika_i_bada_vagarna() -> None:
     assert "härledd" in mcp["timeline"]
     assert "namnets källa" in mcp["timeline"]
     assert "uttalade klockslag" in mcp["find_contradictions"]
+    assert "samma vittne" in mcp["find_contradictions"]
 
 
 def test_openai_verktygsscheman_matchar_mcp_verktygen() -> None:

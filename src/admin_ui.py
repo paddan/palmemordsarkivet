@@ -837,7 +837,8 @@ skriva programkod eller ange alla parametrar; modellen får verktygens schema.
   `(härledd: …)`, och ett namn ur sidans OCR-text märks som obekräftat av titeln.
   `bara_granskade` begränsar till mänskligt granskade; maskinkontrollerade ingår inte.
 - `find_contradictions`: visar par av motstridiga uppgifter och deras källsidor.
-  Tider jämförs bara mellan uttalade klockslag, aldrig mellan härledda tider.
+  Tider jämförs bara mellan uttalade klockslag, aldrig mellan härledda tider, och
+  platser bara för samma vittne.
 - `document_context`: visar ett dokuments uppslag, hänvisningar, delar och antal
   observationer per status. Använd exakt `source` från `search_archive`.
 

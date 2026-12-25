@@ -1076,7 +1076,7 @@ def find_contradictions(
     slag: Annotated[str, "tid, plats eller signalement. Tomt för alla."] = "",
     bara_granskade: Annotated[bool, Field(description=BARA_GRANSKADE_JAMFOR)] = False,
 ) -> str:
-    """Hitta motstridiga uppgifter. Tider jämförs bara mellan uttalade klockslag, aldrig härledda tider. Läs båda källsidorna med get_page före citat."""
+    """Hitta motstridiga uppgifter. Tider jämförs bara mellan uttalade klockslag, aldrig härledda tider. Platser jämförs bara för samma vittne. Läs båda källsidorna med get_page före citat."""
     from ontologi.graph_tools import tool_contradictions
 
     result: str = tool_contradictions(handelse=handelse, slag=slag, bara_granskade=bara_granskade)

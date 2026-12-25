@@ -69,7 +69,7 @@ def page(monkeypatch):
     queries.with_effective_times = with_effective_times
     queries.timeline = lambda rs: sorted([r for r in rs if r["tid_eff_fran"]],
                                          key=lambda r: r["tid_eff_fran"])
-    queries.find_contradictions = lambda rs: ([
+    queries.find_contradictions = lambda rs, _cfg: ([
         {"a": "a", "b": "b", "slag": "tid", "skal": "23:21 mot 23:28"}
     ] if {"a", "b"} <= {r["id"] for r in rs} else [])
     queries.spridning = lambda *_: {}
@@ -285,7 +285,9 @@ def test_contradictions_have_their_own_view_with_the_same_filters(page):
     assert widget(at, "multiselect", "Nyckelperson").value == ["gm"]
     assert not at.get("vega_lite_chart")
     widget(at, "multiselect", "Nyckelperson").set_value([]).run()
-    assert any("23:21 mot 23:28" in m.value for m in at.markdown)
+    assert any("Skotten: 2 uppgifter om tiden, 23:21–23:28" in h.value for h in at.subheader)
+    assert [t.value for t in at.text] == ["Utdrag a", "Utdrag b"]
+    assert "HEMLIGT NAMN" not in str(at)
 
 
 def test_review_step_counts_status_and_hides_reviewed(flow, monkeypatch):
@@ -449,15 +451,13 @@ def test_old_views_handle_relative_rows(page):
     assert any("Aktuell tid: 23:12–23:22 (härledd)" in c.value for c in at.caption)
 
 
-def test_contradiction_list_is_paginated_and_shows_total(page):
-    page.queries.find_contradictions = lambda _rs: [
-        {"a": "a", "b": "b", "slag": "tid", "skal": f"Skillnad {i}"} for i in range(25)]
+def test_contradiction_row_opens_the_observation_for_correction(page):
     page.at.session_state["mordnatten_vy"] = "Motsägelser"
     at = page.at.run()
-    assert any("25 motsägelser" in c.value for c in at.caption)
-    assert len([m for m in at.markdown if "**tid**" in m.value]) == 10
-    widget(at, "number_input", "Motsägelsesida").set_value(3).run()
-    assert len([m for m in at.markdown if "**tid**" in m.value]) == 5
+    next(b for b in at.button if b.key == "mots_ratta_tid_b_0").click().run()
+    assert not at.exception
+    assert at.segmented_control(key="mordnatten_vy").value == "Tidslinje och karta"
+    assert widget(at, "selectbox", "Observation").value == "b"
 
 
 def test_correction_form_offers_time_types(page):

@@ -109,18 +109,42 @@ def time_window_rows(rows: list[dict], start: str, end: str) -> list[dict]:
             and (r.get("tid_eff_till") or r["tid_eff_fran"]) >= start]
 
 
-def contradiction_cards(contradictions: list[dict], rows_by_id: dict[str, dict]) -> list[dict]:
-    """Bär båda utsagornas källor utan att para inaktuella eller saknade rader."""
-    result = []
+def _kvallsordning(row: dict) -> tuple[bool, str]:
+    """Kvällens ordning: ett klockslag efter midnatt kommer sist."""
+    start = str(row.get("tid_fran") or "")
+    return start < "12:00", start
+
+
+def contradiction_groups(contradictions: list[dict], rows_by_id: dict[str, dict]) -> list[dict]:
+    """Samla paren efter vad de handlar om, så att varje uppgift står en gång.
+
+    Alla klockslag för samma händelse blir en grupp i tidsordning. Plats och
+    signalement är jämförelser av två uppgifter och förblir par. Inaktuella och
+    saknade rader utelämnas.
+    """
+    times: dict[str, dict[str, dict]] = {}
+    pairs = []
     for conflict in contradictions:
-        a, b = (rows_by_id.get(conflict[k]) for k in ("a", "b"))
-        if not a or not b or any(r.get("status") not in AKTIVA_STATUS for r in (a, b)):
+        rows = [rows_by_id.get(conflict[k]) for k in ("a", "b")]
+        found = [r for r in rows if r and r.get("status") in AKTIVA_STATUS]
+        if len(found) < 2:
             continue
-        card = {k: conflict[k] for k in ("slag", "skal")}
-        for key, row in (("a", a), ("b", b)):
-            card[key] = {k: row.get(k) for k in ("id", "utdrag", "stem", "sida", "nr", "status")}
-        result.append(card)
-    return result
+        event = (found[0].get("handelse") or {}).get("namn") or "Okänd händelse"
+        if conflict["slag"] == "tid":
+            times.setdefault(event, {}).update({r["id"]: r for r in found})
+        else:
+            title = (f"{event}: samma vittne anger två platser" if conflict["slag"] == "plats"
+                     else "Olika signalement på samma person")
+            pairs.append({"slag": conflict["slag"], "rubrik": title,
+                          "skal": conflict["skal"], "rader": found})
+    groups = []
+    for event, members in times.items():
+        ordered = sorted(members.values(), key=_kvallsordning)
+        groups.append({"slag": "tid", "skal": "", "rader": ordered,
+                       "rubrik": f"{event}: {len(ordered)} uppgifter om tiden, "
+                                 f"{ordered[0]['tid_fran']}–{ordered[-1]['tid_till']}"})
+    groups.sort(key=lambda g: -len(g["rader"]))
+    return groups + pairs
 
 
 def witness_groups(witnesses: list[dict]) -> list[dict]:

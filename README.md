@@ -185,7 +185,8 @@ Referenserna i svaret öppnar sidan i läsvyn.
 
 **Mordnatten** öppnar med en tidslinje och en karta över observationerna. Välj en
 händelse, en person eller ett vittne för att avgränsa urvalet. **Motsägelser** har en
-egen vy, med samma filter och båda källorna för varje par. **Händelser** visar
+egen vy: olika klockslag för samma händelse samlas i en lista, och ett vittne
+jämförs med sina egna uppgifter om platsen. Filtren är desamma. **Händelser** visar
 mordnattens ankarhändelser med sina belägg, där varje beläggs källtext visas direkt med citatet markerat. Där
 rättar du tider, lägger till belägg (sök eller ange sidan, klistra in citatet)
 och lägger till eller tar bort händelser. Observationer kan du godkänna, avvisa och
