@@ -44,8 +44,10 @@ from ontologi.view import (  # noqa: E402
 from web_log import get_logger  # noqa: E402
 
 LOG = get_logger("mordnatten")
-OFFLINE = "Kunskapsgrafen svarar inte — starta den i Admin → Databas."
-VYER = ["Händelser", "Översikt", "Granskning", "Identiteter"]
+OFFLINE = ("Kunskapsgrafen svarar inte — starta den i Admin → Databas. "
+           "Vyn Händelser fungerar även utan den.")
+OVERSIKT, MOTSAGELSER = "Tidslinje och karta", "Motsägelser"
+VYER = [OVERSIKT, MOTSAGELSER, "Händelser", "Granskning", "Identiteter"]
 
 
 def _source(row: dict, namn: str = "") -> None:
@@ -109,19 +111,19 @@ def _timeline(rows: list[dict]) -> str | None:
     chart = alt.Chart(pd.DataFrame(frame)).encode(
         x=alt.X("start:T", title="Klockslag", axis=alt.Axis(format="%H:%M"),
                 scale=alt.Scale(domain=[datetime(1986, 2, 28, 23), datetime(1986, 2, 28, 23, 40)])),
-        y=alt.Y("handelse:N", title="Händelse", sort=order),
+        y=alt.Y("handelse:N", title=None, sort=order, axis=alt.Axis(labelLimit=260)),
         tooltip=["id:N", "vittne_text:N", "status:N", alt.Tooltip("tid_text:N", title="Tid")],
     )
     selection = alt.selection_point(name="observation", fields=["id"], nearest=True)
-    intervals = chart.mark_rule(color="#6688aa").encode(x2="slut:T")
+    intervals = chart.mark_rule(color="#6688aa", clip=True).encode(x2="slut:T")
     # ogranskad: vit; maskinkontrollerad: halvfylld (ljusblå); mänskligt godkänd: fylld.
-    points = chart.mark_point(size=100, filled=True, stroke="#234f78").encode(
-        fill=alt.Fill("markering:N", legend=alt.Legend(title="Granskning"),
+    points = chart.mark_point(size=100, filled=True, stroke="#234f78", clip=True).encode(
+        fill=alt.Fill("markering:N", legend=alt.Legend(title=None, orient="top"),
                       scale=alt.Scale(domain=[OGRANSKAD, MASKINKONTROLLERAD, GODKAND],
                                       range=["white", "#9bb8d3", "#234f78"]))
     ).add_params(selection)
     revision = st.session_state.get("mordnatten_chart_revision", 0)
-    event = st.altair_chart(intervals + points, width="stretch", on_select="rerun",
+    event = st.altair_chart((intervals + points).properties(height=60 + 34 * len(order)), width="stretch", on_select="rerun",
                            key=f"mordnatten_timeline_{revision}", selection_mode="observation")
     st.caption("Vit = ogranskad · ljusblå = maskinkontrollerad (kontrollerad av regler och en andra "
                "modell, inte av människa) · fylld = mänskligt godkänd eller rättad.")
@@ -471,7 +473,7 @@ def _spegla_vy() -> None:
 
 
 def _vyval() -> str:
-    """Rita vyvalet; en avmarkerad kontroll ger Händelser.
+    """Rita vyvalet; en avmarkerad kontroll ger den första vyn.
 
     Startvärdet sätts via session state i stället för ``default`` — båda samtidigt
     ger Streamlits varning om dubbla startvärden.
@@ -484,6 +486,38 @@ def _vyval() -> str:
                                 label_visibility="collapsed") or VYER[0]
     LOG.debug("Vald vy: %s", mode)
     return mode
+
+
+def _render_contradictions(visible: list[dict], all_rows: dict[str, dict],
+                           people: dict[str, str], selected_people: list[str]) -> None:
+    """Uppgifter som säger emot varandra, med båda källorna under varandra."""
+    cards = contradiction_cards(queries.find_contradictions(visible), all_rows)
+    st.caption(f"{len(cards)} motsägelser i urvalet")
+    if not cards:
+        st.info("Inga motsägelser hittades i urvalet.")
+    page = 1
+    if len(cards) > 10:
+        pages = (len(cards) + 9) // 10
+        if st.session_state.get("mordnatten_conflict_page", 1) > pages:
+            st.session_state["mordnatten_conflict_page"] = 1
+        page = st.number_input("Motsägelsesida", min_value=1, max_value=pages,
+                               step=1, key="mordnatten_conflict_page")
+    for card in cards[(page - 1) * 10:page * 10]:
+        with st.container(border=True):
+            st.markdown(f"**{card['slag']}** — {card['skal']}")
+            for side, column in zip(("a", "b"), st.columns(2, gap="large"), strict=True):
+                with column:
+                    _source(card[side])
+    st.subheader("Spridning per nyckelperson")
+    for pid in selected_people or list(people):
+        spread = queries.spridning(visible, pid)
+        if spread:
+            st.write(people[pid])
+            for kind, values in spread.items():
+                st.write(kind)
+                for value in values:
+                    st.write(value["varde_text"])
+                    _source(all_rows[value["observation_id"]])
 
 
 def _render(session, rows: list[dict], places: list[dict], cfg, mode: str) -> None:
@@ -512,9 +546,9 @@ def _render(session, rows: list[dict], places: list[dict], cfg, mode: str) -> No
     with st.sidebar:
         st.subheader("Filter")
         reviewed = st.checkbox("Bara granskade")
-        selected_events = st.multiselect("Händelse", list(events), format_func=lambda i: events[i])
-        selected_people = st.multiselect("Nyckelperson", list(people), format_func=lambda i: people[i])
-        selected_witnesses = st.multiselect("Vittne", [g["label"] for g in groups])
+        selected_events = st.multiselect("Händelse", list(events), format_func=lambda i: events[i], placeholder="Alla")
+        selected_people = st.multiselect("Nyckelperson", list(people), format_func=lambda i: people[i], placeholder="Alla")
+        selected_witnesses = st.multiselect("Vittne", [g["label"] for g in groups], placeholder="Alla")
         show_stale = st.checkbox("Visa inaktuella")
     witness_ids = {i for g in groups if g["label"] in selected_witnesses for i in g["observation_ids"]}
     visible = [r for r in active
@@ -527,6 +561,9 @@ def _render(session, rows: list[dict], places: list[dict], cfg, mode: str) -> No
     LOG.debug("Urval: hämtade=%d aktiva=%d visade=%d granskade=%s händelser=%s nyckelpersoner=%s vittnesgrupper=%d",
               len(rows), len(active), len(visible), reviewed, selected_events, selected_people,
               len(selected_witnesses))
+    if mode == MOTSAGELSER:
+        _render_contradictions(visible, all_rows, people, selected_people)
+        return
     if st.session_state.get("mordnatten_time_window") and st.button("Visa hela tidsfönstret"):
         st.session_state.pop("mordnatten_time_window", None)
         st.session_state["mordnatten_chart_revision"] = st.session_state.get("mordnatten_chart_revision", 0) + 1
@@ -541,50 +578,21 @@ def _render(session, rows: list[dict], places: list[dict], cfg, mode: str) -> No
             selected_row["tid_eff_fran"],
             selected_row.get("tid_eff_till") or selected_row["tid_eff_fran"])
     window = st.session_state.get("mordnatten_time_window")
-    map_column, conflict_column = st.columns(2)
-    with map_column:
-        st.subheader("Karta")
-        st.caption("Filtren delas. Tidslinjeklick avgränsar kartan till observationens tidsfönster; "
-                   "utan tidsurval har kartan en egen animation.")
-        map_rows = time_window_rows(visible, *window) if window else visible
-        if window:
-            st.caption(f"Kartans tidsfönster: {window[0]}–{window[1]}")
-        data = geojson_features(map_rows)
-        if data["features"]:
-            m = folium.Map(location=[59.337, 18.063], zoom_start=15)
-            TimestampedGeoJson(data, period="PT1M", duration="PT1M", auto_play=False,
-                               date_options="HH:mm").add_to(m)
-            st_folium(m, key=f"mordnatten_map_{window}", height=380, returned_objects=[])
-        else:
-            st.info("Inga tidsatta observationer med koordinater i urvalet.")
-    with conflict_column:
-        st.subheader("Motsägelser")
-        cards = contradiction_cards(queries.find_contradictions(visible), all_rows)
-        st.caption(f"{len(cards)} motsägelser i urvalet")
-        if not cards:
-            st.info("Inga motsägelser hittades i urvalet.")
-        page = 1
-        if len(cards) > 10:
-            pages = (len(cards) + 9) // 10
-            if st.session_state.get("mordnatten_conflict_page", 1) > pages:
-                st.session_state["mordnatten_conflict_page"] = 1
-            page = st.number_input("Motsägelsesida", min_value=1, max_value=pages,
-                                   step=1, key="mordnatten_conflict_page")
-        for card in cards[(page - 1) * 10:page * 10]:
-            with st.container(border=True):
-                st.markdown(f"**{card['slag']}** — {card['skal']}")
-                for side in ("a", "b"):
-                    _source(card[side])
-        st.subheader("Spridning per nyckelperson")
-        for pid in selected_people or list(people):
-            spread = queries.spridning(visible, pid)
-            if spread:
-                st.write(people[pid])
-                for kind, values in spread.items():
-                    st.write(kind)
-                    for value in values:
-                        st.write(value["varde_text"])
-                        _source(all_rows[value["observation_id"]])
+    st.subheader("Karta")
+    st.caption("Filtren delas. Tidslinjeklick avgränsar kartan till observationens tidsfönster; "
+               "utan tidsurval har kartan en egen animation.")
+    map_rows = time_window_rows(visible, *window) if window else visible
+    if window:
+        st.caption(f"Kartans tidsfönster: {window[0]}–{window[1]}")
+    data = geojson_features(map_rows)
+    if data["features"]:
+        m = folium.Map(location=[59.337, 18.063], zoom_start=15, scrollWheelZoom=False)
+        TimestampedGeoJson(data, period="PT1M", duration="PT1M", auto_play=False,
+                           date_options="HH:mm").add_to(m)
+        st_folium(m, key=f"mordnatten_map_{window}", height=480, use_container_width=True,
+                  returned_objects=[])
+    else:
+        st.info("Inga tidsatta observationer med koordinater i urvalet.")
     st.subheader("Observationer")
     if visible:
         ids = [r["id"] for r in visible]

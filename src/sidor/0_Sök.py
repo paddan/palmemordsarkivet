@@ -147,7 +147,11 @@ if st.session_state.get("sok_settings") != settings:
 # --- Träffarna: varje dokument en gång, med sina textavsnitt ------------------------------
 titles = [] if masked else title_matches(query, labels)
 docs = group_by_document(st.session_state["sok_hits"], titles)
-st.markdown(f"**{len(docs)} dokument**" if docs else "Inga träffar.")
+c_count, c_graph = st.columns([5, 1.4], vertical_alignment="center")
+c_count.markdown(f"**{len(docs)} dokument**" if docs else "Inga träffar.")
+with c_graph:
+    st.page_link("sidor/3_Graf.py", label="Sök i grafen", icon=":material/hub:",
+                 query_params={"q": query})
 
 
 def _render_document(doc: dict, number: int) -> None:

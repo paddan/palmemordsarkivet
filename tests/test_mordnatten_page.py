@@ -85,8 +85,8 @@ def page(monkeypatch):
     monkeypatch.setattr(ontologi, "queries", queries, raising=False)
     monkeypatch.setattr(ontologi, "review", review, raising=False)
     at = AppTest.from_file(str(PAGE))
-    # Händelser är standardvyn; testerna här gäller observationsvyerna och väljer sin vy.
-    at.session_state["mordnatten_vy"] = "Översikt"
+    # Testerna här gäller observationsvyerna och väljer sin vy.
+    at.session_state["mordnatten_vy"] = "Tidslinje och karta"
     return SimpleNamespace(at=at, calls=calls, rows=rows, viz=viz, queries=queries)
 
 
@@ -98,12 +98,10 @@ def observation_ids(at):
     return [label.rsplit(" · ", 1)[-1] for label in widget(at, "selectbox", "Observation").options]
 
 
-def test_page_draws_timeline_sources_and_contradictions_without_masked_name(page):
+def test_page_draws_timeline_and_sources_without_masked_name(page):
     at = page.at.run()
     assert not at.exception
     assert len(at.get("vega_lite_chart")) == 1
-    assert any("Motsägelser" in h.value for h in at.subheader)
-    assert any("23:21 mot 23:28" in m.value for m in at.markdown)
     assert "HEMLIGT NAMN" not in str(at)
     assert "d" in observation_ids(at)
 
@@ -267,10 +265,27 @@ def open_step(flow, label):
     return at
 
 
-def test_views_are_overview_review_identities(page):
+def test_views_start_with_timeline_and_map(page):
+    at = page.at
+    del at.session_state["mordnatten_vy"]
+    at.run()
+    vy = at.get("segmented_control")[0]
+    assert vy.options == ["Tidslinje och karta", "Motsägelser", "Händelser", "Granskning",
+                          "Identiteter"]
+    assert vy.value == "Tidslinje och karta"
+    assert "Tidslinje" in [h.value for h in at.subheader]
+    assert not any("Motsägelser" in h.value for h in at.subheader)
+
+
+def test_contradictions_have_their_own_view_with_the_same_filters(page):
     at = page.at.run()
-    assert at.get("segmented_control")[0].options == [
-        "Händelser", "Översikt", "Granskning", "Identiteter"]
+    widget(at, "multiselect", "Nyckelperson").set_value(["gm"]).run()
+    at.segmented_control(key="mordnatten_vy").set_value("Motsägelser").run()
+    assert not at.exception
+    assert widget(at, "multiselect", "Nyckelperson").value == ["gm"]
+    assert not at.get("vega_lite_chart")
+    widget(at, "multiselect", "Nyckelperson").set_value([]).run()
+    assert any("23:21 mot 23:28" in m.value for m in at.markdown)
 
 
 def test_review_step_counts_status_and_hides_reviewed(flow, monkeypatch):
@@ -327,7 +342,7 @@ def test_accept_suggestion_calls_correct_observation(flow):
 def test_filters_survive_view_switch(flow):
     at = open_step(flow, "② Granska")
     widget(at, "selectbox", "Anledning").set_value("osäkerhet").run()
-    at.get("segmented_control")[0].set_value("Översikt").run()
+    at.get("segmented_control")[0].set_value("Tidslinje och karta").run()
     at.get("segmented_control")[0].set_value("Granskning").run()
     assert widget(at, "selectbox", "Anledning").value == "osäkerhet"
     assert control(at, "mordnatten_flow_step").value == "② Granska"
@@ -437,6 +452,7 @@ def test_old_views_handle_relative_rows(page):
 def test_contradiction_list_is_paginated_and_shows_total(page):
     page.queries.find_contradictions = lambda _rs: [
         {"a": "a", "b": "b", "slag": "tid", "skal": f"Skillnad {i}"} for i in range(25)]
+    page.at.session_state["mordnatten_vy"] = "Motsägelser"
     at = page.at.run()
     assert any("25 motsägelser" in c.value for c in at.caption)
     assert len([m for m in at.markdown if "**tid**" in m.value]) == 10

@@ -136,6 +136,11 @@ def fetch_ego(session, norm: str, label: str, limit: int = 80) -> tuple[list[dic
 
 _LAYER_CYPHER = "MATCH (d:Dokument) WHERE d.arkiv IS NOT NULL RETURN d LIMIT 1"
 
+_COVERAGE_CYPHER = """
+MATCH (d:Dokument)
+RETURN count(d) AS totalt, count(CASE WHEN EXISTS { (d)-[:NÄMNER]->() } THEN 1 END) AS med
+"""
+
 _DOC_SEARCH_CYPHER = """
 MATCH (d:Dokument)
 WHERE d.arkiv IS NOT NULL
@@ -275,6 +280,12 @@ def normalize_uppslag_query(query: str) -> str:
 def document_layer_loaded(session) -> bool:
     """Finns dokumentlagret i grafen (minst ett ``Dokument`` med ``arkiv``)?"""
     return session.run(_LAYER_CYPHER).single() is not None
+
+
+def graph_coverage(session) -> tuple[int, int]:
+    """Antal dokument med minst en utläst person, plats eller organisation, och alla dokument."""
+    row = session.run(_COVERAGE_CYPHER).single()
+    return int(row["med"]), int(row["totalt"])
 
 
 def search_documents(session, query: str, limit: int = 20) -> list[dict]:

@@ -182,13 +182,13 @@ Referenserna i svaret öppnar sidan i läsvyn.
 
 ### Mordnatten
 
-**Mordnatten** öppnar i vyn **Händelser**: mordnattens ankarhändelser med
-sina belägg, där varje beläggs källtext visas direkt med citatet markerat. Där
+**Mordnatten** öppnar med en tidslinje och en karta över observationerna. Välj en
+händelse, en person eller ett vittne för att avgränsa urvalet. **Motsägelser** har en
+egen vy, med samma filter och båda källorna för varje par. **Händelser** visar
+mordnattens ankarhändelser med sina belägg, där varje beläggs källtext visas direkt med citatet markerat. Där
 rättar du tider, lägger till belägg (sök eller ange sidan, klistra in citatet)
-och lägger till eller tar bort händelser. Övriga vyer visar observationer med
-källutdrag och PDF-länkar på en tidslinje och karta. Välj en händelse eller ett vittne för att avgränsa urvalet.
-Vyn visar möjliga motsägelser i tid, plats och signalement. Du kan godkänna,
-avvisa och rätta observationer direkt i vyn.
+och lägger till eller tar bort händelser. Observationer kan du godkänna, avvisa och
+rätta direkt under tidslinjen.
 
 I alla granskningsvyer visas citatet markerat mitt i sidans text (hela sidan går
 att fälla ut), och **Öppna PDF** öppnar OCR-PDF:en på rätt sida med citatet
@@ -211,7 +211,9 @@ Använd PDF-länken för att kontrollera uppgiften mot källsidan.
 
 ### Graf
 
-En **Graf**-sida visualiserar kunskapsgrafen: sök en person, plats eller
+Grafen öppnas med *Visa i grafen* från ett dokument, *Sök i grafen* från en sökning
+eller Flöden → Kunskapsgraf. Överst står hur många av arkivets dokument den bygger på.
+Sidan visualiserar kunskapsgrafen: sök en person, plats eller
 organisation och utforska dess nätverk av relationer och källdokument som ett
 interaktivt ego-nätverk — dubbelklicka en nod för att fälla ut dess grannskap
 eller öppna ett källdokument. Samma graf kan även visas till ett svar i

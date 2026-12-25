@@ -78,7 +78,9 @@ def _bygg(monkeypatch, tmp_root: Path, *, graf: bool) -> SimpleNamespace:
 
     monkeypatch.setattr(viz, "resolve_password", lambda: "test" if graf else None)
     monkeypatch.setattr(viz, "connect", connect)
-    return SimpleNamespace(at=AppTest.from_file(str(PAGE), default_timeout=30),
+    at = AppTest.from_file(str(PAGE), default_timeout=30)
+    at.session_state["mordnatten_vy"] = "Händelser"  # sidan öppnar annars i tidslinjen
+    return SimpleNamespace(at=at,
                            synkar=synkar, sokningar=sokningar, saknade=saknade)
 
 
@@ -96,7 +98,7 @@ def widget(at, kind, label):
     return next(w for w in getattr(at, kind) if w.label == label)
 
 
-def test_handelser_is_default_view_and_works_without_graph(app_utan_graf):
+def test_handelser_works_without_graph(app_utan_graf):
     at = app_utan_graf.at.run()
     assert not at.exception
     assert at.segmented_control(key="mordnatten_vy").value == "Händelser"
@@ -106,10 +108,11 @@ def test_handelser_is_default_view_and_works_without_graph(app_utan_graf):
 
 def test_other_views_still_report_offline_graph(app_utan_graf):
     at = app_utan_graf.at.run()
-    at.segmented_control(key="mordnatten_vy").set_value("Översikt").run()
+    at.segmented_control(key="mordnatten_vy").set_value("Tidslinje och karta").run()
     assert any("Admin → Databas" in e.value for e in at.error)
-    at.segmented_control(key="mordnatten_vy").set_value(None).run()
-    assert not at.error  # avmarkering faller tillbaka på Händelser
+    assert any("Händelser" in e.value for e in at.error)  # vyn som fungerar ändå
+    at.segmented_control(key="mordnatten_vy").set_value("Händelser").run()
+    assert not at.error
 
 
 def test_obelagd_event_is_flagged(app, tmp_root):

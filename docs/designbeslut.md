@@ -661,8 +661,9 @@ observationer i en separat lista. `src/karta.py` bygger tidsanimerad GeoJSON.
 Migration 17 tar bara bort tomma tabeller från den gamla kartmodellen.
 
 **Händelser med belägg (`ontologi/handelser_store.py`, `handelser_ui.py`, `source_view.py`, `sidtext.py`)**:
-vyn *Händelser* på Mordnatten-sidan (förvald i den segmenterade kontrollen
-Händelser | Översikt | Granskning | Identiteter) låter ägaren rätta
+vyn *Händelser* på Mordnatten-sidan (i den segmenterade kontrollen
+Tidslinje och karta | Motsägelser | Händelser | Granskning | Identiteter; tidslinjen är förvald
+sedan 2026-12-25, eftersom sidan ska visa kvällen innan den ber om rättningar) låter ägaren rätta
 ankarhändelsernas tider och knyta belägg till dem. **JSON-filen är sanningen**: sidan skriver
 `data/ontologi/ankarhandelser.json` atomärt och jämför filens hash mot den som formuläret
 byggde på — har filen ändrats utomhus avbryts sparandet med `HandelserKonflikt` i stället för

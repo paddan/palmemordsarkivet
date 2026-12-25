@@ -81,12 +81,30 @@ def _document_layer_loaded() -> bool:
 
 
 if not _document_layer_loaded():
-    st.info("Dokumentnoderna är inte inlästa — kör Ladda dokumentnoder i Admin.")
+    st.info("Dokumentnoderna är inte inlästa — kör Ladda dokumentnoder i Flöden → Kunskapsgraf.")
 
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _coverage() -> tuple[int, int]:
+    with driver.session() as s:
+        med, totalt = viz.graph_coverage(s)
+        return med, totalt
+
+
+analysed, total_docs = _coverage()
+st.caption(f"Grafen bygger på {analysed:,} av {total_docs:,} dokument. ".replace(",", " ")
+           + "I de övriga har personer och relationer inte plockats ut än, så att något saknas "
+             "här betyder inte att det saknas i arkivet.")
+st.page_link("sidor/11_Flöden.py", label="Plocka ut fler personer och relationer",
+             icon=":material/account_tree:", query_params={"flode": "graf"})
+
+if "graf_q" not in st.session_state:  # Sök länkar hit med ?q=
+    st.session_state["graf_q"] = st.query_params.get("q", "")
+query = st.text_input("Sök i grafen", key="graf_q",
+                      placeholder="Namn (en del räcker), plats, dokument eller uppslag")
 
 with st.sidebar:
-    st.header("Sök")
-    query = st.text_input("Namn (del räcker)", placeholder="t.ex. Engström")
+    st.header("Visning")
     max_nodes = st.slider("Max grannar", 10, 150, 80,
                           help="Tak på antal relationsrader som hämtas runt entiteten.")
     graph_height = st.slider("Grafhöjd (px)", 400, 1400, 660, step=20,
@@ -98,7 +116,7 @@ linked_centers = _casebook_ui.decode_graph_centers_param(
 use_linked_centers = bool(linked_centers) and not query.strip()
 
 if not query.strip() and not use_linked_centers:
-    st.info("Skriv ett namn i sidofältet för att rita nätverket.")
+    st.info("Skriv ett namn för att rita nätverket.")
     st.stop()
 
 if use_linked_centers:
@@ -186,11 +204,13 @@ with st.sidebar:
         st.rerun()
 
 center_names = ", ".join(f"{c['namn']} ({c['label']})" for c in view_centers)
-st.caption(f"**{center_names}** — {len(nodes)} noder, {len(edges)} kanter")
+st.caption(f"**{center_names}** — {len(nodes)} noder, {len(edges)} kanter"
+           + (f" · nämns i {'minst ' if len(all_docs) >= max_nodes else ''}{len(all_docs)} dokument"
+              if all_docs else ""))
 
 if doc_view and newest["label"] == "Dokument":
     if doc_props is None:
-        st.warning("Dokumentet finns inte i dokumentlagret — kör Ladda dokumentnoder i Admin.")
+        st.warning("Dokumentet finns inte i dokumentlagret — kör Ladda dokumentnoder i Flöden → Kunskapsgraf.")
     else:
         with st.container(border=True):
             for etikett, varde in viz.document_meta_rows(doc_props):

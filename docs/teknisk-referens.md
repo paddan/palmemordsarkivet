@@ -1481,7 +1481,7 @@ Ett förändrat underlag kräver en ny förhandsvisning. Vittnesfiltret bygger
 bekräftade grupper från godkända länkar. En avvisad koppling hindrar även en
 indirekt sammanslagning. Namnträffar visas som förslag i identitetsvyn.
 
-Händelser, Översikt, Granskning och Identiteter väljs med en segmenterad kontroll överst.
+Vyn väljs med en segmenterad kontroll överst.
 Granskning har tre steg (se *Maskinkontroll av mordnatten* nedan): ① Förbered,
 ② Granska och ③ Kontrollera kvalitet. Granskningskön (steg ②) prioriterar
 motsägelser, citerade sidor, maskinförslag, osäkerhet och oklara tillskrivningar,
@@ -1501,8 +1501,8 @@ sammanställningen. Granskning i stickprovet använder ordinarie grafbeslut för
 den valda extraktionsversionen. Stickprovet visar också felandelen per
 (modell, kontrollversion) mot spärrgränsen.
 
-Vyerna väljs med en segmenterad kontroll: **Händelser** (förvald), Översikt,
-Granskning och Identiteter. **Händelser** (`src/ontologi/handelser_ui.py`)
+Vyerna väljs med en segmenterad kontroll: **Tidslinje och karta** (förvald),
+Motsägelser, Händelser, Granskning och Identiteter. De två första delar filtren i sidofältet. **Händelser** (`src/ontologi/handelser_ui.py`)
 visar ankarhändelserna med belägg. Där rättar du tider och lägger till eller tar bort
 belägg. Källtexten visas direkt i sidan med citatet markerat och en länk till PDF:en
 (`src/ontologi/source_view.py`). Sparandet skriver `ankarhandelser.json` atomärt och
@@ -1515,7 +1515,7 @@ via `ontologi.queries`. Tidslinjen omfattar 23.00–23.40 och kartans
 tidsanimering visar observationer med tid och koordinater. Observationer med
 ofullständiga uppgifter kan granskas via listan.
 
-**Källan i alla granskningsvyer** (Översikt, Motsägelser, Granskning — kön i
+**Källan i alla granskningsvyer** (Tidslinje och karta, Motsägelser, Granskning — kön i
 steg ② och stickprovet i steg ③ —, Identiteter och Händelser) ritas av `source_view.render_source`:
 citatet visas markerat med åtta rader före och efter, hela sidan ligger i den
 hopfällda sektionen *Hela sidan*, och en rad anger på vilken rad citatet står.
@@ -2033,7 +2033,9 @@ maskinkontrollerade och i kön, spärrens läge och nästa steg: okontrollerade 
 
 ### Utforska i webgränssnittet
 
-Webgränssnittet (`.venv/bin/python scripts/web.py`) har en **Graf**-sida i sidofältet. Sök en person,
+Webgränssnittet (`.venv/bin/python scripts/web.py`) har en grafsida, som öppnas från ett dokument (*Visa i grafen*),
+en sökning (*Sök i grafen*, `?q=`) eller Flöden → Kunskapsgraf. Överst står hur många dokument grafen
+bygger på (`viz.graph_coverage`: dokument med minst en `NÄMNER`-kant). Sök en person,
 plats eller organisation så ritas dess nätverk (relationer + dokument som
 nämner den) som en interaktiv graf, och källdokumenten listas med
 PDF-knappar. Kräver att Neo4j är igång (`.venv/bin/python scripts/neo4j.py`) och grafen laddad
@@ -2417,7 +2419,7 @@ nollställning), **LLM-profiler** och **Inställningar** (sökvägar och prompta
 | `src/page_review.py` → `src/sidor/9_Sidgranskning.py` | Sidgranskning: PDF-sida bredvid text/Markdown/layout/blankettfält, omskanning och återställning via `rescan-page` |
 | `src/pdf_repair.py` | Reservväg för PDF-sidor som PDFium inte kan ladda: läser dem ur en tillfällig qpdf-lagad kopia (`open_pdf`) |
 | `src/compare.py` | Vittnesjämförelse (korsförhörsläge — letar motstridiga uppgifter) |
-| `src/ontologi/view.py` → `src/sidor/7_Mordnatten.py` | Tidslinje, karta, motsägelser och vyerna Händelser, Översikt, Granskning och Identiteter |
+| `src/ontologi/view.py` → `src/sidor/7_Mordnatten.py` | Tidslinje, karta, motsägelser och vyerna Händelser, Granskning och Identiteter |
 | `src/ontologi/citat.py` | Citatmatchning mot OCR-text (avstavning, skräptecken, enstaka felläsningar); ger sidans egen text för träffen |
 | `src/ontologi/tider.py` (+ `data/ontologi/tidsmarginaler.json`) | Härledning av relativa tider ur ankarhändelsens fönster och marginaler; sparas aldrig |
 | `src/ontologi/titelnamn.py` | Personnamn ur dokumenttiteln (hellre `None`), `liknar` och `bestam_namn` för vittnets namn och namnkälla |

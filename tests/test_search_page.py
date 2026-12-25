@@ -46,6 +46,19 @@ def miljo(tmp_path, monkeypatch):
     conn.close()
 
 
+def test_search_can_continue_in_the_graph(miljo):
+    _sok(_kor(), "walkie")
+    assert ("sidor/3_Graf.py", {"q": "walkie"}) in miljo["links"]
+
+
+def test_saved_pages_are_marked(miljo):
+    at = _sok(_kor(), "walkie")
+    next(b for b in at.button if b.key == "sok_mark_0").click().run()
+    assert next(b for b in at.button if b.key == "sok_mark_0").label == "✓ I pärmen"
+    assert next(b for b in at.button if b.key == "sok_mark_1").label != "✓ I pärmen"
+    assert len(db.list_source_bookmarks(miljo["conn"])) == 1
+
+
 def _kor(**params: str) -> AppTest:
     at = AppTest.from_file(str(SIDA), default_timeout=60)
     for key, value in params.items():
@@ -116,7 +129,7 @@ def test_bookmark_hit(miljo):
 
 def test_document_with_title_and_text_match_is_listed_once(miljo):
     at = _sok(_kor(), "walkie-talkie")
-    assert [link for link in miljo["links"][-3:] if link[1]["doc"] == STEM] == [
+    assert [link for link in miljo["links"][-3:] if link[1].get("doc") == STEM] == [
         ("sidor/10_Läs.py", {"doc": STEM, "page": "3"})]
     captions = [c.value for c in at.caption]
     assert "Träff i titel och text" in captions

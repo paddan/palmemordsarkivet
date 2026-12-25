@@ -148,9 +148,14 @@ def decode_graph_centers_param(
 
 
 def bookmark_source_button(conn, source: dict, key: str) -> None:
-    """Rendera knapp som sparar en källa som bokmärke."""
+    """Knapp som sparar en källsida i pärmen; en sparad sida visas som sparad."""
     payload = source_bookmark_payload(source)
     if not payload["source"]:
+        return
+    saved = {(b["source"], b["page"]) for b in _state_db.list_source_bookmarks(conn, limit=10_000)}
+    if (payload["source"], payload["page"]) in saved:
+        st.button("✓ I pärmen", key=key, use_container_width=True, disabled=True,
+                  help="Sidan är sparad. Ta bort den under Pärm → Bokmärken.")
         return
     if st.button("Bokmärk", key=key, use_container_width=True):
         _state_db.record_source_bookmark(conn, **payload)
