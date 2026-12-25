@@ -92,9 +92,11 @@ def _log_repair(message: str) -> None:
     print(f"  [pdf-repair] {message}", file=sys.stderr)
 
 
-def render_pages(pdf_path: Path, dpi: int):
+def render_pages(pdf_path: Path, dpi: int, needed: Callable[[int], bool] | None = None):
     """Rendera dokumentets sidor i ordning som ``(sidnummer, PIL-bild)``.
 
+    Med ``needed`` renderas bara sidorna den säger ja till; övriga ges med bilden
+    ``None``, så att anroparen ändå kan räkna och logga dem.
     En sida PDFium inte kan ladda läses ur en qpdf-lagad kopia
     (``pdf_repair``); går inte heller det loggas sidan och hoppas över.
     """
@@ -103,6 +105,9 @@ def render_pages(pdf_path: Path, dpi: int):
     from pdf_repair import open_pdf
     with open_pdf(pdf_path, on_repair=_log_repair) as pdf:
         for i in range(len(pdf)):
+            if needed is not None and not needed(i + 1):
+                yield i + 1, None
+                continue
             try:
                 page = pdf.page(i + 1)
                 yield i + 1, page.render(scale=dpi / 72).to_pil()
@@ -687,8 +692,15 @@ def run_ocr_pages(
     identity: str | None = None
     if vision_profile is not None:
         identity = f"llm-vision:{vision_profile.name}:{vision_profile.model}"
+
+    def to_read(page_num: int) -> bool:
+        """Om sidan ska OCR:as; bara de sidorna renderas."""
+        if only_pages is not None and page_num not in only_pages:
+            return False
+        return force or not state_db.page_exists(conn, pdf.stem, page_num)
+
     with contextlib.ExitStack() as stack:
-        for page_num, image in render_pages(pdf, dpi):
+        for page_num, image in render_pages(pdf, dpi, to_read):
             ctx.check_cancelled()
             n_total += 1
             if only_pages is not None and page_num not in only_pages:
@@ -778,11 +790,16 @@ def run_ocr_pages(
                     # Under --force skrivs den färska renderingen alltid: en kvarlämnad
                     # PNG (kanske med annan DPI) får aldrig läsas i stället för den nya.
                     if force or not png_path.exists():
-                        image.save(str(png_path))
-                    if engine == "vision":
-                        text = ocr_vision(png_path)
-                    else:
-                        text = ocr_tesseract(png_path, langs)
+                        # Nivå 1: samma pixlar, men skrivs på en tredjedel av tiden.
+                        image.save(str(png_path), compress_level=1)
+                    try:
+                        if engine == "vision":
+                            text = ocr_vision(png_path)
+                        else:
+                            text = ocr_tesseract(png_path, langs)
+                    finally:
+                        if force:  # läses aldrig igen, och är flera megabyte
+                            png_path.unlink(missing_ok=True)
                     if redaction_blocks:
                         text = _merge_redaction_markers(
                             text, redaction_blocks, image.height

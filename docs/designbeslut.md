@@ -11,6 +11,23 @@ processpoolerna (`detect-redactions`, `merge-wpu`) använder `cpu_jobs()`, och
 LLM-stegen har fast 4 — de är nätverksbundna. `JOBS`/`PER_FILE_JOBS` i miljön går
 före. Hårdkoda inte en ny CPU-bunden standard.
 
+**OCR-stegets hastighet (`src/operations/tesseract.py`, `ocrmypdf_plugin.py`)**:
+dokumenten med flest sidor körs först (`_longest_first`), annars blir ett långt dokument
+ensamt kvar på två kärnor i slutet. Är filerna färre än `--jobs` delar de på alla kärnor.
+`ocrmypdf_plugin.py` laddas med `--plugin` och tar bort dubbelarbete i OCRmyPDF:
+upprätningen räknades ut två gånger per sida, och mellanbilder som slängs direkt packades
+hårt. Tillägget körs i OCRmyPDF:s egen Python och får inte importera något ur projektet.
+Det ändrar interna funktioner i OCRmyPDF, så det används bara i första försöket; de
+följande försöken går utan. `test_plugin_gives_the_same_text_and_page_image` jämför text
+och sidbild med och utan tillägget: kör det efter en uppgradering av OCRmyPDF. Mätt på
+39 dokument med 131 sidor: 82 s före, omkring 40 s efter, samma text i alla 39. Provat och bortvalt:
+`--no-use-threads` (låste sig) och `--output-type pdf` (snabbare, men 3 av 39 texter ändrades).
+
+**Blandade PDF:er**: en PDF med gott textlager kopieras utan OCR, men sidor utan text OCR:as
+(`_read_image_pages`, läget `mixed`). Textlagersidorna behåller originalets text. `--deskew`
+används inte där, eftersom det bygger om sidbilderna (137 sidor: 60 MB i stället för 10 MB,
+utan fler lästa sidor). Tidigare kopierades filen rakt av och bildsidorna blev tomma.
+
 - Endast ett aktivt skrivande jobb åt gången — `admin_jobs.active_slot` är atomisk via partiellt unikt index; all jobb-SQL ligger i `src/db/` (`jobs.py`).
 - Workern startas fristående (`start_new_session=True`) och överlever webbläsare/Streamlit-omstarter. Heartbeat skrivs var 5:e sekund; heartbeat äldre än 15 s utan levande process → `interrupted`.
 - Hemliga parametrar (API-nycklar, token, lösenord) sparas aldrig i `params_json` eller loggar; bakgrundsjobb läser dem ur processmiljön, och kommandorader redigeras före loggning.

@@ -232,6 +232,11 @@ respektive 16. LLM-stegen (`llm-correct`, `extract-entities`,
 `ocr` och `run-pipeline` också används för maskeringsdetekteringen och
 `merge-wpu` inne i OCR-steget.
 
+Dokumenten med flest sidor OCR:as först, och är filerna färre än `--jobs` delar de på
+alla kärnor. OCRmyPDF laddar tillägget `src/operations/ocrmypdf_plugin.py`, som tar bort
+dubbelarbete utan att ändra text eller sidbild. En PDF som redan har text kopieras, men
+sidor i den som saknar text OCR:as (`text-finns, N bildsidor→ocr` i loggen).
+
 Maskeringsdetekteringen skriver om textfilen när den infogar `[MASKAD]` och
 uppdaterar då `pdf_files.text_mtime`, så att normalisering, kvalitetspoäng och
 Surya-redo ser ändringen. Normaliseringen tar dessutom med en fil vars mtime på

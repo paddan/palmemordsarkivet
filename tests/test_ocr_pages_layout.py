@@ -81,7 +81,7 @@ def setup(tmp_path, monkeypatch):
     pdf.write_bytes(b"%PDF-1.7")
     images: dict[int, Image.Image] = {}
     monkeypatch.setattr(
-        ocr_pages, "render_pages", lambda path, dpi: iter(sorted(images.items()))
+        ocr_pages, "render_pages", lambda path, dpi, needed=None: iter(sorted(images.items()))
     )
 
     def run(worker, **kwargs):
@@ -290,7 +290,7 @@ sys.path.insert(0, {src!r})
 sys.path.insert(0, {root!r})
 import ocr_pages, surya_client
 surya_client.WORKER_PATH = Path({worker!r})
-ocr_pages.render_pages = lambda path, dpi: iter([(1, Image.new("RGB", (50, 50), "white"))])
+ocr_pages.render_pages = lambda path, dpi, needed=None: iter([(1, Image.new("RGB", (50, 50), "white"))])
 sys.argv = ["ocr_pages.py", "--in", {pdf!r}, "--out-dir", {out!r},
             "--engine", "surya-layout", "--no-detect-redactions"]
 sys.exit(ocr_pages.main())

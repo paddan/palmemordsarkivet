@@ -80,7 +80,7 @@ def images(monkeypatch) -> dict[int, Image.Image]:
     """Färdiga sidbilder i stället för en renderad PDF (en vit sida som standard)."""
     pages = {1: Image.new("RGB", (200, 400), "white")}
     monkeypatch.setattr(
-        ocr_pages, "render_pages", lambda path, dpi: iter(sorted(pages.items()))
+        ocr_pages, "render_pages", lambda path, dpi, needed=None: iter(sorted(pages.items()))
     )
     return pages
 
@@ -288,3 +288,42 @@ def test_invalid_input_stops_before_ocr(bad, engines, images, run) -> None:
 
     assert rc == 1
     assert engines.commands == [] and rows == {}
+
+
+def test_only_the_pages_to_read_are_rendered(engines, run, tmp_path, monkeypatch) -> None:
+    """Rendering i 300 dpi av alla sidor i ett långt dokument tog längre tid än
+    OCR:en när bara någon enstaka sida skulle läsas."""
+    import pypdfium2 as pdfium
+
+    pdf = tmp_path / "lang.pdf"
+    doc = pdfium.PdfDocument.new()
+    for _ in range(4):
+        doc.new_page(200, 300)
+    doc.save(str(pdf))
+    rendered: list[int] = []
+    render = pdfium.PdfPage.render
+
+    def spy(page, **kwargs):
+        rendered.append(1)
+        return render(page, **kwargs)
+
+    monkeypatch.setattr(pdfium.PdfPage, "render", spy)
+    engines.texts = {"page-003.png": "sida tre", "page-004.png": "sida fyra"}
+
+    run("tesseract", inp=pdf, pages="3")
+    rc, rows = run("tesseract", inp=pdf, pages="3,4")
+
+    assert rc == 0
+    assert sorted(rows) == [3, 4]
+    assert len(rendered) == 2
+
+
+def test_rescan_leaves_no_page_images_behind(engines, images, run, tmp_path) -> None:
+    """Under --force läses bilden aldrig igen; annars lämnar en massomskanning
+    flera megabyte per sida på disken."""
+    engines.texts = {"page-001.png": "läst"}
+
+    rc, rows = run("tesseract", pages="1", force=True)
+
+    assert (rc, rows[1]["text"]) == (0, "läst")
+    assert not (tmp_path / "pages" / "doc" / "page-001.png").exists()

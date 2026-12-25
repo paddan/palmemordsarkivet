@@ -488,7 +488,7 @@ def pages_run(tmp_path, monkeypatch):
     pdf.write_bytes(b"%PDF-1.7")
     monkeypatch.setattr(
         ocr_pages, "render_pages",
-        lambda path, dpi: iter([(1, Image.new("RGB", (50, 50), "white")),
+        lambda path, dpi, needed=None: iter([(1, Image.new("RGB", (50, 50), "white")),
                                 (2, Image.new("RGB", (50, 50), "white"))]),
     )
     answers: dict[str, object] = {"text": "ny"}

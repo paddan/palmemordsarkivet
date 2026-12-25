@@ -53,7 +53,7 @@ def setup(tmp_path, monkeypatch):
     pdf.write_bytes(b"%PDF-1.7")
     images: dict[int, Image.Image] = {}
     monkeypatch.setattr(
-        ocr_pages, "render_pages", lambda path, dpi: iter(sorted(images.items()))
+        ocr_pages, "render_pages", lambda path, dpi, needed=None: iter(sorted(images.items()))
     )
     loaded: list[str] = []
 
