@@ -67,6 +67,7 @@ RETURN o.id AS id, o.status AS status, o.granskad_at AS granskad_at,
        CASE WHEN v IS NULL THEN null ELSE
          {id: v.id, namn: v.namn, kategori: v.kategori, roll: v.roll,
           namn_kalla: v.namn_kalla, namn_ocr: v.namn_ocr,
+          namn_original: v.original_namn,
           typ: CASE WHEN v:MaskadUppgift THEN 'maskad' ELSE 'vittne' END} END AS vittne,
        vittneskopplingar, samma_uppgift, s.stem AS stem, s.sida AS sida, d.nr AS nr, d.titel AS titel,
        personer, egenskaper, kandidater
@@ -103,6 +104,7 @@ def fetch_observations(
             witness["namn"] = None if masked else witness.get("namn")
             # Sidans stavning av ett maskat vittne får aldrig nå läsaren.
             witness["namn_ocr"] = None if masked else witness.get("namn_ocr")
+            witness["namn_original"] = None if masked else witness.get("namn_original")
             witness["namn_kalla"] = None if masked else witness.get("namn_kalla")
             witness["samma_person"] = [] if masked else [
                 dict(link) for link in row.get("vittneskopplingar", []) if link

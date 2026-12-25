@@ -196,7 +196,9 @@ I alla granskningsvyer visas citatet markerat mitt i sidans text (hela sidan gå
 att fälla ut), och **Öppna PDF** öppnar OCR-PDF:en på rätt sida med citatet
 gulmarkerat. **Identiteter** samlar vittnesposter med samma eller liknande namn
 ("Engström" och "Stig Engström"); varje post godkänns eller avvisas för sig mot en
-referenspost, och listan visar hur många beslut som återstår per grupp.
+referenspost, och listan visar hur många beslut som återstår per grupp. Där rättar du också
+ett namn som OCR har läst fel (**Rätta namn**) och flyttar iakttagelser som hamnat på fel person
+(**Byt vittne**).
 **Granskning** leder dig genom tre steg: ① *Förbered* låter regler och en andra
 LLM-modell maskinkontrollera de ogranskade observationerna mot källsidan
 (`./verify_mordnatten.sh`), ② *Granska* visar en post i taget med maskinens förslag,

@@ -37,6 +37,8 @@ def witness_text(row: dict) -> str:
     if not namn:
         return "okänt vittne"
     kalla, ocr = witness.get("namn_kalla"), witness.get("namn_ocr")
+    if original := witness.get("namn_original"):
+        return f"{namn} (rättat; läst som: {original})"
     if kalla == "titel" and ocr and ocr != namn:
         return f"{namn} (ur titeln; OCR: {ocr})"
     if kalla == "sida":

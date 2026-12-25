@@ -149,6 +149,7 @@ RETURN count(s) AS finns
 _TA_BORT_OGRANSKADE_CYPHER = cypher("""
 MATCH (o:Observation)-[:KÄLLA]->(:Sida {id: $sid})
 WHERE o.extraktion_hash <> $hash AND o.status IN $omextraherbara
+  AND o.vittne_rattat_at IS NULL
   AND NOT EXISTS {
     MATCH (o)-[:OBSERVERADE]->(:ObserveradPerson)-[r:KAN_VARA]->(:Nyckelperson)
     WHERE r.status IN @LANKBESLUT
@@ -165,7 +166,7 @@ RETURN size(os) AS n
 _MARKERA_INAKTUELLA_CYPHER = cypher("""
 MATCH (o:Observation)-[:KÄLLA]->(:Sida {id: $sid})
 WHERE o.extraktion_hash <> $hash AND o.status <> @INAKTUELL
-  AND (NOT o.status IN $omextraherbara OR EXISTS {
+  AND (NOT o.status IN $omextraherbara OR o.vittne_rattat_at IS NOT NULL OR EXISTS {
     MATCH (o)-[:OBSERVERADE]->(:ObserveradPerson)-[r:KAN_VARA]->(:Nyckelperson)
     WHERE r.status IN @LANKBESLUT
   })
@@ -174,10 +175,10 @@ RETURN count(o) AS n
 """)
 
 # Vittnen och maskade uppgifter i dokumentet som inte längre bär någon
-# observation. Ett vittne med t.ex. ett SAMMA_PERSON-förslag behålls.
+# observation. Ett vittne med t.ex. ett SAMMA_PERSON-förslag eller ett rättat namn behålls.
 _STADA_VITTNEN_CYPHER = """
 MATCH (v:Vittne {stem: $stem})
-WHERE NOT (v)--()
+WHERE NOT (v)--() AND v.namn_rattat_at IS NULL
 DELETE v
 """
 
@@ -215,14 +216,16 @@ MATCH (o:Observation {id: row.obs_id})
 MERGE (v:Vittne {id: row.id})
 // Samma nod delas av alla observationer i dokumentet med samma namn: titel går
 // före sida (en titelkälla består), första icke-tomma namn_ocr behålls och
-// titelns stavning av namnet skrivs inte över av en senare sidstavning.
-SET v.namn = CASE WHEN v.namn_kalla = 'titel' AND row.namn_kalla <> 'titel'
+// titelns stavning av namnet skrivs inte över av en senare sidstavning. Ett namn som
+// en människa har rättat (``namn_rattat_at``) skrivs aldrig över.
+SET v.namn = CASE WHEN v.namn_rattat_at IS NOT NULL
+                    OR (v.namn_kalla = 'titel' AND row.namn_kalla <> 'titel')
                   THEN v.namn ELSE row.namn END,
-    v.namn_norm = row.namn_norm, v.stem = row.stem,
+    v.namn_norm = CASE WHEN v.namn_rattat_at IS NOT NULL THEN v.namn_norm ELSE row.namn_norm END, v.stem = row.stem,
     v.namn_kalla = CASE WHEN v.namn_kalla = 'titel' OR row.namn_kalla = 'titel' THEN 'titel'
                         ELSE coalesce(v.namn_kalla, row.namn_kalla) END,
     v.namn_ocr = coalesce(v.namn_ocr, row.namn_ocr),
-    v.initialer = row.initialer
+    v.initialer = CASE WHEN v.namn_rattat_at IS NOT NULL THEN v.initialer ELSE row.initialer END
 MERGE (o)-[:LÄMNAD_AV]->(v)
 """
 

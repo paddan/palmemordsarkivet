@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import casebook_ui  # noqa: E402
 from graph import viz  # noqa: E402
-from ontologi import handelser_ui, queries, review  # noqa: E402
+from ontologi import handelser_ui, queries, review, vittnen_ui  # noqa: E402
 from ontologi.config import SIGNALEMENT_TYPER, load_config  # noqa: E402
 from ontologi.source_view import markdown_text, render_source  # noqa: E402
 from ontologi.status import (  # noqa: E402
@@ -400,7 +400,10 @@ def _identity_decision(session, group: dict, rows_by_id: dict[str, dict], servic
                 continue
             oid = st.selectbox("Källobservation", ids, key=f"identity_source_{group_key}_{wid}")
             row = rows_by_id[oid]
+            vittnen_ui.render_varning(every[wid], row)
             _source(row, every[wid].get("namn") or "")
+            vittnen_ui.render_rattningar(session, every[wid], row, rows_by_id, _decide,
+                                         nyckel=f"{group_key}_{wid}")
             if wid == anchor:
                 continue
             if st.checkbox("Källan hänvisar uttryckligen till referensposten",
@@ -433,6 +436,7 @@ def _render_identities(session, rows: list[dict]) -> None:
     plan = identity_review.plan_groups(witnesses)
     named = [w for group in plan for w in group["members"] if w.get("observation_ids")]
     named = list({w["id"]: w for w in named}.values())
+    vittnen_ui.render_enskild(session, named, rows_by_id, _decide, _source)
     # Även en ensam post visas när ett liknande namn finns ("Engström" → "Stig Engström").
     groups = {group["name_key"]: group for group in plan
               if len(group["members"]) > 1 or group.get("similar")}

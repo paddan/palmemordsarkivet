@@ -151,3 +151,11 @@ def test_markering_never_marks_unexpected_status_as_human_approved():
 
     assert markering("avvisad") == markering("konstig") == markering("") == "ogranskad"
     assert markering("godkänd") == markering("rättad") == "godkänd"
+
+
+def test_witness_text_shows_corrected_name_with_the_name_that_was_read():
+    from ontologi.view import witness_text
+
+    row = {"vittne": {"typ": "vittne", "namn": "Anders Ekman", "namn_kalla": "sida",
+                      "namn_original": "Anders Elan"}}
+    assert witness_text(row) == "Anders Ekman (rättat; läst som: Anders Elan)"

@@ -645,6 +645,15 @@ efternamn, förenliga förnamn/initialer) ger förslag i `plan_groups`
 **Inte samma person** mot referensposten, status via `decision_status`) och
 grupplistan visar `pending` beslut kvar; förhandsvisningen körs internt före varje
 godkännande och får inte tas bort — den är spärren mot kringgångna avvisningar.
+**Felläst namn och fel vittne är två olika fel** (`ontologi.vittnen`): *Rätta namn* ändrar
+postens `namn` och sparar det lästa i `original_namn`; *Byt vittne* flyttar observationer till
+rätt post och sparar `original_vittne_*` på observationen. Fel vittne uppstår när den förhörda
+är maskerad eller står som NN och modellen tar det enda utskrivna namnet (Almsäters iakttagelser
+hamnade på "Anders Elan"); **Samma person** skulle då sprida felet. Besluten kontrolleras aldrig
+mot sidans text, ändrar inte granskningsstatus och överlever omläsning: `load_graph` skriver inte
+över ett rättat namn och gör en flyttad observation inaktuell i stället för att ta bort den. Ett
+vittne som var maskerat från början får aldrig ett namn. `titelperson` är tillåtande och ger bara
+varning och förslag; det är `titelnamn` som får sätta namn vid extraktionen.
 Steg ② i vyn Granskning visar status per post och `att granska · klara`
 (`build_queue(include_reviewed=True)`, växeln *Visa även granskade*); låt inte en
 granskad post bara försvinna.
@@ -698,7 +707,8 @@ observations-id som hör till samma extraktion. Felrader har modell och tid men
 saknar profil och visas när alla profiler är valda.
 
 **Säkerhetskopiering av ontologigranskningen**: exportera aktuella och
-ursprungliga rättade värden, granskade kanter och manuellt skapade platser.
+ursprungliga rättade värden, granskade kanter, manuellt skapade platser, rättade vittnesnamn
+och vittnesbyten. Byten återställs före namn och identiteter, eftersom de kan skapa posten.
 Manuellt skapade KAN_VARA-kanter har `kalla: 'granskning'` och kan återskapas
 när deras ändpunkter finns. Läs in råsvar före återställning till en tom graf.
 

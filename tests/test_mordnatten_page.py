@@ -540,3 +540,50 @@ def test_quality_step_shows_rates(flow, monkeypatch):
     table = at.table[0].value
     assert list(table.iloc[0]) == ["m", 1, 2, 1, "50%", "nej"]
     assert any(str(rfu.verify_quality.MIN_JUDGED) in c.value for c in at.caption)
+
+
+def _identiteter(page, monkeypatch):
+    from ontologi import identity_review, vittnen
+
+    page.rows[1].update(titel="Förhör med Christoffer Almsäter")
+    witnesses = [
+        {"id": "vb", "namn": "Anders Elan", "stem": "b", "links": [], "observation_ids": ["b"]},
+        {"id": "vd", "namn": "Anders Ekman", "stem": "d", "links": [], "observation_ids": ["d"]},
+    ]
+    calls = []
+    monkeypatch.setattr(identity_review, "load_witnesses", lambda *_: witnesses)
+    for namn in ("rename_witness", "change_witness", "restore_witness"):
+        def record(_session, *args, _namn=namn, **kwargs):
+            calls.append((_namn, args, kwargs))
+        monkeypatch.setattr(vittnen, namn, record)
+    monkeypatch.setattr(vittnen, "changed_observations", lambda *_: [
+        {"id": "x", "stem": "s", "sida": 1, "fran": "Bo", "till": None}])
+    at = page.at.run()
+    at.segmented_control(key="mordnatten_vy").set_value("Identiteter").run()
+    return at, calls
+
+
+def test_wrong_witness_is_listed_first_with_warning_and_can_be_changed(page, monkeypatch):
+    at, calls = _identiteter(page, monkeypatch)
+    assert any("1 poster kan ha fel vittne" in e.label for e in at.expander)
+    post = widget(at, "selectbox", "Vittnespost")
+    assert post.options[0].startswith("⚠ Anders Elan")
+    assert not post.options[1].startswith("⚠")
+    post.set_value("vb").run()
+    assert any("Christoffer Almsäter, inte Anders Elan" in w.value for w in at.warning)
+    assert at.text_input(key="byt_text_enskild_vb").value == "Christoffer Almsäter"
+    at.button(key="byt_spara_enskild_vb").click().run()
+    assert calls == [("change_witness", (["b"],), {"namn": "Christoffer Almsäter"})]
+    assert not at.exception
+
+
+def test_misread_name_can_be_corrected_and_change_undone(page, monkeypatch):
+    at, calls = _identiteter(page, monkeypatch)
+    widget(at, "selectbox", "Vittnespost").set_value("vd").run()
+    assert not any("enligt titeln" in w.value for w in at.warning)
+    at.text_input(key="namn_text_enskild_vd").set_value("Anders Eklund")
+    at.button(key="namn_spara_enskild_vd").click().run()
+    at.button(key="byt_angra_0_x").click().run()
+    assert calls == [("rename_witness", ("vd", "Anders Eklund"), {}),
+                     ("restore_witness", (["x"],), {})]
+    assert not at.exception

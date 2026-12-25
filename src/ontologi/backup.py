@@ -19,6 +19,7 @@ from graph.review_service import connect_graph
 from ontologi.identity_review import approval_conflicts, lock_witnesses, rejection_conflicts
 from ontologi.status import AVVISAD, GODKAND, INAKTUELL, MANSKLIGT_GRANSKADE, lista
 from ontologi.tider import NARHETER, RIKTNINGAR
+from ontologi.vittnen import aterstall_byte, aterstall_namn, export_beslut, validera_beslut
 from operations.context import ensure_terminal_context
 from operations.exceptions import OperationFailed
 
@@ -31,7 +32,8 @@ _TID_FIELDS = ("tid_fran", "tid_till", "tid_typ",
 _LINK_FIELDS = ("handelse_id", "kartplats_id")
 _OBS_FIELDS = (*_TID_FIELDS[:2], *_LINK_FIELDS, *_TID_FIELDS[2:])
 _SIG_FIELDS = ("typ", "varde_text", "min", "max", "enhet")
-_GROUPS = ("observationer", "signalement", "kan_vara", "samma_person", "kartplatser")
+_GROUPS = ("observationer", "signalement", "kan_vara", "samma_person", "kartplatser",
+           "vittnesbyten", "vittnesnamn")
 _IDENTITY_FIELDS = ("beslutsorsak", "belagg_stem", "belagg_sida", "belagg_observation_id")
 
 _EXPORT_OBS = """
@@ -97,6 +99,7 @@ def export_review(session) -> dict:
             data[group] = [{k: v for k, v in row.items() if v is not None or k not in _IDENTITY_FIELDS}
                            for row in tx.run(query, status=list(_STATUS)).data()]
         data["kartplatser"] = tx.run(_EXPORT_PLACES).data()
+        data.update(export_beslut(tx))
         return data
 
     result: dict = session.execute_read(_read)
@@ -179,6 +182,8 @@ def _validate(data: dict) -> None:
                 if key in row and row[key] is not None and not isinstance(row[key], (str, int, float, bool)):
                     raise ValueError(f"Ogiltig egenskap {key} i {group}.")
 
+    validera_beslut(data)
+
 
 def _finite_number(value: Any) -> TypeGuard[int | float]:
     return type(value) in (int, float) and math.isfinite(value)
@@ -233,8 +238,12 @@ def restore_review(session, data: dict) -> dict[str, int]:
 
     def _write(tx):
         counts = dict.fromkeys((*_GROUPS, "saknas"), 0)
-        if data.get("samma_person"):
+        if any(data.get(g) for g in ("samma_person", "vittnesbyten", "vittnesnamn")):
             lock_witnesses(tx)
+        # Vittnena först: ett byte kan skapa posten som ett namn eller en identitet gäller.
+        for group, aterstall in (("vittnesbyten", aterstall_byte), ("vittnesnamn", aterstall_namn)):
+            for row in data.get(group, []):
+                counts[group if aterstall(tx, row) else "saknas"] += 1
         for row in data.get("kartplatser", []):
             tx.run("""
                 MERGE (k:Kartplats {id: $id})

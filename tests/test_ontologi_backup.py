@@ -73,7 +73,8 @@ def test_roundtrip_restores_null_originals_signalement_and_manual_links(neo4j_se
     _seed(s)
     result = backup.restore_review(s, json.loads(json.dumps(data)))
     assert result == {"observationer": 1, "signalement": 1, "kan_vara": 2,
-                      "samma_person": 1, "kartplatser": 1, "saknas": 0}
+                      "samma_person": 1, "kartplatser": 1, "vittnesbyten": 0,
+                      "vittnesnamn": 0, "saknas": 0}
     restored = backup.export_review(s)
     obs = restored["observationer"][0]
     assert (obs["tid_fran"], obs["tid_till"]) == ("23:23", None)
