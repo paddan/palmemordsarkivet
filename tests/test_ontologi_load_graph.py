@@ -244,7 +244,7 @@ def test_observation_rows_carry_time_model(cfg) -> None:
 
 def test_vittne_rows_carry_name_source(cfg) -> None:
     ext = _ext(_STAM, 2, "a" * 64, [
-        _obs(0, namn="Anna Hage", kalla="titel", namn_ocr="Anna Hagc", utdrag="Första utdraget här."),
+        _obs(0, namn="Tora Hake", kalla="titel", namn_ocr="Tora Hakc", utdrag="Första utdraget här."),
         _obs(1, namn="AA", kalla="titel", utdrag="Andra utdraget om initialer."),
         _obs(2, namn="Bo Ek", kalla="sida", utdrag="Tredje utdraget om Bo."),
     ])
@@ -252,12 +252,12 @@ def test_vittne_rows_carry_name_source(cfg) -> None:
     load_graph.write_page(session, ext)
     rows = next(p["rows"] for q, p in session.calls if "MERGE (v:Vittne" in q)
     per_namn = {r["namn"]: r for r in rows}
-    assert per_namn["Anna Hage"]["namn_kalla"] == "titel"
-    assert per_namn["Anna Hage"]["namn_ocr"] == "Anna Hagc"
-    assert per_namn["Anna Hage"]["initialer"] is False
+    assert per_namn["Tora Hake"]["namn_kalla"] == "titel"
+    assert per_namn["Tora Hake"]["namn_ocr"] == "Tora Hakc"
+    assert per_namn["Tora Hake"]["initialer"] is False
     assert per_namn["AA"]["initialer"] is True
     assert per_namn["Bo Ek"]["namn_kalla"] == "sida" and per_namn["Bo Ek"]["namn_ocr"] is None
-    assert per_namn["Anna Hage"]["id"] == f"{_STAM}#anna hage"
+    assert per_namn["Tora Hake"]["id"] == f"{_STAM}#tora hake"
 
 
 def test_samma_person_only_for_title_names(cfg) -> None:
@@ -714,8 +714,8 @@ def test_missing_page_node_is_skipped_with_warning(neo4j_session, cfg) -> None:
 def test_samma_person_roundtrip_titelnamn(neo4j_session, cfg) -> None:
     _documents(neo4j_session, "A", "B", "C", "D", "E", "F")
     exts = [
-        _ext("A", 1, "1" * 64, [_obs(0, namn="Anna Hage", kalla="titel")]),
-        _ext("B", 1, "2" * 64, [_obs(0, namn="Anna Hage", kalla="titel", namn_ocr="Anna Hagc",
+        _ext("A", 1, "1" * 64, [_obs(0, namn="Tora Hake", kalla="titel")]),
+        _ext("B", 1, "2" * 64, [_obs(0, namn="Tora Hake", kalla="titel", namn_ocr="Tora Hakc",
                                      utdrag="Annat utdrag i B om en bil.")]),
         # Initialer i två dokument ger aldrig förslag.
         _ext("C", 1, "3" * 64, [_obs(0, namn="AA", kalla="titel", utdrag="Utdrag i C om AA.")]),
@@ -729,9 +729,9 @@ def test_samma_person_roundtrip_titelnamn(neo4j_session, cfg) -> None:
     rec = _one(neo4j_session, "MATCH (a:Vittne)-[r:SAMMA_PERSON]->(b:Vittne) "
                "RETURN a.stem AS a, b.stem AS b, r.skal AS skal, count(r) AS n")
     assert (rec["a"], rec["b"], rec["skal"], rec["n"]) == ("A", "B", "titelnamn", 1)
-    v = _one(neo4j_session, "MATCH (v:Vittne {id: 'B#anna hage'}) "
+    v = _one(neo4j_session, "MATCH (v:Vittne {id: 'B#tora hake'}) "
              "RETURN v.namn_kalla AS k, v.namn_ocr AS o, v.initialer AS i")
-    assert (v["k"], v["o"], v["i"]) == ("titel", "Anna Hagc", False)
+    assert (v["k"], v["o"], v["i"]) == ("titel", "Tora Hakc", False)
     assert _one(neo4j_session, "MATCH (v:Vittne {id: 'C#aa'}) RETURN v.initialer AS i")["i"] is True
     o = _one(neo4j_session, "MATCH (o:Observation) WHERE o.stem = 'A' "
              "RETURN o.tid_typ AS t, o.relation_ankare AS a")
@@ -742,20 +742,20 @@ def test_samma_person_roundtrip_titelnamn(neo4j_session, cfg) -> None:
 def test_name_source_title_wins_in_same_document(neo4j_session, cfg) -> None:
     _documents(neo4j_session, "A", sidor=2)
     exts = [
-        _ext("A", 1, "1" * 64, [_obs(0, namn="Anna Hage", kalla="sida", namn_ocr="Anna Hagc")]),
-        _ext("A", 2, "2" * 64, [_obs(0, namn="Anna Hage", kalla="titel", namn_ocr="Anna Hagx",
+        _ext("A", 1, "1" * 64, [_obs(0, namn="Tora Hake", kalla="sida", namn_ocr="Tora Hakc")]),
+        _ext("A", 2, "2" * 64, [_obs(0, namn="Tora Hake", kalla="titel", namn_ocr="Tora Hakx",
                                      utdrag="Annat utdrag på sida två.")]),
     ]
     load_graph.load_ontology(neo4j_session, exts, cfg, ctx=_ctx())
     # Titel går före sida; första icke-tomma namn_ocr behålls.
-    v = _one(neo4j_session, "MATCH (v:Vittne {id: 'A#anna hage'}) "
+    v = _one(neo4j_session, "MATCH (v:Vittne {id: 'A#tora hake'}) "
              "RETURN v.namn_kalla AS k, v.namn_ocr AS o")
-    assert (v["k"], v["o"]) == ("titel", "Anna Hagc")
+    assert (v["k"], v["o"]) == ("titel", "Tora Hakc")
     # Omvänd ordning ger samma resultat.
     load_graph.load_ontology(neo4j_session, exts[::-1], cfg, ctx=_ctx())
-    v = _one(neo4j_session, "MATCH (v:Vittne {id: 'A#anna hage'}) "
+    v = _one(neo4j_session, "MATCH (v:Vittne {id: 'A#tora hake'}) "
              "RETURN v.namn_kalla AS k, v.namn_ocr AS o")
-    assert v["k"] == "titel" and v["o"] == "Anna Hagc"
+    assert v["k"] == "titel" and v["o"] == "Tora Hakc"
 
 
 @pytest.mark.neo4j

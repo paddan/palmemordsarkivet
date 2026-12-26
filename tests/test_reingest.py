@@ -513,7 +513,7 @@ def test_fresh_markdown_used(tmp_path, monkeypatch) -> None:
     assert len(summary) == 1
     assert "1 sidor chunkade från Markdown" in summary[0]
     assert "0 med inaktuell Markdown" in summary[0]
-    assert not any("Sarkaja" in m or "Aftonbladet" in m for _, m in ctx.rader)
+    assert not any("Tormaja" in m or "Aftonbladet" in m for _, m in ctx.rader)
 
 
 def test_stale_markdown_ignored(tmp_path, monkeypatch) -> None:

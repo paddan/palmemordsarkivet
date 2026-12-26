@@ -5,7 +5,7 @@
  "ordinal": 7,
  "page": 2,
  "status": "read",
- "text": "01 Polisdistrikt*\nSPANINGSUPPSLAG\nSid nr 2\n02 Arbetsenhet*\ni grövre brottmål\n07 Avsnitt\n08 Löpande nr\n03 Upprättat(d) av*\ntelefon*\n04 Fortsätt-\nningsblad\nUppgiftslämnare (efternamn och förnamn)\n09 Brott med vilket uppgiften hör samman*\n05\n06\nUtskriftsdatum\nFörhörsprot\nPromemoria\n10 | sak\natt jag tyckte att den här personen hade såna här glasögon med stålbågade, ungefär sån här pilotmodell och sen så kom jag på att han hade väldigt fyrkantig ansiktsform....och sen ganska smala läppar och sen när jag gjorde den här fantombilden för att veta hur man ska ta ut ögon så tyckte jag att erinra mig att ögonlocken var liksom en sån här nedhängande del och jag tyckte att den här bilden då som jag såg, han hade alla de egenskaper som jag liksom kommer ihåg och.\nF: Den här bilden, i vilken tidning var det du såg den?\nM: Aftonbladet. H....hur länge sen, det är ju två och ett halvt år och man glömmer ju liksom kanske rent den här inutiva känslan, när man känner igen någon. Man liksom..sen har jag tänkt så mycket på det här och förhörts så mycket....att man försöker då..minnet övergår liksom i de här egenskaperna som man kommer ihåg. Och jag tyckte att den här personen hade då egenskaper som jag skulle komma ihåg.\nF: Hur länge sedan var det du såg den här bilden i tidningen?\nHur länge sedan var det den var i tidningen?\nM: Ja, det var en och en halv vecka sedan. Ungefär. Sen så var den publicerad, inte den utan nån...för munnen i DN tror jag det var.\nF: Var det något namn under bilden också?\nM: Ja.\nF: Och namnet?\nM: ...Sarajaka... eller nåt.ü\nF: Sarkaja. SARIKAYA, ERDOGAN *\nM: Ja.\nF: Du kommer inte direkt ihåg den här bilden så väldigt.\nJ: Han hade glasögon på sig på bilden, det kommer jag ihåg.\nM: Ja.\nM: Ja, det sa jag redan nån....\nF: Ja, det har du gjort. Men sen har du ändrat att du tyckte bilden hade tunna läppar och det har du också sagt tidigare.\nM: Ja.\nF: Sen var det det här med ögonen. Som du hade gjort fantombilden.\nM: Ja, just det.\nF: Och de ögonen hade du gjort lite hängande då menar du på.\n* ANKN H 58-14-H, Y 8001, Förekommer även i BAS 8.\nPRS 4632.2\n* Ifylls ej om blanketten används som fortsättningsblad.\nEx 2: Till spaningschefens pärm (i nr-följd inom avsnitt)",
+ "text": "01 Polisdistrikt*\nSPANINGSUPPSLAG\nSid nr 2\n02 Arbetsenhet*\ni grövre brottmål\n07 Avsnitt\n08 Löpande nr\n03 Upprättat(d) av*\ntelefon*\n04 Fortsätt-\nningsblad\nUppgiftslämnare (efternamn och förnamn)\n09 Brott med vilket uppgiften hör samman*\n05\n06\nUtskriftsdatum\nFörhörsprot\nPromemoria\n10 | sak\natt jag tyckte att den här personen hade såna här glasögon med stålbågade, ungefär sån här pilotmodell och sen så kom jag på att han hade väldigt fyrkantig ansiktsform....och sen ganska smala läppar och sen när jag gjorde den här fantombilden för att veta hur man ska ta ut ögon så tyckte jag att erinra mig att ögonlocken var liksom en sån här nedhängande del och jag tyckte att den här bilden då som jag såg, han hade alla de egenskaper som jag liksom kommer ihåg och.\nF: Den här bilden, i vilken tidning var det du såg den?\nM: Aftonbladet. H....hur länge sen, det är ju två och ett halvt år och man glömmer ju liksom kanske rent den här inutiva känslan, när man känner igen någon. Man liksom..sen har jag tänkt så mycket på det här och förhörts så mycket....att man försöker då..minnet övergår liksom i de här egenskaperna som man kommer ihåg. Och jag tyckte att den här personen hade då egenskaper som jag skulle komma ihåg.\nF: Hur länge sedan var det du såg den här bilden i tidningen?\nHur länge sedan var det den var i tidningen?\nM: Ja, det var en och en halv vecka sedan. Ungefär. Sen så var den publicerad, inte den utan nån...för munnen i DN tror jag det var.\nF: Var det något namn under bilden också?\nM: Ja.\nF: Och namnet?\nM: ...Toramaja... eller nåt.ü\nF: Tormaja. TORAMAYA, SERDINA *\nM: Ja.\nF: Du kommer inte direkt ihåg den här bilden så väldigt.\nJ: Han hade glasögon på sig på bilden, det kommer jag ihåg.\nM: Ja.\nM: Ja, det sa jag redan nån....\nF: Ja, det har du gjort. Men sen har du ändrat att du tyckte bilden hade tunna läppar och det har du också sagt tidigare.\nM: Ja.\nF: Sen var det det här med ögonen. Som du hade gjort fantombilden.\nM: Ja, just det.\nF: Och de ögonen hade du gjort lite hängande då menar du på.\n* ANKN H 58-14-H, Y 8001, Förekommer även i BAS 8.\nPRS 4632.2\n* Ifylls ej om blanketten används som fortsättningsblad.\nEx 2: Till spaningschefens pärm (i nr-följd inom avsnitt)",
  "model": "surya-ocr 0.22.1 backend llamacpp model datalab-to/surya-ocr-2 surya-2.gguf 6a3a4c30e5e74446d4f8b6afd05b2f2da970f470:1266400864 surya-2-mmproj.gguf 6a3a4c30e5e74446d4f8b6afd05b2f2da970f470:204986688",
  "blocks": [
   {
@@ -360,8 +360,8 @@
    "readingOrder": 26
   },
   {
-   "text": "M: ...Sarajaka... eller nåt.ü",
-   "html": "<p>M: ...Sarajaka... eller nåt.ü</p>",
+   "text": "M: ...Toramaja... eller nåt.ü",
+   "html": "<p>M: ...Toramaja... eller nåt.ü</p>",
    "bbox": [
     360,
     2163,
@@ -373,8 +373,8 @@
    "readingOrder": 27
   },
   {
-   "text": "F: Sarkaja. SARIKAYA, ERDOGAN *",
-   "html": "<p>F: Sarkaja. <u>SARIKAYA, ERDOGAN *</u></p>",
+   "text": "F: Tormaja. TORAMAYA, SERDINA *",
+   "html": "<p>F: Tormaja. <u>TORAMAYA, SERDINA *</u></p>",
    "bbox": [
     360,
     2233,

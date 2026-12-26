@@ -118,16 +118,16 @@ def test_witness_text_shows_name_source():
     def vittne(**v):
         return rad(vittne={"typ": "vittne", **v})
 
-    assert witness_text(vittne(namn="Gunnar Lundgren", namn_kalla="titel",
-                               namn_ocr="Gunnar Lundqren")) == (
-        "Gunnar Lundgren (ur titeln; OCR: Gunnar Lundqren)")
+    assert witness_text(vittne(namn="Sixten Vallgren", namn_kalla="titel",
+                               namn_ocr="Sixten Vallqren")) == (
+        "Sixten Vallgren (ur titeln; OCR: Sixten Vallqren)")
     # Samma stavning på sidan eller ingen OCR-variant: ingen tilläggstext.
-    assert witness_text(vittne(namn="Gunnar Lundgren", namn_kalla="titel",
-                               namn_ocr="Gunnar Lundgren")) == "Gunnar Lundgren"
-    assert witness_text(vittne(namn="Gunnar Lundgren", namn_kalla="titel",
-                               namn_ocr=None)) == "Gunnar Lundgren"
-    assert witness_text(vittne(namn="Bo Hage", namn_kalla="sida")) == (
-        "Bo Hage (namn ur OCR-text, ej bekräftat av titeln)")
+    assert witness_text(vittne(namn="Sixten Vallgren", namn_kalla="titel",
+                               namn_ocr="Sixten Vallgren")) == "Sixten Vallgren"
+    assert witness_text(vittne(namn="Sixten Vallgren", namn_kalla="titel",
+                               namn_ocr=None)) == "Sixten Vallgren"
+    assert witness_text(vittne(namn="Bo Hake", namn_kalla="sida")) == (
+        "Bo Hake (namn ur OCR-text, ej bekräftat av titeln)")
     assert witness_text(vittne(namn=None, namn_kalla="okänd")) == "okänt vittne"
     # Maskerade vittnen är oförändrade.
     assert witness_text(rad(vittne={"typ": "maskad", "namn": "X", "namn_kalla": "sida",
@@ -156,13 +156,13 @@ def test_markering_never_marks_unexpected_status_as_human_approved():
 def test_witness_text_shows_corrected_name_with_the_name_that_was_read():
     from ontologi.view import witness_text
 
-    row = {"vittne": {"typ": "vittne", "namn": "Anders Ekman", "namn_kalla": "sida",
-                      "namn_original": "Anders Elan"}}
-    assert witness_text(row) == "Anders Ekman (rättat; läst som: Anders Elan)"
+    row = {"vittne": {"typ": "vittne", "namn": "Viktor Okman", "namn_kalla": "sida",
+                      "namn_original": "Viktor Olan"}}
+    assert witness_text(row) == "Viktor Okman (rättat; läst som: Viktor Olan)"
 
 
 def test_witness_text_marks_uncertain_witness():
     from ontologi.view import witness_text
 
-    row = {"vittne": {"typ": "vittne", "namn": "Anders Elan", "namn_kalla": "sida", "osakert": True}}
-    assert witness_text(row) == "Anders Elan (osäkert vittne: titeln nämner någon annan)"
+    row = {"vittne": {"typ": "vittne", "namn": "Viktor Olan", "namn_kalla": "sida", "osakert": True}}
+    assert witness_text(row) == "Viktor Olan (osäkert vittne: titeln nämner någon annan)"

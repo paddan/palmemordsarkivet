@@ -550,10 +550,10 @@ def test_quality_step_shows_rates(flow, monkeypatch):
 def _identiteter(page, monkeypatch):
     from ontologi import identity_review, vittnen
 
-    page.rows[1].update(titel="Förhör med Christoffer Almsäter")
+    page.rows[1].update(titel="Förhör med Kristoffer Holmsäter")
     witnesses = [
-        {"id": "vb", "namn": "Anders Elan", "stem": "b", "links": [], "observation_ids": ["b"]},
-        {"id": "vd", "namn": "Anders Ekman", "stem": "d", "links": [], "observation_ids": ["d"]},
+        {"id": "vb", "namn": "Viktor Olan", "stem": "b", "links": [], "observation_ids": ["b"]},
+        {"id": "vd", "namn": "Viktor Okman", "stem": "d", "links": [], "observation_ids": ["d"]},
     ]
     calls = []
     monkeypatch.setattr(identity_review, "load_witnesses", lambda *_: witnesses)
@@ -572,36 +572,36 @@ def test_wrong_witness_is_listed_first_with_warning_and_can_be_changed(page, mon
     at, calls = _identiteter(page, monkeypatch)
     assert any("1 poster kan ha fel vittne" in e.label for e in at.expander)
     post = widget(at, "selectbox", "Vittnespost")
-    assert post.options[0].startswith("⚠ Anders Elan")
+    assert post.options[0].startswith("⚠ Viktor Olan")
     assert not post.options[1].startswith("⚠")
     post.set_value("vb").run()
-    assert any("Troligen fel vittne" in w.value and "Christoffer Almsäter" in w.value for w in at.warning)
-    assert at.text_input(key="byt_text_enskild_vb").value == "Christoffer Almsäter"
+    assert any("Troligen fel vittne" in w.value and "Kristoffer Holmsäter" in w.value for w in at.warning)
+    assert at.text_input(key="byt_text_enskild_vb").value == "Kristoffer Holmsäter"
     # Förslaget får inte se ut som det sparade vittnet.
     assert at.text_input(key="byt_text_enskild_vb").label.endswith("(förslag från titeln, inte sparat)")
     assert any(m.value.startswith("Nuvarande vittne: **") for m in at.markdown)
     at.button(key="byt_spara_enskild_vb").click().run()
-    assert calls == [("change_witness", (["b"],), {"namn": "Christoffer Almsäter"})]
+    assert calls == [("change_witness", (["b"],), {"namn": "Kristoffer Holmsäter"})]
     assert not at.exception
 
 
 def test_group_steers_away_from_same_person_when_the_witness_looks_wrong(page, monkeypatch):
     from ontologi import identity_review
 
-    page.rows[1].update(titel="Förhör med Christoffer Almsäter")
+    page.rows[1].update(titel="Förhör med Kristoffer Holmsäter")
     monkeypatch.setattr(identity_review, "load_witnesses", lambda *_: [
-        {"id": f"v{i}", "namn": "Anders Ekman", "stem": i, "links": [], "observation_ids": [i]}
+        {"id": f"v{i}", "namn": "Viktor Okman", "stem": i, "links": [], "observation_ids": [i]}
         for i in ("b", "d", "a")])
     calls = []
     monkeypatch.setattr(identity_review, "preview_identity_group", lambda _s, **kw: calls.append(kw) or {
         "token": "t", "add": [], "approve": [], "already_approved": [], "blocked": {}, "evidence": {}})
     at = page.at.run()
     at.segmented_control(key="mordnatten_vy").set_value("Identiteter").run()
-    widget(at, "selectbox", "Identitetsgrupp").set_value("anders ekman").run()
+    widget(at, "selectbox", "Identitetsgrupp").set_value("viktor okman").run()
     # Posten med avvikande titel blir inte referens.
     ref = widget(at, "selectbox", "Referenspost").value
     assert ref != "vb"
-    assert any(e.label.startswith("⚠ Vittne nu: Anders Ekman") for e in at.expander)
+    assert any(e.label.startswith("⚠ Vittne nu: Viktor Okman") for e in at.expander)
     assert any("Troligen fel vittne" in w.value for w in at.warning)
     assert at.button(key=f"identity_ok_{ref}_vb").proto.type == "secondary"
     # Ett klick för "alla" får inte ta med den.
@@ -617,9 +617,9 @@ def test_misread_name_can_be_corrected_and_change_undone(page, monkeypatch):
     at, calls = _identiteter(page, monkeypatch)
     widget(at, "selectbox", "Vittnespost").set_value("vd").run()
     assert not any("Troligen fel vittne" in w.value for w in at.warning)
-    at.text_input(key="namn_text_enskild_vd").set_value("Anders Eklund")
+    at.text_input(key="namn_text_enskild_vd").set_value("Viktor Oklund")
     at.button(key="namn_spara_enskild_vd").click().run()
     at.button(key="byt_angra_0_x").click().run()
-    assert calls == [("rename_witness", ("vd", "Anders Eklund"), {}),
+    assert calls == [("rename_witness", ("vd", "Viktor Oklund"), {}),
                      ("restore_witness", (["x"],), {})]
     assert not at.exception

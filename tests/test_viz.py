@@ -29,17 +29,17 @@ from graph.viz import (  # noqa: E402 — kräver src på sys.path ovan
 def test_assemble_graph_center_with_relations_and_docs() -> None:
     center = {"norm": "stig engström", "namn": "Stig Engström", "label": "Person"}
     rels = [{"s_norm": "stig engström", "s_namn": "Stig Engström", "s_label": "Person",
-             "e_norm": "lars jepsson", "e_namn": "Lars Jepsson", "e_label": "Person",
+             "e_norm": "arne hilsson", "e_namn": "Arne Hilsson", "e_label": "Person",
              "typ": "igenkände"}]
     docs = [{"stem": "1 — PM", "nr": "1", "titel": "PM"}]
     nodes, edges = assemble_graph(center, rels, docs)
     ids = {n["id"] for n in nodes}
-    assert {"stig engström", "lars jepsson", "doc:1 — PM"} <= ids
+    assert {"stig engström", "arne hilsson", "doc:1 — PM"} <= ids
     doc = next(n for n in nodes if n["id"] == "doc:1 — PM")
     assert doc["stem"] == "1 — PM" and doc["type"] == "Dokument"
     # Dokumentnoden visar nr + titel, inte bara numret.
     assert doc["namn"] == "1 — PM"
-    assert {"source": "stig engström", "target": "lars jepsson",
+    assert {"source": "stig engström", "target": "arne hilsson",
             "label": "igenkände", "count": 1} in edges
     assert {"source": "doc:1 — PM", "target": "stig engström",
             "label": "nämner", "count": 1} in edges
@@ -166,7 +166,7 @@ def test_lookup_centers_falls_back_to_first_hit() -> None:
     from graph.viz import lookup_centers
     session = _FakeSession({"engström": [
         {"label": "Person", "namn": "Stig Engström", "norm": "stig engström"},
-        {"label": "Person", "namn": "Margareta Engström", "norm": "margareta engström"},
+        {"label": "Person", "namn": "Gunhild Engström", "norm": "gunhild engström"},
     ]})
     out = lookup_centers(session, ["Engström"])
     assert out[0]["norm"] == "stig engström"

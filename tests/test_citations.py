@@ -231,7 +231,7 @@ def test_linkify_multiple_references_inside_same_brackets(tmp_path: Path) -> Non
     mapping = _mapping(tmp_path, [
         "282.1 — Förhör med advokat Pelle Svensson",
         "Pol-1996-12-19_KK17882-00-B_Förhör-advokat-Per-Svensson",
-        "Pol-1997-12-05_DH16321-00-Q_Okänd_påstår_att_Lennart_G_vet_vart_GF_har_mordvapnet",
+        "Pol-1997-12-05_DH16321-00-Q_Okänd_påstår_att_Kennet_G_vet_vart_GF_har_mordvapnet",
         "Pol-1997-12-05_KH18116-00_resningsansökan_mot_CP",
     ])
 
@@ -242,7 +242,7 @@ def test_linkify_multiple_references_inside_same_brackets(tmp_path: Path) -> Non
         known_sources={
             "282.1 — Förhör med advokat Pelle Svensson.txt",
             "Pol-1996-12-19_KK17882-00-B_Förhör-advokat-Per-Svensson.txt",
-            "Pol-1997-12-05_DH16321-00-Q_Okänd_påstår_att_Lennart_G_vet_vart_GF_har_mordvapnet.txt",
+            "Pol-1997-12-05_DH16321-00-Q_Okänd_påstår_att_Kennet_G_vet_vart_GF_har_mordvapnet.txt",
         },
     )
 
@@ -314,13 +314,13 @@ def test_extract_cited_sources_empty_for_no_citations(tmp_path: Path) -> None:
 # Avkortade dokument-id ("…") och tillbakasyftningar ("samma dokument")
 # ---------------------------------------------------------------------------
 
-_NIEMINEN = [
-    "Pol-1986-03-02_E15-01-G_förhör-yvonne-nieminen-forts",
-    "Pol-1986-03-02_E15-01_13.55Yvonne_Nieminen",
-    "Pol-1986-03-02_E15-01_förhör-yvonne-nieminen-forts",
-    "Pol-1986-03-02_E15-01_förhör-yvonne-nieminen",
+_NURMINEN = [
+    "Pol-1986-03-02_E15-01-G_förhör-ritva-nurminen-forts",
+    "Pol-1986-03-02_E15-01_13.55Ritva_Nurminen",
+    "Pol-1986-03-02_E15-01_förhör-ritva-nurminen-forts",
+    "Pol-1986-03-02_E15-01_förhör-ritva-nurminen",
 ]
-_JEPPSSON = "Pol-1986-03-04_1050_E15-A_Förhör-med-Lars-Jeppsson"
+_HILLSSON = "Pol-1986-03-04_1050_E15-A_Förhör-med-Arne-Hillsson"
 
 
 def _hrefs(out: str) -> list[str]:
@@ -337,16 +337,16 @@ def _href_for(pdf: Path, page: int | None) -> str:
 
 
 def test_linkify_truncated_unique_prefix_links_pdf_and_page(tmp_path: Path) -> None:
-    mapping = _mapping(tmp_path, [_JEPPSSON, "Pol-1986-03-04_1050_E15-B_Annat"])
+    mapping = _mapping(tmp_path, [_HILLSSON, "Pol-1986-03-04_1050_E15-B_Annat"])
     out = linkify_citations("Se [Nr Pol-1986-03-04_1050_E15-A…, sida 3].", mapping)
-    assert _hrefs(out) == [_href_for(mapping[_JEPPSSON], 3)]
+    assert _hrefs(out) == [_href_for(mapping[_HILLSSON], 3)]
     assert "Pol-1986-03-04_1050_E15-A…, sida 3" in out
 
 
 def test_linkify_truncated_with_three_dots(tmp_path: Path) -> None:
-    mapping = _mapping(tmp_path, [_JEPPSSON])
+    mapping = _mapping(tmp_path, [_HILLSSON])
     out = linkify_citations("[Nr Pol-1986-03-04_1050_E15-A..., sida 3]", mapping)
-    assert _hrefs(out) == [_href_for(mapping[_JEPPSSON], 3)]
+    assert _hrefs(out) == [_href_for(mapping[_HILLSSON], 3)]
 
 
 def test_linkify_truncated_ambiguous_prefix_stays_text(
@@ -356,7 +356,7 @@ def test_linkify_truncated_ambiguous_prefix_stays_text(
 
     import citations
 
-    mapping = _mapping(tmp_path, _NIEMINEN)
+    mapping = _mapping(tmp_path, _NURMINEN)
     text = "[Nr Pol-1986-03-02_E15-01…, sida 1]"
     # Webbloggen sprider inte till rotloggern; lyssna direkt på citatloggern.
     monkeypatch.setattr(citations.log, "handlers", [caplog.handler])
@@ -368,8 +368,8 @@ def test_linkify_truncated_ambiguous_prefix_stays_text(
 
 
 def test_linkify_truncated_prefix_narrowed_by_known_sources(tmp_path: Path) -> None:
-    mapping = _mapping(tmp_path, _NIEMINEN)
-    target = "Pol-1986-03-02_E15-01_förhör-yvonne-nieminen"
+    mapping = _mapping(tmp_path, _NURMINEN)
+    target = "Pol-1986-03-02_E15-01_förhör-ritva-nurminen"
     out = linkify_citations(
         "[Nr Pol-1986-03-02_E15-01…, sida 1]", mapping,
         known_sources={f"{target}.txt"},
@@ -378,11 +378,11 @@ def test_linkify_truncated_prefix_narrowed_by_known_sources(tmp_path: Path) -> N
 
 
 def test_linkify_same_document_and_same_page_inherit_previous(tmp_path: Path) -> None:
-    mapping = _mapping(tmp_path, _NIEMINEN + [_JEPPSSON])
-    target = "Pol-1986-03-02_E15-01_förhör-yvonne-nieminen"
+    mapping = _mapping(tmp_path, _NURMINEN + [_HILLSSON])
+    target = "Pol-1986-03-02_E15-01_förhör-ritva-nurminen"
     text = (
         "Hon såg mannen [Nr Pol-1986-03-02_E15-01…, sida 1] och följde efter "
-        "[samma dokument, sida 2]. Han bar mörk rock [samma sida]. Jeppsson "
+        "[samma dokument, sida 2]. Han bar mörk rock [samma sida]. Hillsson "
         "bekräftar [Nr Pol-1986-03-04_1050_E15-A…, sida 3]."
     )
     out = linkify_citations(text, mapping, known_sources={f"{target}.txt"})
@@ -390,44 +390,44 @@ def test_linkify_same_document_and_same_page_inherit_previous(tmp_path: Path) ->
         _href_for(mapping[target], 1),
         _href_for(mapping[target], 2),
         _href_for(mapping[target], 2),
-        _href_for(mapping[_JEPPSSON], 3),
+        _href_for(mapping[_HILLSSON], 3),
     ]
     assert ">[samma dokument, sida 2]</a>" in out
     assert ">[samma sida]</a>" in out
 
 
 def test_linkify_same_document_without_previous_stays_text(tmp_path: Path) -> None:
-    mapping = _mapping(tmp_path, [_JEPPSSON])
+    mapping = _mapping(tmp_path, [_HILLSSON])
     text = "Se [samma dokument, sida 2] och [samma sida]."
     assert linkify_citations(text, mapping) == text
 
 
 def test_linkify_same_document_after_ambiguous_citation_stays_text(tmp_path: Path) -> None:
-    mapping = _mapping(tmp_path, _NIEMINEN)
+    mapping = _mapping(tmp_path, _NURMINEN)
     text = "[Nr Pol-1986-03-02_E15-01…, sida 1] [samma dokument, sida 2]"
     assert "<a href=" not in linkify_citations(text, mapping)
 
 
 def test_linkify_same_document_after_unknown_nr_does_not_reuse_older(tmp_path: Path) -> None:
-    mapping = _mapping(tmp_path, [_JEPPSSON])
-    text = f"[Nr {_JEPPSSON}, sida 1] [Nr 999, sida 4] [samma sida]"
+    mapping = _mapping(tmp_path, [_HILLSSON])
+    text = f"[Nr {_HILLSSON}, sida 1] [Nr 999, sida 4] [samma sida]"
     assert len(_hrefs(linkify_citations(text, mapping))) == 1
 
 
 def test_extract_cited_sources_handles_truncated_unique_prefix(tmp_path: Path) -> None:
-    mapping = _mapping(tmp_path, [_JEPPSSON] + _NIEMINEN)
+    mapping = _mapping(tmp_path, [_HILLSSON] + _NURMINEN)
     out = extract_cited_sources(
         "[Nr Pol-1986-03-04_1050_E15-A…, sida 3] [Nr Pol-1986-03-02_E15-01…, sida 1]",
         mapping,
     )
-    assert [s["source"] for s in out] == [f"{_JEPPSSON}.txt"]
+    assert [s["source"] for s in out] == [f"{_HILLSSON}.txt"]
     assert out[0]["page"] == 3
 
 
 def test_extract_cited_sources_uses_same_retrieved_source_as_pdf_link(tmp_path: Path) -> None:
-    mapping = _mapping(tmp_path, _NIEMINEN)
+    mapping = _mapping(tmp_path, _NURMINEN)
     answer = "[Nr Pol-1986-03-02_E15-01…, sida 1]"
-    known_sources = {f"{_NIEMINEN[0]}.txt"}
+    known_sources = {f"{_NURMINEN[0]}.txt"}
     linked = linkify_citations(answer, mapping, known_sources=known_sources)
 
     assert len(_hrefs(linked)) == 1

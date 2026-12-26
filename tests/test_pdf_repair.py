@@ -34,7 +34,7 @@ def _xref(out: bytearray, num: int, rows: list[bytes], size: int, extra: str = "
 def broken_pdf(path: Path) -> Path:
     """Två sidor där sida 2 inte går att ladda i PDFium.
 
-    Samma mönster som Pol-1986-03-05_E167-00-C_Christina_Wallin.pdf: sidans
+    Samma mönster som Pol-1986-03-05_E167-00-C_Christina_Wahlén.pdf: sidans
     objekt är fritt i den första xref-strömmen och återanvänds (generation 1) i
     en stegvis uppdatering. qpdf och poppler läser den; PDFium ger
     ``Failed to load page``.

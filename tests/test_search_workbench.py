@@ -28,17 +28,17 @@ def test_marked_excerpt_without_match_starts_from_the_beginning() -> None:
 
 
 def test_spelling_variants_come_from_the_archives_own_words() -> None:
-    labels = ["Förhör med Lars Jeppsson", "Lars Jeppson", "Jeppe", "Nr 1322 och 132"]
+    labels = ["Förhör med Arne Hillsson", "Arne Hillson", "Hille", "Nr 1322 och 132"]
 
-    assert spelling_variants("jeppson", labels) == ["jeppsson"]
-    assert spelling_variants("Jeppsson 132", labels) == ["jeppson"]
-    assert spelling_variants("Lars", labels) == []
+    assert spelling_variants("hillson", labels) == ["hillsson"]
+    assert spelling_variants("Hillsson 132", labels) == ["hillson"]
+    assert spelling_variants("Arne", labels) == []
 
 
 def test_title_matches_ignore_doubled_letters_but_not_digits() -> None:
-    labels = {"a": "Förhör med Lars Jeppsson", "b": "Lars Jeppson 1986", "c": "Nr 1322"}
+    labels = {"a": "Förhör med Arne Hillsson", "b": "Arne Hillson 1986", "c": "Nr 1322"}
 
-    assert title_matches("jeppson lars", labels) == ["a", "b"]
+    assert title_matches("hillson arne", labels) == ["a", "b"]
     assert title_matches("132", labels) == ["c"]
     assert title_matches("13222", labels) == []
 
@@ -64,8 +64,8 @@ def test_group_by_document_skips_titles_already_shown_as_a_copy() -> None:
 
 
 def test_match_reason_tells_why_a_document_is_listed() -> None:
-    word, other = _hit("a", 1, "Lars Jeppsson såg"), _hit("a", 1, "någon annan")
-    q = "jeppson jeppsson"
+    word, other = _hit("a", 1, "Arne Hillsson såg"), _hit("a", 1, "någon annan")
+    q = "hillson hillsson"
 
     assert match_reason({"in_title": True, "hits": [word]}, q) == "Träff i titel och text"
     assert match_reason({"in_title": True, "hits": []}, q) == "Träff i titeln"

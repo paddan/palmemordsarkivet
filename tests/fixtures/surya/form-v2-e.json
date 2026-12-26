@@ -7,7 +7,7 @@
  "status": "read",
  "model": "surya-ocr 0.22.1 backend llamacpp model datalab-to/surya-ocr-2 surya-2.gguf 6a3a4c30e5e74446d4f8b6afd05b2f2da970f470:1266400864 surya-2-mmproj.gguf 6a3a4c30e5e74446d4f8b6afd05b2f2da970f470:204986688",
  "source": {
-  "pdf": "Pol-1992-01-14_HE12435-03_Registerslagning_och_maskerat_foto_av_Werner_Öhrn.pdf",
+  "pdf": "Pol-1992-01-14_HE12435-03_Registerslagning_och_maskerat_foto_av_Walter_Örne.pdf",
   "page": 1,
   "dpi": 300,
   "height": 3507,
@@ -76,7 +76,7 @@
    "readingOrder": 4
   },
   {
-   "html": "<p>Krinsp Aghede</p>",
+   "html": "<p>Krinsp Ulvede</p>",
    "label": "Text",
    "bbox": [
     380,

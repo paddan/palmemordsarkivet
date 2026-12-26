@@ -5,7 +5,7 @@
  "ordinal": 8,
  "page": 7,
  "status": "read",
- "text": "01 Polisdistanskr\n02 Arbetsmenskr\n03 Uppgiftsatt av\ntelefon\nSPANINGSUPPSLAG\ni grövre brottmål\nBid nr 3\n07 Avsnitt\n08 Löpande nr\n04 Fortsatt Uppgiftsämnare (efternamn ock förnamn)\nningsblad\n05 06 Utskriftsdatum\nFörhörsprot  Promemoria\n09 Brott med vilket uppgiften hör samman\n10 dak\nVidare erinrar sig\nFör att polismännen ska få en bättre bild av den tillgripna revolvern,\nHan säger vidare att\nmen han är dock lite osäker på den uppgiften.\nVidare har\n.\nF: Ja, , klockan börjar närma sig 18.30 och vi tänkte avsluta förhöret med dig med att ställa följande frågor.\nHar du hört vad jag har dikterat in på bandspelaren?\nJa, det har jag hört.\nF: Är det korrekt indikterat?\nJa.\nF: Du säger att det är rätt indikterat. Vill du ha bandet återuppspelat för dig?\nNej, det räcker om jag får det utskrivna förhöret uppläst per telefon.\nF: Du säger att du vill ha det utskrivna förhöret uppläst.\nFörhöret avslutas kl. 18.30.\nStockholm som ovan\n\nThure Nässén\nkrinsp\nhar den 24 oktober 1989 kl. 15.50 fått det utskrivna förhöret uppläst för sig vid telefonsåmtal. Han godkände förhöret i utskrivet skick.\nStockholm som ovan\n\nTHURE Nässén/\n000-000-000\nTiffele ej om bianketten används som fortsättningsblad\nEx 2: Till spaningsschelens pärm (i nr-följd inom avsnitt)",
+ "text": "01 Polisdistanskr\n02 Arbetsmenskr\n03 Uppgiftsatt av\ntelefon\nSPANINGSUPPSLAG\ni grövre brottmål\nBid nr 3\n07 Avsnitt\n08 Löpande nr\n04 Fortsatt Uppgiftsämnare (efternamn ock förnamn)\nningsblad\n05 06 Utskriftsdatum\nFörhörsprot  Promemoria\n09 Brott med vilket uppgiften hör samman\n10 dak\nVidare erinrar sig\nFör att polismännen ska få en bättre bild av den tillgripna revolvern,\nHan säger vidare att\nmen han är dock lite osäker på den uppgiften.\nVidare har\n.\nF: Ja, , klockan börjar närma sig 18.30 och vi tänkte avsluta förhöret med dig med att ställa följande frågor.\nHar du hört vad jag har dikterat in på bandspelaren?\nJa, det har jag hört.\nF: Är det korrekt indikterat?\nJa.\nF: Du säger att det är rätt indikterat. Vill du ha bandet återuppspelat för dig?\nNej, det räcker om jag får det utskrivna förhöret uppläst per telefon.\nF: Du säger att du vill ha det utskrivna förhöret uppläst.\nFörhöret avslutas kl. 18.30.\nStockholm som ovan\n\nSture Hessén\nkrinsp\nhar den 24 oktober 1989 kl. 15.50 fått det utskrivna förhöret uppläst för sig vid telefonsåmtal. Han godkände förhöret i utskrivet skick.\nStockholm som ovan\n\nSture Hessén/\n000-000-000\nTiffele ej om bianketten används som fortsättningsblad\nEx 2: Till spaningsschelens pärm (i nr-följd inom avsnitt)",
  "model": "surya-ocr 0.22.1 backend llamacpp model datalab-to/surya-ocr-2 surya-2.gguf 6a3a4c30e5e74446d4f8b6afd05b2f2da970f470:1266400864 surya-2-mmproj.gguf 6a3a4c30e5e74446d4f8b6afd05b2f2da970f470:204986688",
  "blocks": [
   {
@@ -399,8 +399,8 @@
    "readingOrder": 29
   },
   {
-   "text": "Thure Nässén",
-   "html": "<p>Thure Nässén</p>",
+   "text": "Sture Hessén",
+   "html": "<p>Sture Hessén</p>",
    "bbox": [
     367,
     2484,
@@ -464,8 +464,8 @@
    "readingOrder": 34
   },
   {
-   "text": "THURE Nässén/",
-   "html": "<p>THURE Nässén/</p>",
+   "text": "Sture Hessén/",
+   "html": "<p>Sture Hessén/</p>",
    "bbox": [
     342,
     3039,

@@ -7,7 +7,7 @@
  "status": "read",
  "model": "surya-ocr 0.22.1 backend llamacpp model datalab-to/surya-ocr-2 surya-2.gguf 6a3a4c30e5e74446d4f8b6afd05b2f2da970f470:1266400864 surya-2-mmproj.gguf 6a3a4c30e5e74446d4f8b6afd05b2f2da970f470:204986688",
  "source": {
-  "pdf": "Pol-1990-09-28_A14220-01-A_Erik_Sandin_civil_patrull_2733_pdf.pdf",
+  "pdf": "Pol-1990-09-28_A14220-01-A_Ivar_Sandén_civil_patrull_2733_pdf.pdf",
   "page": 1,
   "dpi": 300,
   "height": 3509,
@@ -76,7 +76,7 @@
    "readingOrder": 4
   },
   {
-   "html": "<p>Krinsp Per Gustavsson</p>",
+   "html": "<p>Krinsp Åke Gustavsson</p>",
    "label": "Text",
    "bbox": [
     363,
@@ -196,7 +196,7 @@
    "readingOrder": 14
   },
   {
-   "html": "<p>Protokoll fört vid förhör med <u>polis-</u><br/><u>inspektör Sandin, ERIK Olof, Född</u></p>",
+   "html": "<p>Protokoll fört vid förhör med <u>polis-</u><br/><u>inspektör Sandén, IVAR Olof, Född</u></p>",
    "label": "Text",
    "bbox": [
     1341,
@@ -244,7 +244,7 @@
    "readingOrder": 18
   },
   {
-   "html": "<p>Förhörsledare: krinsp Per Gustavsson.</p>",
+   "html": "<p>Förhörsledare: krinsp Åke Gustavsson.</p>",
    "label": "Text",
    "bbox": [
     1341,
@@ -304,7 +304,7 @@
    "readingOrder": 23
   },
   {
-   "html": "<p>Erik Sandin informeras om att förhöret ingår i förundersökningen av mordet på<br/>statsminister Olof Palme.</p>",
+   "html": "<p>Ivar Sandén informeras om att förhöret ingår i förundersökningen av mordet på<br/>statsminister Olof Palme.</p>",
    "label": "Text",
    "bbox": [
     335,
@@ -316,7 +316,7 @@
    "readingOrder": 24
   },
   {
-   "html": "<p>Erik Sandin kommer fortsättningsvis under förhöret att kallas vid sitt tilltals-<br/>namn Erik.</p>",
+   "html": "<p>Ivar Sandén kommer fortsättningsvis under förhöret att kallas vid sitt tilltals-<br/>namn Ivar.</p>",
    "label": "Text",
    "bbox": [
     335,
@@ -328,7 +328,7 @@
    "readingOrder": 25
   },
   {
-   "html": "<p>Vidare informeras Erik om att han skall höras närmare angående sina iakttagelser<br/>under kvällen den 28 februari 1986.</p>",
+   "html": "<p>Vidare informeras Ivar om att han skall höras närmare angående sina iakttagelser<br/>under kvällen den 28 februari 1986.</p>",
    "label": "Text",
    "bbox": [
     335,
@@ -340,7 +340,7 @@
    "readingOrder": 26
   },
   {
-   "html": "<p>Erik uppger, att han kvällen den <u>28 februari 1986 tjänstgjorde i en civil polis-</u><br/><u>bil tillsammans med kollegan Pontus Vikner.</u></p>",
+   "html": "<p>Ivar uppger, att han kvällen den <u>28 februari 1986 tjänstgjorde i en civil polis-</u><br/><u>bil tillsammans med kollegan Markus Virsén.</u></p>",
    "label": "Text",
    "bbox": [
     323,
@@ -352,7 +352,7 @@
    "readingOrder": 27
   },
   {
-   "html": "<p>Vidare uppger Erik, att han och kollegan <u>befann sig någonstans kring Odengatan/</u><br/><u>Döbelnsgatan när det utlarmades via polisradion att en skottlossning ägt rum i</u><br/><u>hörnet av Sveavägen/Tunnelgatan i Stockholm. De beger sig då mot platsen genom</u><br/><u>att åka Döbelnsgatan i rikning söderut fram till Apelbergsgatan, vilken man</u></p>",
+   "html": "<p>Vidare uppger Ivar, att han och kollegan <u>befann sig någonstans kring Odengatan/</u><br/><u>Döbelnsgatan när det utlarmades via polisradion att en skottlossning ägt rum i</u><br/><u>hörnet av Sveavägen/Tunnelgatan i Stockholm. De beger sig då mot platsen genom</u><br/><u>att åka Döbelnsgatan i rikning söderut fram till Apelbergsgatan, vilken man</u></p>",
    "label": "Text",
    "bbox": [
     323,

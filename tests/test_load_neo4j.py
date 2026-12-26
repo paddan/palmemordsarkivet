@@ -81,7 +81,7 @@ def test_relation_writer_marks_imported_edge_owner() -> None:
 
 def test_normalize_name_inverts_surname_first() -> None:
     assert normalize_name("Andersson, Jan") == "jan andersson"
-    assert normalize_name("Nieminen, Yvonne Anita") == "yvonne anita nieminen"
+    assert normalize_name("Nurminen, Ritva Anita") == "ritva anita nurminen"
 
 
 def test_normalize_name_keeps_address_with_digits() -> None:
@@ -98,7 +98,7 @@ def test_normalize_name_plain_unchanged() -> None:
 
 
 def test_display_name_inverts_but_keeps_case() -> None:
-    assert display_name("Nieminen, Yvonne Anita") == "Yvonne Anita Nieminen"
+    assert display_name("Nurminen, Ritva Anita") == "Ritva Anita Nurminen"
     assert display_name("Stig Engström") == "Stig Engström"
 
 

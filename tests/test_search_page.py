@@ -137,13 +137,13 @@ def test_document_with_title_and_text_match_is_listed_once(miljo):
 
 
 def test_other_spelling_is_searched_and_told(miljo):
-    db.upsert_pdf_file(miljo["conn"], pdf_stem="Lars Jeppsson", source="palme", pdf_path="x.pdf")
+    db.upsert_pdf_file(miljo["conn"], pdf_stem="Arne Hillsson", source="palme", pdf_path="x.pdf")
     root = __import__("page_review").PROJECT_ROOT
-    (root / "generated" / "text" / "Lars Jeppsson.txt").write_text("text", encoding="utf-8")
-    at = _sok(_kor(), "jeppson")
-    assert miljo["calls"][-1]["q"] == "jeppson jeppsson"
-    assert any("jeppsson" in c.value for c in at.caption)
-    assert ("sidor/10_Läs.py", {"doc": "Lars Jeppsson", "page": "1"}) in miljo["links"]
+    (root / "generated" / "text" / "Arne Hillsson.txt").write_text("text", encoding="utf-8")
+    at = _sok(_kor(), "hillson")
+    assert miljo["calls"][-1]["q"] == "hillson hillsson"
+    assert any("hillsson" in c.value for c in at.caption)
+    assert ("sidor/10_Läs.py", {"doc": "Arne Hillsson", "page": "1"}) in miljo["links"]
 
 
 def test_copies_are_gathered_in_one_place_per_document(miljo, monkeypatch):

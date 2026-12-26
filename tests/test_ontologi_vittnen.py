@@ -14,20 +14,20 @@ from ontologi.load_graph import (
 )
 from ontologi.status import OMEXTRAHERBARA, lista
 
-ALMSATER = "426 — Samtliga förhör och handlingar gällande vittnet Christopher Almsäter"
+HOLMSATER = "426 — Samtliga förhör och handlingar gällande vittnet Kristopher Holmsäter"
 
 
 @pytest.mark.parametrize("titel,person", [
-    ("Samtliga förhör och handlingar gällande vittnet Christopher Almsäter", "Christopher Almsäter"),
-    ("EAE 9773-4 Christoffer Alms ter", "Christoffer Alms"),
-    ("1330 Förhör med Roland Bergström", "Roland Bergström"),
-    ("SKANDIA-vittnesförhör-Anna-Lisa-Gahn", "Anna Lisa Gahn"),
-    ("Vittnet Wiklund (Tunnelgatan) Fotokonfrontation", "Wiklund"),
-    ("Trafikvakt Birgit Dahlström(-) på Snickarbacken", "Birgit Dahlström"),
-    ("Klas Gedda (880826)", "Klas Gedda"),
-    ("Per_Vallin", "Per Vallin"),
+    ("Samtliga förhör och handlingar gällande vittnet Kristopher Holmsäter", "Kristopher Holmsäter"),
+    ("EAE 9773-4 Kristoffer Holms ter", "Kristoffer Holms"),
+    ("1330 Förhör med Harald Lidström", "Harald Lidström"),
+    ("SKANDIA-vittnesförhör-Eva-Lisa-Rahn", "Eva Lisa Rahn"),
+    ("Vittnet Wistrand (Tunnelgatan) Fotokonfrontation", "Wistrand"),
+    ("Trafikvakt Maj Dahlkvist(-) på Snickarbacken", "Maj Dahlkvist"),
+    ("Nils Gadde (880826)", "Nils Gadde"),
+    ("Per_Sallin", "Per Sallin"),
     ("Buss 43", None),
-    ("PM Per Häggström Skandia EA 9982-B och EA 9982-D", None),
+    ("PM Olle Häggkvist Skandia EA 9982-B och EA 9982-D", None),
     ("walkie-talkie-observation-Sveavägen-Adolf-Fredrik-kyrkogård", None),
     ("Två män på mordplatsen", None),
     ("", None),
@@ -38,14 +38,14 @@ def test_titelperson(titel, person):
 
 
 @pytest.mark.parametrize("namn,titel,avviker", [
-    ("Anders Elan", "Samtliga förhör och handlingar gällande vittnet Christopher Almsäter", True),
-    ("Anders Elan", "EAE 9773-4 Christoffer Alms ter", True),
-    ("Stig", "1330 Förhör med Roland Bergström", True),
-    ("Anders", "EAE 9773-5 Anders Ekman", False),
-    ("Gehn, Anna Lisa", "SKANDIA-vittnesförhör-Anna-Lisa-Gahn", False),
-    ("Samsson, Gerhard", "Vittnet Samson (Regeringsgatan)", False),
-    ("Viklund", "Vittnet Wiklund (Tunnelgatan)", False),
-    ("Jeppsson", "Alla förhör med Lars Jeppson 86-03-04", False),
+    ("Viktor Olan", "Samtliga förhör och handlingar gällande vittnet Kristopher Holmsäter", True),
+    ("Viktor Olan", "EAE 9773-4 Kristoffer Holms ter", True),
+    ("Stig", "1330 Förhör med Harald Lidström", True),
+    ("Viktor", "EAE 9773-5 Viktor Okman", False),
+    ("Rehn, Eva Lisa", "SKANDIA-vittnesförhör-Eva-Lisa-Rahn", False),
+    ("Simsson, Gerhard", "Vittnet Simson (Regeringsgatan)", False),
+    ("Vistrand", "Vittnet Wistrand (Tunnelgatan)", False),
+    ("Hillsson", "Alla förhör med Arne Hillson 86-03-04", False),
     ("Peter", "Buss 43", False),
 ])
 def test_avviker_fran_titeln(namn, titel, avviker):
@@ -65,7 +65,7 @@ def test_ogiltigt_namn_nar_aldrig_databasen(namn):
 def graf(neo4j_session):
     neo4j_session.run("""
         CREATE (s:Sida {id:$stem+'#2', stem:$stem, sida:2})
-        CREATE (v:Vittne {id:$stem+'#anders elan', namn:'Anders Elan', namn_norm:'anders elan',
+        CREATE (v:Vittne {id:$stem+'#viktor olan', namn:'Viktor Olan', namn_norm:'viktor olan',
                           stem:$stem, namn_kalla:'sida', initialer:false})
         CREATE (m:MaskadUppgift {id:'om#m', stem:$stem})
         WITH s, v, m
@@ -75,7 +75,7 @@ def graf(neo4j_session):
         CREATE (o)-[:KÄLLA]->(s)
         FOREACH (_ IN CASE WHEN i='om' THEN [1] ELSE [] END | CREATE (o)-[:LÄMNAD_AV]->(m))
         FOREACH (_ IN CASE WHEN i<>'om' THEN [1] ELSE [] END | CREATE (o)-[:LÄMNAD_AV]->(v))
-    """, stem=ALMSATER).consume()
+    """, stem=HOLMSATER).consume()
     return neo4j_session
 
 
@@ -87,41 +87,41 @@ def _vittne(s, oid):
 
 @pytest.mark.neo4j
 def test_rattat_namn_behaller_originalet_och_overlever_ny_extraktion(graf):
-    vid = f"{ALMSATER}#anders elan"
-    vittnen.rename_witness(graf, vid, "Anders Elman")
-    vittnen.rename_witness(graf, vid, " Anders  Ekman ")
+    vid = f"{HOLMSATER}#viktor olan"
+    vittnen.rename_witness(graf, vid, "Viktor Olman")
+    vittnen.rename_witness(graf, vid, " Viktor  Okman ")
     v = _vittne(graf, "o1")["v"]
     assert (v["namn"], v["namn_norm"], v["original_namn"]) == (
-        "Anders Ekman", "anders ekman", "Anders Elan")
+        "Viktor Okman", "viktor okman", "Viktor Olan")
     assert _vittne(graf, "o1")["status"] == "ogranskad"
     graf.run(_VITTNE_CYPHER, rows=[{
-        "obs_id": "o1", "id": vid, "namn": "Anders Elan", "namn_norm": "anders elan",
-        "stem": ALMSATER, "namn_kalla": "sida", "namn_ocr": None, "initialer": False}]).consume()
-    assert _vittne(graf, "o1")["v"]["namn"] == "Anders Ekman"
-    assert _vittne(graf, "o1")["v"]["namn_norm"] == "anders ekman"
+        "obs_id": "o1", "id": vid, "namn": "Viktor Olan", "namn_norm": "viktor olan",
+        "stem": HOLMSATER, "namn_kalla": "sida", "namn_ocr": None, "initialer": False}]).consume()
+    assert _vittne(graf, "o1")["v"]["namn"] == "Viktor Okman"
+    assert _vittne(graf, "o1")["v"]["namn_norm"] == "viktor okman"
     graf.run("MATCH (o:Observation) DETACH DELETE o").consume()
-    graf.run(_STADA_VITTNEN_CYPHER, stem=ALMSATER).consume()
+    graf.run(_STADA_VITTNEN_CYPHER, stem=HOLMSATER).consume()
     assert graf.run("MATCH (v:Vittne) RETURN count(v) AS n").single()["n"] == 1
 
 
 @pytest.mark.neo4j
 def test_byt_vittne_flyttar_observationer_och_gar_att_angra(graf):
-    vittnen.change_witness(graf, ["o1"], namn="Christoffer Almsäter")
-    assert _vittne(graf, "o1")["v"]["namn"] == "Christoffer Almsäter"
+    vittnen.change_witness(graf, ["o1"], namn="Kristoffer Holmsäter")
+    assert _vittne(graf, "o1")["v"]["namn"] == "Kristoffer Holmsäter"
     assert _vittne(graf, "o1")["v"]["namn_kalla"] == "granskning"
     assert _vittne(graf, "o1")["status"] == "ogranskad"
-    assert _vittne(graf, "o2")["v"]["namn"] == "Anders Elan"
+    assert _vittne(graf, "o2")["v"]["namn"] == "Viktor Olan"
     # Samma namn igen ger samma post, även efter en namnrättning.
-    vittnen.rename_witness(graf, _vittne(graf, "o1")["v"]["id"], "Christopher Almsäter")
-    vittnen.change_witness(graf, ["o2"], namn="christopher almsäter")
+    vittnen.rename_witness(graf, _vittne(graf, "o1")["v"]["id"], "Kristopher Holmsäter")
+    vittnen.change_witness(graf, ["o2"], namn="kristopher holmsäter")
     assert _vittne(graf, "o1")["v"]["id"] == _vittne(graf, "o2")["v"]["id"]
     vittnen.change_witness(graf, ["o2"], namn=None)
     assert _vittne(graf, "o2")["typ"] == "MaskadUppgift"
     andrade = vittnen.changed_observations(graf)
     assert {(r["id"], r["fran"], r["till"]) for r in andrade} == {
-        ("o1", "Anders Elan", "Christopher Almsäter"), ("o2", "Anders Elan", None)}
+        ("o1", "Viktor Olan", "Kristopher Holmsäter"), ("o2", "Viktor Olan", None)}
     vittnen.restore_witness(graf, ["o1", "o2"])
-    assert {_vittne(graf, i)["v"]["namn"] for i in ("o1", "o2")} == {"Anders Elan"}
+    assert {_vittne(graf, i)["v"]["namn"] for i in ("o1", "o2")} == {"Viktor Olan"}
     assert vittnen.changed_observations(graf) == []
     assert graf.run("MATCH (m:MaskadUppgift) RETURN count(m) AS n").single()["n"] == 1
 
@@ -129,25 +129,25 @@ def test_byt_vittne_flyttar_observationer_och_gar_att_angra(graf):
 @pytest.mark.neo4j
 def test_overgiven_vittnespost_stadas_och_kan_aterskapas(graf):
     graf.run("MATCH (o:Observation {id:'gammal'}) DETACH DELETE o").consume()
-    vittnen.change_witness(graf, ["o1", "o2"], namn="Christoffer Almsäter")
+    vittnen.change_witness(graf, ["o1", "o2"], namn="Kristoffer Holmsäter")
     assert graf.run("MATCH (v:Vittne) RETURN collect(v.namn) AS n").single()["n"] == [
-        "Christoffer Almsäter"]
+        "Kristoffer Holmsäter"]
     vittnen.restore_witness(graf, ["o1", "o2"])
-    assert graf.run("MATCH (v:Vittne) RETURN collect(v.namn) AS n").single()["n"] == ["Anders Elan"]
+    assert graf.run("MATCH (v:Vittne) RETURN collect(v.namn) AS n").single()["n"] == ["Viktor Olan"]
 
 
 @pytest.mark.neo4j
 @pytest.mark.parametrize("ids", [["om"], ["gammal"], ["saknas"], ["o1", "om"], []])
 def test_maskad_inaktuell_eller_saknad_observation_byter_aldrig_vittne(graf, ids):
     with pytest.raises(ValueError):
-        vittnen.change_witness(graf, ids, namn="Christoffer Almsäter")
-    assert _vittne(graf, "o1")["v"]["namn"] == "Anders Elan"
+        vittnen.change_witness(graf, ids, namn="Kristoffer Holmsäter")
+    assert _vittne(graf, "o1")["v"]["namn"] == "Viktor Olan"
 
 
 @pytest.mark.neo4j
 def test_vittnesbyte_blir_inaktuellt_i_stallet_for_att_tas_bort(graf):
-    vittnen.change_witness(graf, ["o1"], namn="Christoffer Almsäter")
-    params = {"sid": f"{ALMSATER}#2", "hash": "h2", "omextraherbara": lista(OMEXTRAHERBARA)}
+    vittnen.change_witness(graf, ["o1"], namn="Kristoffer Holmsäter")
+    params = {"sid": f"{HOLMSATER}#2", "hash": "h2", "omextraherbara": lista(OMEXTRAHERBARA)}
     graf.run(_TA_BORT_OGRANSKADE_CYPHER, **params).consume()
     graf.run(_MARKERA_INAKTUELLA_CYPHER, **params).consume()
     assert graf.run("MATCH (o:Observation) RETURN collect(o.id+':'+o.status) AS s").single()["s"].count(
@@ -157,22 +157,22 @@ def test_vittnesbyte_blir_inaktuellt_i_stallet_for_att_tas_bort(graf):
 
 @pytest.mark.neo4j
 def test_sakerhetskopian_aterstaller_namn_byten_och_identiteter(graf):
-    vittnen.change_witness(graf, ["o1"], namn="Christoffer Almsäter")
+    vittnen.change_witness(graf, ["o1"], namn="Kristoffer Holmsäter")
     vittnen.change_witness(graf, ["o2"], namn=None)
     graf.run("MATCH (o:Observation {id:'o3'}) RETURN o").consume()
     nytt = _vittne(graf, "o1")["v"]["id"]
-    vittnen.rename_witness(graf, nytt, "Christopher Almsäter")
-    vittnen.rename_witness(graf, f"{ALMSATER}#anders elan", "Anders Ekman")
+    vittnen.rename_witness(graf, nytt, "Kristopher Holmsäter")
+    vittnen.rename_witness(graf, f"{HOLMSATER}#viktor olan", "Viktor Okman")
     data = json.loads(json.dumps(backup.export_review(graf)))
     assert len(data["vittnesbyten"]) == 2 and len(data["vittnesnamn"]) == 2
 
     # Ny inläsning: allt mänskligt borta, observationerna tillbaka på det lästa vittnet.
     vittnen.restore_witness(graf, ["o1", "o2"])
-    graf.run("MATCH (v:Vittne) SET v.namn='Anders Elan', v.namn_norm='anders elan' "
+    graf.run("MATCH (v:Vittne) SET v.namn='Viktor Olan', v.namn_norm='viktor olan' "
              "REMOVE v.original_namn, v.namn_rattat_at").consume()
     counts = backup.restore_review(graf, data)
     assert (counts["vittnesbyten"], counts["vittnesnamn"], counts["saknas"]) == (2, 2, 0)
-    assert _vittne(graf, "o1")["v"]["namn"] == "Christopher Almsäter"
+    assert _vittne(graf, "o1")["v"]["namn"] == "Kristopher Holmsäter"
     assert _vittne(graf, "o2")["typ"] == "MaskadUppgift"
     assert backup.export_review(graf) | {"exporterad": None} == data | {"exporterad": None}
 

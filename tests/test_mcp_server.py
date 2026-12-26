@@ -831,7 +831,7 @@ def test_openai_vagen_anropar_responses_med_web_search(monkeypatch) -> None:
         )
 
     monkeypatch.setattr(mcp_server.requests, "post", fake_post)
-    text, kostnad = mcp_server.search_web("Christer Andersson revolver", max_results=4)
+    text, kostnad = mcp_server.search_web("Karl Andersson revolver", max_results=4)
 
     assert anrop["url"] == mcp_server.WEB_SEARCH_OPENAI_ENDPOINT
     assert anrop["headers"]["Authorization"] == "Bearer test-nyckel"

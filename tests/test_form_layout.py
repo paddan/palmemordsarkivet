@@ -82,7 +82,7 @@ def test_parse_spaningsuppslag_fields():
     # fälten kommer som PageHeader
     blocks, _ = sl.parse_page(load_fixture("form-v2-a"))
     fields = form_fields(blocks)
-    assert "03 Upprättat(d) av: Krinsp Sören Morberg" in sl.page_text(blocks).split("\n")
+    assert "03 Upprättat(d) av: Krinsp Helge Torberg" in sl.page_text(blocks).split("\n")
     assert field(fields, "02").value == "RKP-A2"
     md = sl.page_markdown(blocks)
     header = [ln for ln in md.split("\n") if ln.startswith("> Sidhuvud:")]
@@ -103,7 +103,7 @@ def test_free_text_field_not_collected():
     blocks, _ = sl.parse_page(load_fixture("form-v1-a"))
     assert field(form_fields(blocks), "18").value == ""
     texts = [b.text for b in blocks if b.fields is None]
-    assert "Tipset inringt från vh. befäl Jönköpingspolisen, Götesson,." in texts
+    assert "Tipset inringt från vh. befäl Jönköpingspolisen, Görtsson,." in texts
 
 
 def test_empty_header_fields_omitted():
@@ -183,7 +183,7 @@ def test_redacted_becomes_maskad():
     text = sl.page_text(blocks)
     assert "[REDACTED]" not in text
     assert "Stockholm, [MASKAD]." in text
-    assert "1986 så bodde Avsan på [MASKAD] där han bott" in text
+    assert "1986 så bodde Ilves på [MASKAD] där han bott" in text
     assert "[REDACTED]" not in sl.page_markdown(blocks)
 
 
@@ -341,7 +341,7 @@ def test_no_template_page_keeps_redaction_hyphen_turn_and_header_rules():
     # [REDACTED], avstavning, repliker, förhörsmetadata och kryssrutemasker är ingen
     # blankettolkning och gäller även utan mall
     items = _page(
-        ("<p>Förhörsledare: krinsp Sören Morberg.</p>", (100, 100, 1500, 140)),
+        ("<p>Förhörsledare: krinsp Helge Torberg.</p>", (100, 100, 1500, 140)),
         ("<p>F: Var bodde polis-<br/>inspektören?</p>", (100, 200, 1500, 280)),
         ("<p>M: På [REDACTED].</p>", (100, 300, 1500, 340)),
         ('<p>F: Och <input type="checkbox"/> var där?</p>', (100, 400, 1500, 460)),
@@ -353,7 +353,7 @@ def test_no_template_page_keeps_redaction_hyphen_turn_and_header_rules():
     assert "M: På [MASKAD]." in text
     assert "F: Och [MASKAD] var där?" in text
     md = sl.page_markdown(blocks)
-    assert "- **Förhörsledare:** krinsp Sören Morberg." in md
+    assert "- **Förhörsledare:** krinsp Helge Torberg." in md
     assert "**M:** På [MASKAD]." in md.split("\n\n")
 
 
@@ -834,31 +834,31 @@ def test_split_turns():
 
 
 def test_interrogation_header_fields():
-    assert fl.interrogation_header_fields("Förhörsledare: krinsp Sören Morberg.") == [
-        FormField(None, "Förhörsledare", "krinsp Sören Morberg.", None)
+    assert fl.interrogation_header_fields("Förhörsledare: krinsp Helge Torberg.") == [
+        FormField(None, "Förhörsledare", "krinsp Helge Torberg.", None)
     ]
     assert fl.interrogation_header_fields(
-        "Förhörsledare: Krinsp Temmy Andersson.\nFörhörsvittne: Krinsp Ulf Norlin."
+        "Förhörsledare: Krinsp Jerry Andersson.\nFörhörsvittne: Krinsp Rut Nordin."
     ) == [
-        FormField(None, "Förhörsledare", "Krinsp Temmy Andersson.", None),
-        FormField(None, "Förhörsvittne", "Krinsp Ulf Norlin.", None),
+        FormField(None, "Förhörsledare", "Krinsp Jerry Andersson.", None),
+        FormField(None, "Förhörsvittne", "Krinsp Rut Nordin.", None),
     ]
     assert fl.interrogation_header_fields(
         "Förhöret hållet onsdagen den 16 juni\n1993, i RKP-A2:s lokaler"
     ) == [FormField(None, "Förhöret hållet", "onsdagen den 16 juni 1993, i RKP-A2:s lokaler", None)]
-    assert fl.interrogation_header_fields("Protokoll fört vid förhör med polisinspektören Avsan") == [
-        FormField(None, "Protokoll fört vid förhör med", "polisinspektören Avsan", None)
+    assert fl.interrogation_header_fields("Protokoll fört vid förhör med polisinspektören Ilves") == [
+        FormField(None, "Protokoll fört vid förhör med", "polisinspektören Ilves", None)
     ]
-    assert fl.interrogation_header_fields("Avsan uppger att han är född i Sverige.") == []
+    assert fl.interrogation_header_fields("Ilves uppger att han är född i Sverige.") == []
 
 
 def test_interrogation_header_in_page():
     blocks, _ = sl.parse_page(load_fixture("form-v2-a"))
     md = sl.page_markdown(blocks)
-    assert "- **Förhörsledare:** krinsp Sören Morberg." in md
-    assert "- **Förhörsvittne:** krinsp Egon Berger." in md
-    assert "- **Protokoll fört vid förhör med:** polisinspektören Avsan, Anti Harald, f.d." in md
-    assert "Förhörsledare: krinsp Sören Morberg." in sl.page_text(blocks)
+    assert "- **Förhörsledare:** krinsp Helge Torberg." in md
+    assert "- **Förhörsvittne:** krinsp Egil Borgen." in md
+    assert "- **Protokoll fört vid förhör med:** polisinspektören Ilves, Arvo Helmut, f.d." in md
+    assert "Förhörsledare: krinsp Helge Torberg." in sl.page_text(blocks)
 
 
 def test_markdown_turns_and_fields():
@@ -1078,7 +1078,7 @@ _ROUND3 = [
     ("forhor-dialog-a", "<p>F: Ja, det har du gjort.", "<p>28 02 1986 var han i stan.</p>"),
     ("forhor-dialog-a", "<p>F: Ja, det har du gjort.", "<p>02 03 1986 var han i stan.</p>"),
     ("forhor-dialog-a", "<p>F: Ja, det har du gjort.", "<p>12 st patroner hittades.</p>"),
-    ("form-v1-a", "<p><b>uppger att han har hört talas om en person,</b></p>", "<p>06 klockan ringde han till Götesson.</p>"),
+    ("form-v1-a", "<p><b>uppger att han har hört talas om en person,</b></p>", "<p>06 klockan ringde han till Görtsson.</p>"),
     ("form-v1-a", "<p><b>uppger att han har hört talas om en person,</b></p>", "<p>05 datum minns han inte.</p>"),
     ("form-v1-a", "<p><b>uppger att han har hört talas om en person,</b></p>", "<p>04 telefonsamtal kom in samma dag.</p>"),
     ("form-v1-a", "<p><b>uppger att han har hört talas om en person,</b></p>", "<p>14 15 arbetsplatsen var stängd då.</p>"),
@@ -1152,7 +1152,7 @@ def test_label_like_prose_stays_text(fixture, start, html):
         assert all(ln in middle for ln in lines)
     else:
         k = paras.index("\n".join(lines))
-        assert paras[k - 1] == "Tipset inringt från vh. befäl Jönköpingspolisen, Götesson,."
+        assert paras[k - 1] == "Tipset inringt från vh. befäl Jönköpingspolisen, Görtsson,."
         assert paras[k + 1] == "[MASKAD]"
     assert_conserved_page(items)
 
@@ -1192,7 +1192,7 @@ def test_whole_line_label_match():
     assert fl._accepts(v1, "01", "Poliodistrikt (där uppslaget mottagits)")
     assert fl._accepts(v1, "18", "I sak. (anteckna först känd persons yrke)")
     assert not fl._accepts(v1, "08", "Löpande räkning visade att han betalat.")
-    assert not fl._accepts(v1, "06", "klockan ringde han till Götesson.")
+    assert not fl._accepts(v1, "06", "klockan ringde han till Görtsson.")
     assert not fl._accepts(v1, "05", "datum minns han inte.")
     assert not fl._accepts(v1, "05", "data")  # kvot 0,67: räcker för långa etiketter, inte för korta (0,8)
 
@@ -1234,7 +1234,7 @@ def test_label_line_rest_kept_as_text_when_not_a_value():
         # ett fältnummer är inget värde ("04 telefon" vore en egen etikett, beslut BJ,
         # så resten här är ett fältnummer vars text inte är mallens etikett)
         ("<p>03 Uppgiftsmottagare 04 sekunder</p>", (100, 400, 900, 440)),
-        ("<p>Krinsp A Lindahl</p>", (110, 445, 600, 485)),
+        ("<p>Krinsp A Lindell</p>", (110, 445, 600, 485)),
         # fast tryck ("Signatur") är inget värde
         ("<p>22 Registrerat: Signatur</p>", (1800, 3000, 2100, 3040)),
         ("<p>23 Ärendet tilldelat</p>", (100, 3000, 500, 3040)),
@@ -1243,7 +1243,7 @@ def test_label_line_rest_kept_as_text_when_not_a_value():
     blocks, _ = sl.parse_page(items, page_height=3500)
     fields = form_fields(blocks)
     assert field(fields, "07", "Avsnitt").value == "F"
-    assert field(fields, "03", "Uppgiftsmottagare").value == "Krinsp A Lindahl"
+    assert field(fields, "03", "Uppgiftsmottagare").value == "Krinsp A Lindell"
     assert field(fields, "22", "Registrerat").value == ""
     paragraphs = _md_paragraphs(blocks)
     for rest in ("E", "04 sekunder", "Signatur"):
@@ -1514,7 +1514,7 @@ def test_pilot_forms_values_on_label_lines():
     blocks, _ = sl.parse_page(load_fixture("form-v1-c"), page_height=3507)
     fields = form_fields(blocks)
     assert [(field(fields, n).label, field(fields, n).value) for n in ("03", "07", "08", "09")] == [
-        ("Uppgiftsmottagare", "Krinsp A Lindahl"),
+        ("Uppgiftsmottagare", "Krinsp A Lindell"),
         ("Avsnitt", "E"),
         ("Löpande nr", "1974-B"),
         ("Plats för förtursstämpel", "EAC 1580 B"),
@@ -1530,7 +1530,7 @@ def test_pilot_forms_values_on_label_lines():
     blocks, _ = sl.parse_page(load_fixture("form-v2-c"), page_height=3509)
     fields = form_fields(blocks)
     assert field(fields, "06", "Utskriftsdatum").value == "1990-09-30 EÅ"
-    assert field(fields, "03", "Upprättat(d) av").value == "Krinsp Per Gustavsson"
+    assert field(fields, "03", "Upprättat(d) av").value == "Krinsp Åke Gustavsson"
     assert field(fields, "04", "Fortsättningsblad").value == ""
     paragraphs = sl.page_markdown(blocks).split("\n\n")
     assert "telefon" in paragraphs and "Uppgiftslämnare (efternamn och förnamn)" in paragraphs
@@ -1793,7 +1793,7 @@ def test_label_line_with_two_field_numbers_is_split():
     items = load_fixture("form-v1-c")
     blocks, _ = sl.parse_page(items, page_height=3507)
     fields = form_fields(blocks)
-    assert field(fields, "03", "Uppgiftsmottagare").value == "Krinsp A Lindahl"
+    assert field(fields, "03", "Uppgiftsmottagare").value == "Krinsp A Lindell"
     assert field(fields, "04", "telefon").value == ""
     assert field(fields, "05", "datum").value == "86-03-10"
     assert field(fields, "06", "klockan").value == "1430"
@@ -1815,13 +1815,13 @@ def test_two_numbers_split_only_when_both_labels_match():
 
 
 def test_value_spanning_two_label_columns_is_split():
-    # sida 3: "Ingvar Kjellvås 08-7694169" står under 03 och 04, "87-07-17 10.00"
+    # sida 3: "Torkel Kjellnäs 08-7694169" står under 03 och 04, "87-07-17 10.00"
     # under 05 och 06 (och börjar till vänster om 05:s etikett)
     items = load_fixture("form-v1-e")
     blocks, _ = sl.parse_page(items, page_height=3507)
     fields = form_fields(blocks)
     assert [field(fields, n).value for n in ("01", "02", "03", "04", "05", "06")] == [
-        "Stockholm", "KK 1", "Ingvar Kjellvås", "08-7694169", "87-07-17", "10.00",
+        "Stockholm", "KK 1", "Torkel Kjellnäs", "08-7694169", "87-07-17", "10.00",
     ]
     assert_conserved_page(items)
 
@@ -1841,10 +1841,10 @@ def _row_page(*values):
 
 def test_value_is_not_split_into_neighbour_with_own_value():
     # namnet når in under 04, men 04 har ett eget värde: inget delas
-    items = _row_page(("Krinsp Karl-Otto Pålstig", (300, 960)), ("4107", (1050, 1170)), ("87-04-14", (1280, 1500)))
+    items = _row_page(("Krinsp Karl-Otto Tågvist", (300, 960)), ("4107", (1050, 1170)), ("87-04-14", (1280, 1500)))
     blocks, _ = sl.parse_page(items, page_height=3500)
     fields = form_fields(blocks)
-    assert [field(fields, n).value for n in ("03", "04", "05")] == ["Krinsp Karl-Otto Pålstig", "4107", "87-04-14"]
+    assert [field(fields, n).value for n in ("03", "04", "05")] == ["Krinsp Karl-Otto Tågvist", "4107", "87-04-14"]
     assert_conserved_page(items)
 
 
@@ -2072,8 +2072,8 @@ def test_title_before_phone_is_split():
 
 
 def test_value_like():
-    for text in ("87-07-17", "0 870980 TS", "EBE", "Ingvar Kjellvås", "krinsp Lennart Gustafsson", "A.T.",
-                 "Leif Marklund, krinsp.", "Knubb, Lars"):
+    for text in ("87-07-17", "0 870980 TS", "EBE", "Torkel Kjellnäs", "krinsp Herbert Gustafsson", "A.T.",
+                 "Kurt Markvall, krinsp.", "Knubb, Lars"):
         assert fl._value_like(text), text
     for text in ("nej", "springa mot", "sa hon till slut.", "Hon gick sedan hem.", "och sen gick han",
                  "Han kom. sedan gick han"):

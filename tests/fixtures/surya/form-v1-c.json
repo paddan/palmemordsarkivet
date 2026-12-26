@@ -68,7 +68,7 @@
    "readingOrder": 4
   },
   {
-   "html": "<p><b>Krinsp A Lindahl</b></p>",
+   "html": "<p><b>Krinsp A Lindell</b></p>",
    "label": "Text",
    "bbox": [
     285,
@@ -320,7 +320,7 @@
    "readingOrder": 25
   },
   {
-   "html": "<p>/Anders Lindahl KSA.</p>",
+   "html": "<p>/Albert Lindell KSA.</p>",
    "label": "Text",
    "bbox": [
     1365,
@@ -393,7 +393,7 @@
   }
  ],
  "source": {
-  "pdf": "Pol-1986-03-10_1430_EAC1580-00-B_Förhör-Hans-Gyllenhammar.pdf",
+  "pdf": "Pol-1986-03-10_1430_EAC1580-00-B_Förhör-Gösta-Silverhammar.pdf",
   "page": 1,
   "dpi": 300,
   "size": [

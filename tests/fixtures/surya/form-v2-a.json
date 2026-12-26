@@ -5,7 +5,7 @@
  "ordinal": 2,
  "page": 1,
  "status": "read",
- "text": "01 Polismyndighet*\nRPS\n02 Arbetsenhet*\nRKP-A2\n03 Upprättat(d) av*\ntelefon*\nKrinsp Sören Morberg\n09 Brott med vilket uppgiften hör samman*\nMordet på statsminister Olof Palme\n10 | sak\nSPANINGSUPPSLAG\ni grövre brottmål\nSid nr\n07 Avsnitt\n08 Löpande nr\nEH 4879-1\n04\nFortsätt-\nningsblad\nUppgiftslämnare (efternamn och förnamn)\n05\nFörhörsprot\nPromemona\n1993-06-16 EÅ\nPhond\nProtokoll fört vid förhör med polis-\ninspektören Avsan, Anti Harald, f.d.\n580108-1034, [REDACTED]\n[REDACTED] ).\n[REDACTED]\n[REDACTED]\nStockholm, [REDACTED].\nFörhöret hållet onsdagen den 16 juni\n1993, i RKP-A2:s lokaler med början\nklockan 10.30.\nFörhörsledare: krinsp Sören Morberg.\nFörhörsvittne: krinsp Egon Berger.\nAvsan underrättas att han upplysningsvis skall höras i Palmeutredningen, med\nanledning av inkomma uppgifter.\nAvsan uppger att han är född i Sverige 1958 och att hans föräldrar härstammar\nfrån Estland. Han vill minnas att föräldrarna och även han blev svenska med-\nborgare 1967, men han är inte helt säker på den uppgiften. Avsan kan estniska\noch han förklarar att man kan göra sig förstådd om man talar med en finländare\nmed hjälp av estniska, men det går inte att hålla en flytade dialog.\n1986 så bodde Avsan på [REDACTED] där han bott sedan september månad 1983.\nHan har för övrigt själv varit med och byggt sitt hus. Vid den här tidpunkten\nvar han gift och hade två barn, fem och två år gamla. Idag har han fyra barn.\nTjänstemässigt så tjänstgjorde Avsan på piketgruppen, där han haft ett svaromål\nvill han minnas, sedan den 1 maj 1985. Han ingick i piketstyrkan och var inte\npiketbefälhavare. På fråga om han tjänstgjorde den 28 februari 1986, så är han\nosäker på det. Det har i så fall inte varit under kvällstid då pådraget kring\nmordet skedde, utan i så fall tidigare under dagen. Avsan fick veta att Olof\nRPS-4637-2\nEx 2: Till spaningschefens pärm (i nr-följd inom avsnitt)\n57-93-HCD\n76",
+ "text": "01 Polismyndighet*\nRPS\n02 Arbetsenhet*\nRKP-A2\n03 Upprättat(d) av*\ntelefon*\nKrinsp Helge Torberg\n09 Brott med vilket uppgiften hör samman*\nMordet på statsminister Olof Palme\n10 | sak\nSPANINGSUPPSLAG\ni grövre brottmål\nSid nr\n07 Avsnitt\n08 Löpande nr\nEH 4879-1\n04\nFortsätt-\nningsblad\nUppgiftslämnare (efternamn och förnamn)\n05\nFörhörsprot\nPromemona\n1993-06-16 EÅ\nPhond\nProtokoll fört vid förhör med polis-\ninspektören Ilves, Arvo Helmut, f.d.\n010203-0000, [REDACTED]\n[REDACTED] ).\n[REDACTED]\n[REDACTED]\nStockholm, [REDACTED].\nFörhöret hållet onsdagen den 16 juni\n1993, i RKP-A2:s lokaler med början\nklockan 10.30.\nFörhörsledare: krinsp Helge Torberg.\nFörhörsvittne: krinsp Egil Borgen.\nIlves underrättas att han upplysningsvis skall höras i Palmeutredningen, med\nanledning av inkomma uppgifter.\nIlves uppger att han är född i Sverige 1958 och att hans föräldrar härstammar\nfrån Estland. Han vill minnas att föräldrarna och även han blev svenska med-\nborgare 1967, men han är inte helt säker på den uppgiften. Ilves kan estniska\noch han förklarar att man kan göra sig förstådd om man talar med en finländare\nmed hjälp av estniska, men det går inte att hålla en flytade dialog.\n1986 så bodde Ilves på [REDACTED] där han bott sedan september månad 1983.\nHan har för övrigt själv varit med och byggt sitt hus. Vid den här tidpunkten\nvar han gift och hade två barn, fem och två år gamla. Idag har han fyra barn.\nTjänstemässigt så tjänstgjorde Ilves på piketgruppen, där han haft ett svaromål\nvill han minnas, sedan den 1 maj 1985. Han ingick i piketstyrkan och var inte\npiketbefälhavare. På fråga om han tjänstgjorde den 28 februari 1986, så är han\nosäker på det. Det har i så fall inte varit under kvällstid då pådraget kring\nmordet skedde, utan i så fall tidigare under dagen. Ilves fick veta att Olof\nRPS-4637-2\nEx 2: Till spaningschefens pärm (i nr-följd inom avsnitt)\n57-93-HCD\n76",
  "model": "surya-ocr 0.22.1 backend llamacpp model datalab-to/surya-ocr-2 surya-2.gguf 6a3a4c30e5e74446d4f8b6afd05b2f2da970f470:1266400864 surya-2-mmproj.gguf 6a3a4c30e5e74446d4f8b6afd05b2f2da970f470:204986688",
  "blocks": [
   {
@@ -87,8 +87,8 @@
    "readingOrder": 5
   },
   {
-   "text": "Krinsp Sören Morberg",
-   "html": "Krinsp Sören Morberg",
+   "text": "Krinsp Helge Torberg",
+   "html": "Krinsp Helge Torberg",
    "bbox": [
     397,
     467,
@@ -243,8 +243,8 @@
    "readingOrder": 17
   },
   {
-   "text": "Protokoll fört vid förhör med polis-\ninspektören Avsan, Anti Harald, f.d.\n580108-1034, [REDACTED]",
-   "html": "<p>Protokoll fört vid förhör med polis-<br/>inspektören <u>Avsan, Anti Harald, f.d.</u><br/><u>580108-1034,</u> [REDACTED]</p>",
+   "text": "Protokoll fört vid förhör med polis-\ninspektören Ilves, Arvo Helmut, f.d.\n010203-0000, [REDACTED]",
+   "html": "<p>Protokoll fört vid förhör med polis-<br/>inspektören <u>Ilves, Arvo Helmut, f.d.</u><br/><u>010203-0000,</u> [REDACTED]</p>",
    "bbox": [
     1359,
     870,
@@ -321,8 +321,8 @@
    "readingOrder": 23
   },
   {
-   "text": "Förhörsledare: krinsp Sören Morberg.",
-   "html": "Förhörsledare: krinsp Sören Morberg.",
+   "text": "Förhörsledare: krinsp Helge Torberg.",
+   "html": "Förhörsledare: krinsp Helge Torberg.",
    "bbox": [
     1359,
     1579,
@@ -334,8 +334,8 @@
    "readingOrder": 24
   },
   {
-   "text": "Förhörsvittne: krinsp Egon Berger.",
-   "html": "Förhörsvittne: krinsp Egon Berger.",
+   "text": "Förhörsvittne: krinsp Egil Borgen.",
+   "html": "Förhörsvittne: krinsp Egil Borgen.",
    "bbox": [
     1359,
     1649,
@@ -347,8 +347,8 @@
    "readingOrder": 25
   },
   {
-   "text": "Avsan underrättas att han upplysningsvis skall höras i Palmeutredningen, med\nanledning av inkomma uppgifter.",
-   "html": "<p>Avsan underrättas att han upplysningsvis skall höras i Palmeutredningen, med<br/>anledning av inkomma uppgifter.</p>",
+   "text": "Ilves underrättas att han upplysningsvis skall höras i Palmeutredningen, med\nanledning av inkomma uppgifter.",
+   "html": "<p>Ilves underrättas att han upplysningsvis skall höras i Palmeutredningen, med<br/>anledning av inkomma uppgifter.</p>",
    "bbox": [
     392,
     1790,
@@ -360,8 +360,8 @@
    "readingOrder": 26
   },
   {
-   "text": "Avsan uppger att han är född i Sverige 1958 och att hans föräldrar härstammar\nfrån Estland. Han vill minnas att föräldrarna och även han blev svenska med-\nborgare 1967, men han är inte helt säker på den uppgiften. Avsan kan estniska\noch han förklarar att man kan göra sig förstådd om man talar med en finländare\nmed hjälp av estniska, men det går inte att hålla en flytade dialog.",
-   "html": "<p>Avsan uppger att han är född i Sverige 1958 och att hans föräldrar härstammar<br/>från Estland. Han vill minnas att föräldrarna och även han blev svenska med-<br/>borgare 1967, men han är inte helt säker på den uppgiften. Avsan kan estniska<br/>och han förklarar att man kan göra sig förstådd om man talar med en finländare<br/>med hjälp av estniska, men det går inte att hålla en flytade dialog.</p>",
+   "text": "Ilves uppger att han är född i Sverige 1958 och att hans föräldrar härstammar\nfrån Estland. Han vill minnas att föräldrarna och även han blev svenska med-\nborgare 1967, men han är inte helt säker på den uppgiften. Ilves kan estniska\noch han förklarar att man kan göra sig förstådd om man talar med en finländare\nmed hjälp av estniska, men det går inte att hålla en flytade dialog.",
+   "html": "<p>Ilves uppger att han är född i Sverige 1958 och att hans föräldrar härstammar<br/>från Estland. Han vill minnas att föräldrarna och även han blev svenska med-<br/>borgare 1967, men han är inte helt säker på den uppgiften. Ilves kan estniska<br/>och han förklarar att man kan göra sig förstådd om man talar med en finländare<br/>med hjälp av estniska, men det går inte att hålla en flytade dialog.</p>",
    "bbox": [
     392,
     2000,
@@ -373,8 +373,8 @@
    "readingOrder": 27
   },
   {
-   "text": "1986 så bodde Avsan på [REDACTED] där han bott sedan september månad 1983.\nHan har för övrigt själv varit med och byggt sitt hus. Vid den här tidpunkten\nvar han gift och hade två barn, fem och två år gamla. Idag har han fyra barn.",
-   "html": "<p>1986 så bodde Avsan på [REDACTED] där han bott sedan september månad 1983.<br/>Han har för övrigt själv varit med och byggt sitt hus. Vid den här tidpunkten<br/>var han gift och hade två barn, fem och två år gamla. Idag har han fyra barn.</p>",
+   "text": "1986 så bodde Ilves på [REDACTED] där han bott sedan september månad 1983.\nHan har för övrigt själv varit med och byggt sitt hus. Vid den här tidpunkten\nvar han gift och hade två barn, fem och två år gamla. Idag har han fyra barn.",
+   "html": "<p>1986 så bodde Ilves på [REDACTED] där han bott sedan september månad 1983.<br/>Han har för övrigt själv varit med och byggt sitt hus. Vid den här tidpunkten<br/>var han gift och hade två barn, fem och två år gamla. Idag har han fyra barn.</p>",
    "bbox": [
     392,
     2439,
@@ -386,8 +386,8 @@
    "readingOrder": 28
   },
   {
-   "text": "Tjänstemässigt så tjänstgjorde Avsan på piketgruppen, där han haft ett svaromål\nvill han minnas, sedan den 1 maj 1985. Han ingick i piketstyrkan och var inte\npiketbefälhavare. På fråga om han tjänstgjorde den 28 februari 1986, så är han\nosäker på det. Det har i så fall inte varit under kvällstid då pådraget kring\nmordet skedde, utan i så fall tidigare under dagen. Avsan fick veta att Olof",
-   "html": "<p>Tjänstemässigt så <u>tjänstgjorde</u> Avsan på <u>piketgruppen</u>, där han haft ett svaromål<br/>vill han minnas, sedan den 1 maj 1985. Han ingick i piketstyrkan och var inte<br/>piketbefälhavare. På fråga om han <u>tjänstgjorde</u> den 28 februari 1986, så är han<br/>osäker på det. Det har i så fall inte varit under kvällstid då pådraget kring<br/>mordet skedde, utan i så fall tidigare <u>under dagen</u>. Avsan fick veta att <u>Olof</u></p>",
+   "text": "Tjänstemässigt så tjänstgjorde Ilves på piketgruppen, där han haft ett svaromål\nvill han minnas, sedan den 1 maj 1985. Han ingick i piketstyrkan och var inte\npiketbefälhavare. På fråga om han tjänstgjorde den 28 februari 1986, så är han\nosäker på det. Det har i så fall inte varit under kvällstid då pådraget kring\nmordet skedde, utan i så fall tidigare under dagen. Ilves fick veta att Olof",
+   "html": "<p>Tjänstemässigt så <u>tjänstgjorde</u> Ilves på <u>piketgruppen</u>, där han haft ett svaromål<br/>vill han minnas, sedan den 1 maj 1985. Han ingick i piketstyrkan och var inte<br/>piketbefälhavare. På fråga om han <u>tjänstgjorde</u> den 28 februari 1986, så är han<br/>osäker på det. Det har i så fall inte varit under kvällstid då pådraget kring<br/>mordet skedde, utan i så fall tidigare <u>under dagen</u>. Ilves fick veta att <u>Olof</u></p>",
    "bbox": [
     392,
     2719,

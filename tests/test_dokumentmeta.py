@@ -74,7 +74,7 @@ def test_truncated_stem_does_not_trust_trailing_digits():
 def test_lance_fields_match_legacy_parser():
     for stem in ("1 — PM — 2020-06-12 — 2020-07-14 — E-63-1, se 531.1 — 10",
                  "2208 — Presskonferens — 2025-04-30", "281,10 — T",
-                 "Pol-1986-03-04_E9979-00-A_VITTNESFÖRHÖR-Hans-Johansson", "ABC_Oxen_skiss"):
+                 "Pol-1986-03-04_E9979-00-A_VITTNESFÖRHÖR-Gösta-Johansson", "ABC_Oxen_skiss"):
         assert lance_name_fields(stem) == _legacy(stem)
 
 
@@ -84,21 +84,21 @@ def test_uppslag_key_str():
 
 
 def test_wpu_full_date_code_and_title():
-    m = parse_stem("Pol-1986-03-04_E9979-00-A_VITTNESFÖRHÖR-Hans-Johansson")
+    m = parse_stem("Pol-1986-03-04_E9979-00-A_VITTNESFÖRHÖR-Gösta-Johansson")
     assert (m.arkiv, m.nr, m.dokumentdatum, m.uppslag, m.titel) == \
-        ("wpu", None, "1986-03-04", ("E9979-00-A",), "VITTNESFÖRHÖR-Hans-Johansson")
+        ("wpu", None, "1986-03-04", ("E9979-00-A",), "VITTNESFÖRHÖR-Gösta-Johansson")
     assert (m.bestallt, m.upplagt, m.anmarkning, m.antal_sidor, m.hanvisningar) == \
         (None, None, None, None, ())
 
 
 def test_wpu_time_token_stays_in_title():
-    m = parse_stem("Pol-1989-06-14_1245_KD11596-27_Telförhör_med_Jimmy_Lindström_om_Algot_Åsell")
+    m = parse_stem("Pol-1989-06-14_1245_KD11596-27_Telförhör_med_Conny_Lindmark_om_Albin_Ådell")
     assert m.uppslag == ("KD11596-27",)
-    assert m.titel == "1245 Telförhör med Jimmy Lindström om Algot Åsell"
+    assert m.titel == "1245 Telförhör med Conny Lindmark om Albin Ådell"
 
 
 def test_wpu_unknown_date_and_partial_date():
-    placeholder = parse_stem("Pol-YYYY-MM-DD_E167-01_Per_Vallin")
+    placeholder = parse_stem("Pol-YYYY-MM-DD_E167-01_Per_Sallin")
     assert placeholder.dokumentdatum is None and not placeholder.varningar
     assert parse_stem("Pol-1986-MM-DD_Mötesprotokoll").dokumentdatum == "1986"
     assert parse_stem("Pol-1986-03-DD_Mötesprotokoll").dokumentdatum == "1986-03"
@@ -110,8 +110,8 @@ def test_wpu_invalid_date_is_none_with_warning():
 
 
 def test_wpu_unknown_code_prefix_is_removed():
-    m = parse_stem("Pol-YYYY-MM-DD_OKÄND_UPPSLAGSKOD_VITTNESFÖRHÖR-Nicola-Fauzzi")
-    assert (m.uppslag, m.titel) == ((), "VITTNESFÖRHÖR-Nicola-Fauzzi")
+    m = parse_stem("Pol-YYYY-MM-DD_OKÄND_UPPSLAGSKOD_VITTNESFÖRHÖR-Marco-Ferrazzi")
+    assert (m.uppslag, m.titel) == ((), "VITTNESFÖRHÖR-Marco-Ferrazzi")
 
 
 def test_wpu_without_code():
@@ -127,8 +127,8 @@ def test_wpu_code_last_gives_empty_title():
 def test_non_pol_stems():
     m = parse_stem("1986-03-01_Aftonbladet")
     assert (m.dokumentdatum, m.titel) == ("1986-03-01", "Aftonbladet")
-    m = parse_stem("Leif_Wilhelm_Berg_890405")
-    assert (m.dokumentdatum, m.titel, m.uppslag) == (None, "Leif Wilhelm Berg 890405", ())
+    m = parse_stem("Lage_Wilhelm_Berg_890405")
+    assert (m.dokumentdatum, m.titel, m.uppslag) == (None, "Lage Wilhelm Berg 890405", ())
 
 
 def test_truncated_stem_drops_cut_last_reference():

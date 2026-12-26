@@ -102,10 +102,10 @@ def test_context_keeps_lines_around_hit_and_marks_cuts():
 def test_name_is_yellow_and_quote_is_discreet_when_a_name_is_given():
     from ontologi.source_view import namn_monster
 
-    u = excerpt("Anders Ekman sa att flickorna pekade, Ekman gick", "flickorna pekade, Ekman")
-    html_ = excerpt_html(u, namn_monster(["Anders Ekman"]))
+    u = excerpt("Viktor Okman sa att flickorna pekade, Okman gick", "flickorna pekade, Okman")
+    html_ = excerpt_html(u, namn_monster(["Viktor Okman"]))
     assert html_.count('<mark class="palme-namn">') == 3
     assert html_.count("<mark") == 3  # citatet är inte gult
     assert html_.count("Iakttagelsen") == 1 and 'class="palme-iakttagelse"' in html_
     # Övriga vyer har inget namn: där är citatet fortsatt gult.
-    assert "<mark>flickorna pekade, Ekman</mark>" in excerpt_html(u)
+    assert "<mark>flickorna pekade, Okman</mark>" in excerpt_html(u)

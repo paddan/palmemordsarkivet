@@ -618,10 +618,10 @@ def test_run_sends_title_and_stores_fingerprint(miljo) -> None:
     with closing(db.connect()) as conn:
         db.init_schema(conn)
         db.upsert_document_meta(conn, [{"pdf_stem": STAM, "arkiv": "palme", "nr": "1",
-                                        "titel": "Förhör med Lisbeth Östlund"}])
+                                        "titel": "Förhör med Solveig Östberg"}])
     rc, _ = _kor(miljo)
     assert rc == 0
-    assert all("Dokumentets titel: Förhör med Lisbeth Östlund" in p
+    assert all("Dokumentets titel: Förhör med Solveig Östberg" in p
                for p in miljo["spy"].prompter)
     fp = handelser_fingeravtryck(miljo["deps"].load_config())
     assert {r["handelser_fp"] for r in _rader()} == {fp}
