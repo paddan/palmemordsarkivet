@@ -168,12 +168,14 @@ def test_identity_single_post_can_be_approved_or_rejected(page, monkeypatch):
     at = page.at.run()
     at.segmented_control(key="mordnatten_vy").set_value("Identiteter").run()
     group = widget(at, "selectbox", "Identitetsgrupp")
-    assert group.options == ["⚠ 3 beslut kvar · Anna (3)"]
+    assert group.options == ["⚠ 1 beslut kvar · Anna (2)"]  # "ve" saknar iakttagelser
     group.set_value("anna").run()
     widget(at, "selectbox", "Referenspost").set_value("vb").run()
     assert not calls
     assert any("Utdrag d" in m.value for m in at.markdown)
     assert any("inget beslut" in e.label for e in at.expander)
+    assert any(e.label.startswith("Jämför med: Anna") for e in at.expander)
+    assert any("Här finns inget att rätta om namnet stämmer" in c.value for c in at.caption)
     at.button(key="identity_ok_vb_vd").click().run()
     assert calls == [("preview", {"anchor_id": "vb", "member_ids": ["vd"], "evidence": {}}),
                      ("apply", {"anchor_id": "vb", "member_ids": ["vd"], "evidence": {},
@@ -229,8 +231,8 @@ def test_identity_view_offers_similar_name_and_shows_page_text(page, monkeypatch
     group.set_value("stig engström").run()
     assert any("liknande namn" in e.label for e in at.expander)
     html_ = [m.value for m in at.markdown if "Utdrag d" in m.value]
-    assert any("<mark>Utdrag d</mark>" in h and 'class="palme-namn"' in h for h in html_)
-    assert any("Namnet (understruket) står på rad 2" in c.value for c in at.caption)
+    assert any("palme-iakttagelse" in h and '<mark class="palme-namn">Engström</mark>' in h for h in html_)
+    assert any("Namnet (gult) står på rad 2" in c.value for c in at.caption)
     at.button(key="identity_ok_vb_vd").click().run()
     assert calls == [{"anchor_id": "vb", "member_ids": ["vd"], "evidence": {}}]
     assert not at.exception

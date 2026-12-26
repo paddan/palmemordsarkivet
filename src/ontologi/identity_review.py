@@ -83,10 +83,13 @@ def plan_groups(witnesses: list[dict]) -> list[dict]:
     """Gruppera namnförslag och visa även konflikter via godkända mellanled."""
     named = _named(witnesses)
     by_id = {w["id"]: w for w in witnesses if not w.get("maskad") and w.get("typ", "vittne") == "vittne"}
+    pairs = _pairs(by_id)
+    linked = {i for pair in pairs for i in pair}
     grouped: dict[str, list[dict]] = defaultdict(list)
     for witness in named.values():
-        grouped[name_key(witness["namn"])].append(witness)
-    pairs = _pairs(by_id)
+        # En post utan iakttagelser (t.ex. efter ett vittnesbyte) går inte att besluta om.
+        if witness.get("observation_ids") or witness["id"] in linked:
+            grouped[name_key(witness["namn"])].append(witness)
     approved = {pair for pair, status in pairs.items() if GODKAND in status}
     rejected = {pair for pair, status in pairs.items() if AVVISAD in status}
     components = _components(by_id, approved)

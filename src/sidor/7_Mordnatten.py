@@ -54,13 +54,14 @@ def _source(row: dict, namn: str = "") -> None:
     """Visa citatet i sidans sammanhang, med hela sidan hopfälld under.
 
     Utdraget markeras i texten och — via PDF-länken — i en markerad kopia av
-    OCR-PDF:en. ``namn`` (bara identitetsgranskningen) understryker namnets ord;
-    ett maskerat vittnes namn får aldrig skickas hit.
+    OCR-PDF:en. Med ``namn`` (bara identitetsgranskningen) blir namnets ord gula och
+    utdraget diskret; är namnet rättat markeras även det som lästes på sidan. Ett maskerat vittnes namn får aldrig skickas hit.
     """
     sida = row.get("sida")
+    last = (row.get("vittne") or {}).get("namn_original")
     render_source(row.get("stem") or "", int(sida) if sida else 0, row.get("utdrag") or "",
                   rubrik=f"Nr {row.get('nr') or row.get('stem')} · {etikett(row['status'])}", root=ROOT,
-                  hojd=420, namn=[namn] if namn else [], kontext_rader=8)
+                  hojd=420, namn=[n for n in (namn, last) if n] if namn else [], kontext_rader=8)
 
 
 def _decide(session, operation, *args, **kwargs) -> None:
@@ -391,8 +392,11 @@ def _identity_decision(session, group: dict, rows_by_id: dict[str, dict], servic
     evidence: dict[str, dict] = {}
     for wid in [anchor, *suggested, *extra]:
         head = label(wid) if wid == anchor else f"{label(wid)} — {STATUS_ETIKETT[status[wid]]}"
-        with st.expander(("Referenspost: " if wid == anchor else "") + head,
+        with st.expander(("Jämför med: " if wid == anchor else "") + head,
                          expanded=wid == anchor or status[wid] == "obeslutad"):
+            if wid == anchor:
+                st.caption("Referensposten, som de andra jämförs med. Här finns inget att rätta om "
+                           "namnet stämmer. Ta ställning till posterna nedanför.")
             ids = [oid for oid in every[wid]["observation_ids"] if oid in rows_by_id
                    and rows_by_id[oid].get("status") in AKTIVA_STATUS]
             if not ids:

@@ -76,14 +76,14 @@ def test_pdf_for_stem_prefers_ocr_copy(tmp_path):
     assert pdf_for_stem("bara", tmp_path) == tmp_path / "downloaded" / "files" / "bara.pdf"
 
 
-def test_names_are_underlined_inside_and_outside_the_quote():
+def test_names_are_marked_inside_and_outside_the_quote():
     from ontologi.source_view import namn_monster, namn_rader
 
     monster = namn_monster(["S. Engström"])
     page = "Vittnet Engström sa\nengströms bil\nStig ENGSTRÖM gick"
     html_ = excerpt_html(excerpt(page, "Stig ENGSTRÖM gick"), monster)
     assert html_.count('class="palme-namn"') == 2  # inte "engströms", inte initialen
-    assert "<mark>Stig <span" in html_ and "color: inherit" in html_
+    assert 'Stig <mark class="palme-namn">ENGSTRÖM</mark> gick</span>' in html_
     assert namn_rader(page, monster) == [1, 3]
     assert namn_monster(["S.", ""]) is None
 
@@ -97,3 +97,15 @@ def test_context_keeps_lines_around_hit_and_marks_cuts():
     assert kort.fore == "…\nrad 13\nrad 14\n" and kort.efter == "\nrad 16\nrad 17\n…"
     hel, klippt = sammanhang(excerpt("a\nträff\nb", "träff"), 2)
     assert not klippt and hel.fore == "a\n" and hel.efter == "\nb"
+
+
+def test_name_is_yellow_and_quote_is_discreet_when_a_name_is_given():
+    from ontologi.source_view import namn_monster
+
+    u = excerpt("Anders Ekman sa att flickorna pekade, Ekman gick", "flickorna pekade, Ekman")
+    html_ = excerpt_html(u, namn_monster(["Anders Ekman"]))
+    assert html_.count('<mark class="palme-namn">') == 3
+    assert html_.count("<mark") == 3  # citatet är inte gult
+    assert html_.count("Iakttagelsen") == 1 and 'class="palme-iakttagelse"' in html_
+    # Övriga vyer har inget namn: där är citatet fortsatt gult.
+    assert "<mark>flickorna pekade, Ekman</mark>" in excerpt_html(u)

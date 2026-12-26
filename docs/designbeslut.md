@@ -638,7 +638,8 @@ hopfälld) — lägg inte tillbaka en vy som bara visar utdragsmeningen.
 markeringen). `pdf_anchor(cite=…)` → öppnaren skriver en kopia med citatet som
 `Highlight`-annoteringar (`ontologi.pdf_markering`) i `generated/pdf_markerade/`;
 utan träff i textlagret eller vid fel öppnas originalet omarkerat, aldrig en
-gissad markering. I Identiteter understryks vittnesnamnet, men skicka aldrig ett
+gissad markering. I Identiteter är vittnesnamnet gult och citatet diskret (etiketten
+*Iakttagelsen*): gult är alltid det som ska kontrolleras. Men skicka aldrig ett
 maskerat vittnes namn till `_source`. `identity_review.liknande_namn` (samma
 efternamn, förenliga förnamn/initialer) ger förslag i `plan_groups`
 (`similar`), aldrig kopplingar. Identiteter beslutas per post (**Samma person** /

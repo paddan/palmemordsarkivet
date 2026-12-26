@@ -160,3 +160,12 @@ def test_decision_status_and_pending_count():
     assert decision_status(group, "a", "d") == "obeslutad"
     # Komponenter {a,b}, {c}, {d}, {e}: {a,b}–{c} är avvisad, övriga fem par återstår.
     assert pending_decisions(group) == group["pending"] == 5
+
+
+def test_post_without_observations_and_links_is_not_a_decision():
+    tom = _w("b") | {"observation_ids": []}
+    group, = plan_groups([_w("a"), tom])
+    assert [w["id"] for w in group["members"]] == ["a"] and group["pending"] == 0
+    kopplad = _w("b", links=[("a", "godkänd")]) | {"observation_ids": []}
+    group, = plan_groups([_w("a"), kopplad])
+    assert [w["id"] for w in group["members"]] == ["a", "b"]

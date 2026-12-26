@@ -1557,9 +1557,10 @@ ofullständiga uppgifter kan granskas via listan.
 steg ② och stickprovet i steg ③ —, Identiteter och Händelser) ritas av `source_view.render_source`:
 citatet visas markerat med åtta rader före och efter, hela sidan ligger i den
 hopfällda sektionen *Hela sidan*, och en rad anger på vilken rad citatet står.
-I Identiteter understryks dessutom vittnesnamnets ord (initialer och ord under
-tre tecken räknas inte), med raderna där namnet står — eller *Namnet står inte
-på sidan*. Länken **Öppna PDF** pekar alltid på OCR-kopian i `generated/ocr`
+I Identiteter är det i stället vittnesnamnets ord som är gula, och citatet har en svag
+markering med etiketten *Iakttagelsen*. Är namnet rättat markeras även det lästa.
+Initialer och ord under tre tecken räknas inte. En rad anger var namnet står, eller
+*Namnet står inte på sidan*. Länken **Öppna PDF** pekar alltid på OCR-kopian i `generated/ocr`
 när den finns (den har textlager; originalet i `downloaded/` är reserv) och
 bär citatet i parametern `cite`. Öppnaren (`casebook_ui.highlighted_pdf` →
 `ontologi.pdf_markering.markera_pdf`) skriver då en kopia med citatets rader

@@ -48,10 +48,12 @@ def _esc(text: str) -> str:
     return html.escape(text).replace("$", "&#36;")
 
 
-# Namn markeras annorlunda än citatet: understrykning i stället för gul bakgrund.
-# Ett <span> som ärver textfärgen — <mark> utan bakgrund får webbläsarens svarta
-# text och blir oläsligt i mörkt tema. Inne i citatets <mark> ärvs dess färg.
-_NAMN_STIL = "color: inherit; border-bottom: 2px solid #f08c2e; font-weight: 600"
+# Det gula är alltid det som ska kontrolleras: citatet i de flesta vyer, men namnet när
+# ett namn granskas (Identiteter). Citatet får då en svag ram med etikett i stället.
+# Ett <span> som ärver textfärgen, så att det går att läsa i både ljust och mörkt tema.
+_CITAT_STIL = ("color: inherit; background: rgba(128, 128, 128, 0.18); "
+               "border-bottom: 1px dotted rgba(128, 128, 128, 0.9)")
+_ETIKETT_STIL = "font-size: 0.75em; opacity: 0.75; border: 1px solid; border-radius: 4px; padding: 0 4px"
 _INITIAL = re.compile(r"^\w\.?$")
 
 
@@ -78,7 +80,7 @@ def _esc_namn(text: str, monster: re.Pattern[str] | None) -> str:
     pos = 0
     for m in monster.finditer(text):
         delar.append(_esc(text[pos:m.start()]))
-        delar.append(f'<span class="palme-namn" style="{_NAMN_STIL}">{_esc(m.group())}</span>')
+        delar.append(f'<mark class="palme-namn">{_esc(m.group())}</mark>')
         pos = m.end()
     delar.append(_esc(text[pos:]))
     return "".join(delar)
@@ -119,9 +121,15 @@ def excerpt_html(u: Utdrag, namn: re.Pattern[str] | None = None) -> str:
 
     Resultatet innehåller inga tecken för radbrytning, så Markdown-tolkaren ser ett
     enda HTML-block; ``pre-wrap`` bevarar följder av blanksteg. Med ``namn``
-    (se ``namn_monster``) markeras namnens ord dessutom med understrykning.
+    (se ``namn_monster``) är det namnens ord som blir gula, och citatet får en
+    diskret markering med etiketten "Iakttagelsen".
     """
-    mark = f"<mark>{_esc_namn(u.traff, namn)}</mark>" if u.hittad else ""
+    mark = ""
+    if u.hittad and namn is None:
+        mark = f"<mark>{_esc(u.traff)}</mark>"
+    elif u.hittad:
+        mark = (f'<span style="{_ETIKETT_STIL}">Iakttagelsen</span> '
+                f'<span class="palme-iakttagelse" style="{_CITAT_STIL}">{_esc_namn(u.traff, namn)}</span>')
     return _br(
         '<div class="palme-source" style="white-space: pre-wrap">'
         f"{_esc_namn(u.fore, namn)}{mark}{_esc_namn(u.efter, namn)}</div>"
@@ -198,12 +206,12 @@ def render_source(
         elif u.hittad:
             rad = u.fore.count("\n") + 1
             totalt = (u.fore + u.traff + u.efter).count("\n") + 1
-            st.caption(f"Citatet på rad {rad} av {totalt}")
+            st.caption(f"{'Citatet' if monster is None else 'Iakttagelsen'} på rad {rad} av {totalt}")
         if monster is not None:
             rader = namn_rader(page, monster)
             log.debug("Namn på sidan: stam=%s sida=%s rader=%s", stem, sida, rader)
             if rader:
-                st.caption("Namnet (understruket) står på rad "
+                st.caption("Namnet (gult) står på rad "
                            + ", ".join(str(r) for r in rader))
             else:
                 st.caption("Namnet står inte på sidan.")
