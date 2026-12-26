@@ -99,6 +99,17 @@ FLOWS: tuple[Flow, ...] = (
         ),
         needs_graph=True,
     ),
+    Flow(
+        "omaskning", "Omaskning",
+        "Låt en LLM försöka härleda vad som döljs bakom maskeringar med hjälp av andra dokument och valfri webbsök, och granska förslagen. Källtexten ändras aldrig.",
+        (
+            Step("Härled maskeringar", "unmask-redactions"),
+            Step("Granska förslag", page="sidor/12_Omaskning.py",
+                 text="Läs varje maskering i sitt sammanhang, kontrollera beläggen och "
+                      "godkänn eller avvisa förslagen.",
+                 link="Öppna granskningen"),
+        ),
+    ),
 )
 
 # Driften av grafdatabasen, i den ordning korten visas i Admin → Databas.

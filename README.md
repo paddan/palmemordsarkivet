@@ -43,16 +43,19 @@ LLM-korrigering är valfri och separat från LLM:en som senare besvarar frågor.
 
 Efter nedladdning och OCR-scanning finns ett webgränssnitt (`./web.sh`, en
 genväg till `.venv/bin/python scripts/web.py`) med
-sju sidor i menyn:
+åtta sidor i menyn:
 
 - **Sök** hittar i titlar och text från en enda ruta, även svärtade avsnitt.
+- **Omaskning** låter en vald LLM undersöka maskeringar med hjälp av andra
+  arkivdokument och valfri webbsök, och samlar de belagda förslagen för
+  granskning och godkännande.
 - **Fråga** ger AI-svar med källhänvisningar, i tre lägen: fråga arkivet, utredning
   och jämför källor.
 - **Mordnatten** visar källhänvisade händelser och observationer från mordkvällen.
 - **Graf** visar hur personer, platser, organisationer och dokument hänger ihop.
 - **Pärm** samlar sparade svar, bokmärken och anteckningar.
 - **Flöden** leder dig steg för steg genom arbetet med materialet: nya dokument,
-  granska och skanna om, förbättra texten, kunskapsgraf och Mordnatten.
+  granska och skanna om, förbättra texten, kunskapsgraf, Mordnatten och omaskning.
 - **Admin** är driften: jobbhistorik, logg, grafdatabas, LLM-profiler och inställningar.
 
 Läsvyn och Sidgranskning står inte i menyn. De öppnas från en
@@ -144,11 +147,30 @@ Namn hittas även när arkivet stavar dem med enkel eller dubbel konsonant
 svärtat; utan sökord visas dokumenten med flest maskeringar. De tekniska
 reglagen ligger under **Avancerat**.
 
+### Omaskning
+
+**Omaskning** låter en vald LLM-profil gå igenom maskeringar (`[MASKAD]`) och
+försöka härleda vad som döljs — med arkivsökning i andra dokument och, om du slår
+på **Tillåt webbsök**, med webbsökningar. Varje förslag måste ha ett verifierat
+belägg: ett ordagrant citat från en annan arkivsida eller en webb-URL som
+faktiskt returnerats av webbsökningen. Förslag utan belägg sparas inte, och
+innehållet bakom en maskering gissas aldrig ur modellens allmänkunskap.
+
+Starta under **Flöden → Omaskning** eller med `./unmask_redactions.sh`; kör först
+med **Bara visa urvalet** för att se antal maskeringar och en kostnadsuppskattning.
+Standard kör 25 maskeringar per omgång (`--limit 0` tar alla) och webbsök är
+avstängt som standard. I vyn **Omaskning** läser du varje maskering i sitt
+sammanhang, kontrollerar beläggen och godkänner eller avvisar förslagen.
+Godkännande ändrar bara hypoteslagret: källtexten, sökindexet, grafen och
+vanliga svar påverkas inte. Godkända förslag visas som en tydligt märkt ruta
+*LLM-hypotes (godkänd), inte källtext* i läsvyn.
+
 ### Läsvyn
 
 Läsvyn visar en PDF-sida bredvid texten. Sökträffar, källkort och citat i
 svaren öppnas här, på rätt sida. Du kan söka i dokumentet, bläddra, bokmärka,
-anteckna och gå vidare till dokumentet i grafen.
+anteckna och gå vidare till dokumentet i grafen. Godkända omaskningsförslag
+visas bredvid texten i en separat hypotesruta.
 
 Troliga felstavningar från OCR-läsningen är prickat understrukna. Pekar du på ordet visas
 förslaget, men texten är alltid den som lästes.

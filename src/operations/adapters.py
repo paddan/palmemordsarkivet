@@ -428,3 +428,23 @@ def graph_review_llm_adapter(context, params: Mapping) -> None:
     from graph.review_llm import run_llm_review
 
     _raise_on_failure("graph-review-llm", run_llm_review(context=context, **params))
+
+
+def unmask_redactions_adapter(context, params: Mapping) -> None:
+    """Kör LLM-härledd omaskning och spara förslag i hypoteslagret."""
+    from unmasking.run import run_unmask
+
+    rc = run_unmask(
+        profile=params["profile"],
+        limit=params["limit"],
+        pdf_stem=params["pdf_stem"],
+        dry_run=params["dry_run"],
+        force=params["force"],
+        web_search=params["web_search"],
+        web_search_profile=params["web_search_profile"],
+        max_web_searches=params["max_web_searches"],
+        max_turns=params["max_turns"],
+        text_dir=params["text_dir"],
+        context=context,
+    )
+    _raise_on_failure("unmask-redactions", rc)

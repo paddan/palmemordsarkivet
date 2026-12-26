@@ -25,6 +25,7 @@ class Entry:
 
 MENU = (
     Entry("sidor/0_Sök.py", "Sök", ":material/search:", "Sök"),
+    Entry("sidor/12_Omaskning.py", "Omaskning", ":material/lock_open:", "Omaskning"),
     Entry("Utredning.py", "Fråga", ":material/forum:", "Fråga"),
     Entry("sidor/7_Mordnatten.py", "Mordnatten", ":material/schedule:", "Mordnatten"),
     Entry("sidor/3_Graf.py", "Graf", ":material/hub:", "Graf"),

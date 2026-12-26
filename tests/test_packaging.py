@@ -32,6 +32,14 @@ def test_pyproject_includes_operations_package() -> None:
     assert "operations*" in include
 
 
+def test_pyproject_includes_unmasking_package() -> None:
+    root = Path(__file__).resolve().parents[1]
+    data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    include = set(data["tool"]["setuptools"]["packages"]["find"]["include"])
+
+    assert "unmasking*" in include
+
+
 def test_pyproject_includes_karta_module() -> None:
     root = Path(__file__).resolve().parents[1]
     data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))

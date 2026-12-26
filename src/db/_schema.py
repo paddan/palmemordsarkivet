@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_DB: Path = Path(os.environ.get("STATE_DB", str(ROOT / "generated" / "db" / "state.db")))
 
-SCHEMA_VERSION: int = 20
+SCHEMA_VERSION: int = 21
 
 LLM_USAGE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS llm_usage (
@@ -198,6 +198,85 @@ CREATE TABLE IF NOT EXISTS ontology_verification_samples (
 )
 """
 
+UNMASK_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS unmask_targets (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    pdf_stem       TEXT NOT NULL,
+    page_num       INTEGER NOT NULL,
+    mask_index     INTEGER NOT NULL,
+    page_hash      TEXT NOT NULL,
+    context_before TEXT NOT NULL DEFAULT '',
+    context_after  TEXT NOT NULL DEFAULT '',
+    active         INTEGER NOT NULL DEFAULT 1,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    UNIQUE(pdf_stem, page_num, mask_index, page_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_unmask_targets_active
+    ON unmask_targets(active, pdf_stem, page_num, mask_index);
+
+CREATE TABLE IF NOT EXISTS unmask_runs (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile           TEXT NOT NULL,
+    model             TEXT NOT NULL,
+    prompt_version    INTEGER NOT NULL,
+    params_json       TEXT NOT NULL,
+    status            TEXT NOT NULL CHECK(status IN ('running', 'succeeded', 'failed', 'cancelled', 'dry_run')),
+    started_at        TEXT NOT NULL,
+    finished_at       TEXT,
+    selected_targets  INTEGER NOT NULL DEFAULT 0,
+    processed_targets INTEGER NOT NULL DEFAULT 0,
+    suggestions       INTEGER NOT NULL DEFAULT 0,
+    errors            INTEGER NOT NULL DEFAULT 0,
+    cost_usd          REAL,
+    web_searches      INTEGER NOT NULL DEFAULT 0,
+    note              TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS unmask_results (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id       INTEGER NOT NULL REFERENCES unmask_runs(id) ON DELETE CASCADE,
+    target_id    INTEGER NOT NULL REFERENCES unmask_targets(id) ON DELETE CASCADE,
+    fingerprint  TEXT NOT NULL,
+    status       TEXT NOT NULL CHECK(status IN ('forslag', 'inga_forslag', 'fel')),
+    reason       TEXT NOT NULL DEFAULT '',
+    web_searches INTEGER NOT NULL DEFAULT 0,
+    cost_usd     REAL,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_unmask_results_target
+    ON unmask_results(target_id, fingerprint, status);
+
+CREATE TABLE IF NOT EXISTS unmask_suggestions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_id   INTEGER NOT NULL REFERENCES unmask_targets(id) ON DELETE CASCADE,
+    run_id      INTEGER NOT NULL REFERENCES unmask_runs(id) ON DELETE CASCADE,
+    varde       TEXT NOT NULL,
+    kategori    TEXT NOT NULL CHECK(kategori IN ('namn', 'adress', 'telefon', 'personnummer', 'datum', 'organisation', 'annat')),
+    sakerhet    TEXT NOT NULL CHECK(sakerhet IN ('hog', 'medel', 'lag')),
+    motivering  TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK(status IN ('pending', 'accepted', 'rejected', 'superseded')),
+    created_at  TEXT NOT NULL,
+    reviewed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_unmask_suggestions_target
+    ON unmask_suggestions(target_id, status);
+
+CREATE TABLE IF NOT EXISTS unmask_evidence (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    suggestion_id INTEGER NOT NULL REFERENCES unmask_suggestions(id) ON DELETE CASCADE,
+    typ           TEXT NOT NULL CHECK(typ IN ('arkiv', 'webb')),
+    source        TEXT,
+    page          INTEGER,
+    citat         TEXT,
+    url           TEXT,
+    titel         TEXT,
+    utdrag        TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_unmask_evidence_suggestion
+    ON unmask_evidence(suggestion_id)
+"""
+
 SCHEMA_SQL = (
     GRAPH_REVIEW_SCHEMA_SQL + LLM_USAGE_SCHEMA_SQL + PAGE_READINGS_SCHEMA_SQL
     + ";\n" + DOCUMENT_META_SCHEMA_SQL + ";\n"
@@ -205,6 +284,7 @@ SCHEMA_SQL = (
     + ONTOLOGY_FAILURES_SCHEMA_SQL + ";\n"
     + ONTOLOGY_VERIFICATIONS_SCHEMA_SQL + ";\n"
     + TRANSLATIONS_SCHEMA_SQL + ";\n"
+    + UNMASK_SCHEMA_SQL + ";\n"
 ) + """
 CREATE TABLE IF NOT EXISTS schema_version (
     version    INTEGER PRIMARY KEY,
@@ -678,6 +758,13 @@ def _migration_020_translations(conn: sqlite3.Connection) -> None:
     conn.execute(TRANSLATIONS_SCHEMA_SQL)
 
 
+def _migration_021_unmasking(conn: sqlite3.Connection) -> None:
+    """Skapa tabellerna för LLM-härledd omaskning (hypoteslager)."""
+    for statement in UNMASK_SCHEMA_SQL.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
 MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(6, "pdf_files OCR-felstatus", _migration_006_pdf_file_ocr_status),
     _Migration(7, "admin_jobs jobbmodell", _migration_007_admin_jobs),
@@ -694,6 +781,7 @@ MIGRATIONS: tuple[_Migration, ...] = (
     _Migration(18, "händelselistans fingeravtryck", _migration_018_handelser_fp),
     _Migration(19, "maskinkontroll av ontologiobservationer", _migration_019_ontology_verifications),
     _Migration(20, "översättningar av sidtexter", _migration_020_translations),
+    _Migration(21, "LLM-omaskning", _migration_021_unmasking),
 )
 
 

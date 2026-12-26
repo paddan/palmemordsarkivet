@@ -7,6 +7,7 @@ som inte är Streamlit bor i ``src/page_review.py``. Query-parametrarna
 
 from __future__ import annotations
 
+import html
 import io
 import sys
 from pathlib import Path
@@ -187,3 +188,28 @@ with hoger:
             _show_text(translation["text"], query)
         with original:
             _show_text(view.current_text, query)
+
+    accepted = db.list_accepted_unmask_suggestions(conn, stem, page)
+    if accepted:
+        with st.container(border=True):
+            st.markdown("**LLM-hypotes (godkänd), inte källtext**")
+            for item in accepted:
+                st.markdown(
+                    f"**Maskering {item['mask_index']}:** "
+                    f"{html.escape(str(item['varde']))}"
+                )
+                st.caption(
+                    f"{item['kategori']} · säkerhet {item['sakerhet']} · "
+                    f"{html.escape(str(item.get('motivering') or ''))}"
+                )
+                for evidence in item.get("evidence") or []:
+                    if evidence.get("typ") == "arkiv":
+                        st.caption(
+                            f"Arkivbelägg: {evidence.get('source')}, "
+                            f"Sida {evidence.get('page')}: {evidence.get('citat')}"
+                        )
+                    elif evidence.get("typ") == "webb":
+                        st.markdown(
+                            f"[webbkälla: {html.escape(str(evidence.get('titel') or ''))}]"
+                            f"({evidence.get('url')}) — {html.escape(str(evidence.get('utdrag') or ''))}"
+                        )

@@ -177,7 +177,7 @@ def test_migration_20_creates_the_table(tmp_path) -> None:
         c.execute("INSERT INTO schema_version(version, applied_at) VALUES (19, 'x')")
         c.commit()
         db.init_schema(c)
-        assert db.schema_version(c) == 20
+        assert db.schema_version(c) == db.SCHEMA_VERSION
         db.save_translation(c, text_key="k", language="en", status="ok", text="t", reason=None,
                             profile="p", model="m")
         assert json.dumps(dict(db.get_translation(c, "k")))

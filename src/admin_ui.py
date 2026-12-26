@@ -311,6 +311,20 @@ FORM_LAYOUT: dict[str, dict[str, Any]] = {
             "dpi": "Render-DPI",
         },
     },
+    "unmask-redactions": {
+        "button": "Härled maskeringar",
+        "labels": {
+            "profile": "LLM-profil",
+            "limit": "Högst antal maskeringar",
+            "pdf_stem": "Bara dokument",
+            "dry_run": "Bara visa urvalet",
+            "force": "Kör om redan behandlade",
+            "web_search": "Tillåt webbsök",
+            "web_search_profile": "Webbsöksprofil",
+            "max_web_searches": "Webbsök per maskering",
+            "max_turns": "Verktygsomgångar (max)",
+        },
+    },
 }
 
 # Fälten som syns direkt i kortet; övriga ligger hopfällda under *Fler inställningar*.
@@ -329,6 +343,7 @@ MAIN_FIELDS: dict[str, tuple[str, ...]] = {
     "extract-mordnatten": ("dry_run", "profile"),
     "verify-mordnatten": ("dry_run", "profile"),
     "graph-review-llm": ("profile",),
+    "unmask-redactions": ("dry_run", "profile", "limit", "web_search"),
     "graph-sync": ("apply", "expected"),
     "neo4j-restore": ("file",),
 }
@@ -609,6 +624,20 @@ OPERATION_HELP: dict[str, SectionHelp] = {
     ),
     "neo4j-start": SectionHelp(
         "Startar den lokala Neo4j-containern via podman. Första gången skapas container och lösenord automatiskt."
+    ),
+    "unmask-redactions": SectionHelp(
+        "Låter en LLM gå igenom [MASKAD]-maskeringar och försöka härleda vad som döljs med hjälp av andra arkivdokument och, om påslaget, webbsök. Varje förslag kräver verifierade belägg och sparas i ett eget hypoteslager; källtext, sökindex, graf och vanliga svar ändras aldrig. Granska och godkänn eller avvisa i vyn Omaskning. Kör Bara visa urvalet först.",
+        (
+            ("profile", "Vilken LLM-konfiguration som undersöker maskeringarna; skapas i Admin → LLM-profiler. Sidtexten skickas till profilens tjänst, med kostnad per anrop."),
+            ("limit", "Högst så många maskeringar per körning, i dokumentordning. 0 betyder alla återstående och kan bli dyrt — kör Bara visa urvalet först."),
+            ("pdf_stem", "Begränsar körningen till ett dokument. Lämna tomt för alla dokument."),
+            ("dry_run", "Visar hur många maskeringar som väljs, hur många som hoppas över, högsta antal webbsökningar och en kostnadsuppskattning ur profilens priser — utan LLM-anrop, webbsök eller skrivna körningsrader. Kör den först."),
+            ("force", "Kör om maskeringar som redan behandlats med samma modell och promptversion, inklusive de som fått fel två gånger."),
+            ("web_search", "Ger modellen verktyget web_search (av som standard eftersom varje sökning kostar). Kräver nyckel och webbsöksprofil enligt Admin → LLM-profiler."),
+            ("web_search_profile", "Profilen som gör webbsökningen; tom använder standardprofilen för webbsök. Gäller bara när Tillåt webbsök är på."),
+            ("max_web_searches", "Högst antal betalda webbsökningar per maskering (0–10). 0 stänger av webbsök för körningen."),
+            ("max_turns", "Högst antal verktygsomgångar per maskering innan modellen tvingas lämna sitt slutgiltiga JSON-svar."),
+        ),
     ),
     "neo4j-status": SectionHelp(
         "Visar om Neo4j-containern kör och vilken adress den svarar på."

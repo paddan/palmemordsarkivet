@@ -708,6 +708,42 @@ def _register_neo4j_operations() -> None:
     ))
 
 
+def _register_unmasking_operations() -> None:
+    """Registrera LLM-härledd omaskning som granskat hypoteslager."""
+    from . import adapters
+
+    _registry.register(OperationDefinition(
+        id="unmask-redactions", label="Härled maskeringar",
+        group="Extraktion och graf",
+        description="Låt en LLM undersöka [MASKAD]-förekomster med arkivsök och "
+                    "valfri webbsök och spara belagda förslag för granskning.",
+        parameters=(
+            _p("profile", "--profile", "str", "", "LLM-konfiguration"),
+            _p("limit", "--limit", "int", 25, "Max antal maskeringar (0 = alla)"),
+            _p("pdf_stem", "--pdf-stem", "str", "", "Bara dokument"),
+            _p("dry_run", "--dry-run", "bool", False,
+               "Visa urval och kostnad utan att köra"),
+            _p("force", "--force", "bool", False, "Kör om redan behandlade maskeringar"),
+            _p("web_search", "--web-search", "bool", False, "Tillåt webbsök"),
+            _p("web_search_profile", "--web-search-profile", "str", "",
+               "Webbsöksprofil (tom = standard)"),
+            _p("max_web_searches", "--max-web-searches", "int", 2,
+               "Webbsök per maskering (0–10)"),
+            _p("max_turns", "--max-turns", "int", 6,
+               "Verktygsomgångar per maskering"),
+            _p("text_dir", "--text-dir", "path", ROOT / "generated" / "text",
+               "Textkatalog"),
+        ),
+        admin_visible=True, mutating=True,
+        confirmation=(
+            "Omaskningen skickar sidtext till den valda LLM-profilen och kan göra "
+            "betalda webbsökningar. Förslagen sparas bara som hypoteser för granskning. "
+            "Kör först med Bara visa urvalet för att se urval och kostnad."
+        ),
+        run=adapters.unmask_redactions_adapter,
+    ))
+
+
 def _register_builtin_operations() -> None:
     """Registrera alla inbyggda operationer i samma ordning som tidigare."""
     _register_pipeline_operations()
@@ -719,6 +755,7 @@ def _register_builtin_operations() -> None:
     _register_quality_operations()
     _register_index_operations()
     _register_extraction_operations()
+    _register_unmasking_operations()
     _register_llm_config_operations()
     _register_neo4j_operations()
 

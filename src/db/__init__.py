@@ -523,6 +523,45 @@ from .translations import (
 from .translations import (
     translation_statuses as translation_statuses,
 )
+from .unmasking import (
+    count_unmask_target_errors as count_unmask_target_errors,
+)
+from .unmasking import (
+    create_unmask_run as create_unmask_run,
+)
+from .unmasking import (
+    finish_unmask_run as finish_unmask_run,
+)
+from .unmasking import (
+    get_unmask_target_result as get_unmask_target_result,
+)
+from .unmasking import (
+    list_accepted_unmask_suggestions as list_accepted_unmask_suggestions,
+)
+from .unmasking import (
+    list_unmask_review_items as list_unmask_review_items,
+)
+from .unmasking import (
+    list_unmask_runs as list_unmask_runs,
+)
+from .unmasking import (
+    list_unmask_targets as list_unmask_targets,
+)
+from .unmasking import (
+    record_unmask_result as record_unmask_result,
+)
+from .unmasking import (
+    save_unmask_suggestions as save_unmask_suggestions,
+)
+from .unmasking import (
+    set_unmask_suggestion_status as set_unmask_suggestion_status,
+)
+from .unmasking import (
+    sync_unmask_targets as sync_unmask_targets,
+)
+from .unmasking import (
+    unmask_counts as unmask_counts,
+)
 from .usage import (
     _LLM_USAGE_COLUMNS as _LLM_USAGE_COLUMNS,
 )
@@ -579,6 +618,19 @@ __all__ = [
     "clear_tesseract_failed",
     "clear_wpu_decisions",
     "connect",
+    "count_unmask_target_errors",
+    "create_unmask_run",
+    "finish_unmask_run",
+    "get_unmask_target_result",
+    "list_accepted_unmask_suggestions",
+    "list_unmask_review_items",
+    "list_unmask_runs",
+    "list_unmask_targets",
+    "record_unmask_result",
+    "save_unmask_suggestions",
+    "set_unmask_suggestion_status",
+    "sync_unmask_targets",
+    "unmask_counts",
     "count_pages_for_stem",
     "create_admin_job",
     "DEFAULT_DB",

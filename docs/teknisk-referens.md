@@ -24,13 +24,14 @@ Inspektera med t.ex. `sqlite3 generated/db/state.db`. Tabellerna:
 - `ontology_verification_samples` — stickprovsdragningar: en rad per observation och frö med `model`, `verify_version` och `drawn_at`. Felandelen räknas bara på observationer som finns här.
 - `llm_corrections` — vilka sidor som LLM-korrigerats
 - `translations` — svenska översättningar av sidor på andra språk (migration 20): `text_key` (sha256 av sidtexten utan blanksteg och skiftläge), `language`, `status` (`ok`/`rejected`), `text`, `reason` (varför svaret underkändes), `profile`/`model` och `created_at`. Nyckeln är texten, inte sidan: kopior delar översättning, och en sida som får ny text saknar översättning tills nästa körning
+- `unmask_targets`, `unmask_runs`, `unmask_results`, `unmask_suggestions`, `unmask_evidence` — omaskningens hypoteslager (migration 21). Mål är `[MASKAD]`-förekomster per dokument, sida och index med sidhash, sammanhang och `active`; körningar bokför profil, modell, promptversion, parametrar, antal och kostnad; resultat bokför `forslag`/`inga_forslag`/`fel` med fingeravtryck; förslag har `varde`, kategori, säkerhet, motivering och status `pending`/`accepted`/`rejected`/`superseded`; belägg är `arkiv` (source, sida, citat) eller `webb` (url, titel, utdrag). Ingen av tabellerna läses av RAG/MCP eller skrivs tillbaka till källtexten
 - `wpu_decisions` — vilka wpu-stems `merge_wpu` redan fattat beslut för
 - `doc_entities` — extraherade entiteter/relationer per sida (kunskapsgrafen)
 - `casebook_entries` — sparade fråga/svar-spår från webgränssnittets utredningspärm
 - `source_bookmarks` — bokmärkta källor från källlistorna i webgränssnittet
 - `source_annotations` — utredarens fritextanteckningar knutna till en källa/sida (flera per källa tillåts)
 - `map_places` — äldre platskatalog som behålls vid migration 17
-- `llm_usage` — ackumulerade token och kostnader per LLM-profil (en rad per profil, `calls`/`input_tokens`/`output_tokens`/`cache_hit_tokens`/`cost_usd`/`cost_partial`/`last_model`). Räknas upp av Utredningssidans anrop och visas både i sidofältet och i Admin → LLM-profiler
+- `llm_usage` — ackumulerade token och kostnader per LLM-profil (en rad per profil, `calls`/`input_tokens`/`output_tokens`/`cache_hit_tokens`/`cost_usd`/`cost_partial`/`last_model`). Räknas upp av Utredningssidans anrop och av omaskningen, och visas både i sidofältet och i Admin → LLM-profiler
 
 Schemat är versionsstyrt i `src/db/_schema.py`. `init_schema(conn)` skapar en färsk
 databas direkt, migrerar äldre databaser via pending migrations och skriver
@@ -1326,8 +1327,9 @@ spårlista mellan frågor, så där finns ingen **Gräv**-knapp.
 
 #### Menyn
 
-`src/webapp.py` är startfilen och bygger menyn med `st.navigation`: `MENU` är de sju
-synliga sidorna och `LINKED` de som bara nås via länkar (läsvyn, Sidgranskning).
+`src/webapp.py` är startfilen och bygger menyn med `st.navigation`: `MENU` är de åtta
+synliga sidorna (Sök, Omaskning, Fråga, Mordnatten, Graf, Pärm, Flöden och Admin) och
+`LINKED` de som bara nås via länkar (läsvyn, Sidgranskning).
 Mappen heter `sidor` och inte `pages`: finns `pages/` bredvid
 startfilen visar Streamlit sin egen sidlista när en djuplänk öppnas först efter en omstart.
 En ny fil i `src/sidor/` måste läggas till i en av listorna, annars går den inte att öppna
@@ -1368,6 +1370,32 @@ Troliga felstavningar (`generated/spelling.json`) är prickat understrukna med f
 Har sidan en godkänd översättning (`translate.page_translation`) visas flikarna *Svensk översättning*
 och *Original*. Efter översättningen tas dokumentens rader i `ingest` bort, så att nästa indexering
 lägger in översättningen som egna textavsnitt på samma sida, inledda med `[Maskinöversatt från …]`.
+
+Har sidan godkända omaskningsförslag visas dessutom en separat ruta, **LLM-hypotes (godkänd), inte källtext**,
+med värde, säkerhet, motivering och belägg. Den ritas bredvid källtexten; texten, citeringarna och sökningen ändras inte.
+
+#### Omaskning
+
+`src/sidor/12_Omaskning.py` visar omaskningens hypoteslager: räknare för aktiva mål, filter på status,
+dokument och fritext, varje `[MASKAD]` i sitt sammanhang med länk till läsvyn, samt förslag med
+kategori, säkerhet, motivering och belägg. Arkiverade belägg öppnas i läsvyn och webbelägg visas som
+`[webbkälla: domän, titel](url)` (internetmaterial, inte arkivbelägg). **Godkänn** och **Avvisa** ändrar
+bara förslagets status; källtext, sökindex, graf och MCP/RAG-svar rörs aldrig. Flödet **Omaskning**
+(`src/workflows.py`) har stegen *Härled maskeringar* (`unmask-redactions`) och *Granska förslag*.
+
+Operationen `unmask-redactions` (`scripts/unmask_redactions.py` → `src/unmasking/run.py`) har flaggorna
+`--profile`, `--limit` (standard 25, 0 = alla), `--pdf-stem`, `--dry-run`, `--force`, `--web-search`
+(av som standard), `--web-search-profile`, `--max-web-searches` (standard 2 per mål, 0–10), `--max-turns`
+(standard 6) och `--text-dir`. `--dry-run` visar urval, hoppade mål, högsta antal webbsökningar och
+kostnadsuppskattning utan att skriva körningsrader. Körningen arbetar sekventiellt: `src/unmasking/targets.py`
+hittar målen i `generated/text`, `src/unmasking/agent.py` kör en verktygsanvändande LLM-agent per mål
+(OpenAI-kompatibla backends med `search_archive`/`get_page`/`web_search` in-process, Claude via
+MCP-subprocessen), `src/unmasking/validation.py` tolkar JSON och validerar varje belägg mot källsidan
+respektive körningens faktiska webbsökträffar, och `src/unmasking/run.py` sparar resultat, förslag,
+`llm_usage` och körningsrad. Ett mål med samma fingeravtryck (sidhash, profil, modell, promptversion)
+hoppas över när det har ett lyckat resultat; två fel med samma fingeravtryck hoppas också över tills
+`--force`. Webbelägg från wpu.nu avvisas, och arkivbelägg från målets egen sida godtas inte. Alla
+`unmask_*`-tabeller och deras SQL bor i `src/db/unmasking.py`; modulen re-exporteras av `src/db/__init__.py`.
 
 #### Utredningspärm och bokmärken
 
@@ -2484,6 +2512,8 @@ nollställning), **LLM-profiler** och **Inställningar** (sökvägar och prompta
 | `src/facets.py` | Facetterad sökning: entiteter ur `doc_entities` → filtrera sökträffar |
 | `src/search_fuzzy.py` | OCR-tolerant fuzzy-sökning (difflib token-index över chunk-korpusen) |
 | `src/redactions.py` | Räknar `[MASKAD]` per dokument ur `pdf_pages` (Sök → Bara maskerat) |
+| `scripts/unmask_redactions.py` → `src/unmasking/run.py` (+ `targets.py`, `agent.py`, `tools.py`, `validation.py`) | Operationen `unmask-redactions`: LLM-härledd omaskning med arkivsök och valfri webbsök, beläggvalidering och sparning i hypoteslagret; `src/db/unmasking.py` har SQL:en |
+| `src/sidor/12_Omaskning.py` | Granskningsvyn Omaskning: mål i sammanhang, förslag, belägg, godkänn/avvisa och senaste körningar |
 | `src/page_review.py` → `src/sidor/9_Sidgranskning.py` | Sidgranskning: PDF-sida bredvid text/Markdown/layout/blankettfält, omskanning och återställning via `rescan-page` |
 | `src/pdf_repair.py` | Reservväg för PDF-sidor som PDFium inte kan ladda: läser dem ur en tillfällig qpdf-lagad kopia (`open_pdf`) |
 | `src/compare.py` | Vittnesjämförelse (korsförhörsläge — letar motstridiga uppgifter) |

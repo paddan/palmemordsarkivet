@@ -130,4 +130,4 @@ py-modules = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["db*", "rag*", "graph*", "operations*", "ontologi*"]
+include = ["db*", "rag*", "graph*", "operations*", "ontologi*", "unmasking*"]

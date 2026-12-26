@@ -202,3 +202,49 @@ def test_probable_misspelling_is_marked_but_not_changed(miljo):
     spelling.save_corrections(miljo["root"] / "generated" / "spelling.json",
                               {"walkie-talkie": "radio"})
     assert 'title="Kan vara: radio">walkie-talkie</span>' in _innehall(_kor(doc=STEM, page="2"))
+
+
+def test_accepted_unmask_hypothesis_is_shown_separately(miljo):
+    text_path = miljo["root"] / "generated" / "text" / f"{STEM}.txt"
+    original = text_path.read_text(encoding="utf-8")
+    db.sync_unmask_targets(miljo["conn"], [{
+        "pdf_stem": STEM, "page_num": 2, "mask_index": 0, "page_hash": "h",
+        "context_before": "Sida ", "context_after": " walkie-talkie",
+    }])
+    target_id = db.list_unmask_targets(miljo["conn"])[0]["id"]
+    run_id = db.create_unmask_run(
+        miljo["conn"], profile="Test", model="m", prompt_version=1, params={},
+        selected_targets=1,
+    )
+    ids = db.save_unmask_suggestions(
+        miljo["conn"], run_id=run_id, target_id=target_id,
+        suggestions=[
+            {
+                "varde": "Godkänd hypotes", "kategori": "namn", "sakerhet": "hog",
+                "motivering": "Belagd i annat dokument.",
+                "evidence": [{
+                    "typ": "arkiv", "source": "B.txt", "page": 1,
+                    "citat": "Godkänd hypotes",
+                }],
+            },
+            {
+                "varde": "Väntande förslag", "kategori": "namn", "sakerhet": "lag",
+                "motivering": "Inte granskat.",
+                "evidence": [{
+                    "typ": "arkiv", "source": "B.txt", "page": 1,
+                    "citat": "Godkänd hypotes",
+                }],
+            },
+        ],
+    )
+    db.set_unmask_suggestion_status(miljo["conn"], ids[0], "accepted")
+
+    at = _kor(doc=STEM, page="2")
+    content = _innehall(at)
+    assert "LLM-hypotes (godkänd), inte källtext" in content
+    assert "Godkänd hypotes" in content
+    assert "Väntande förslag" not in content
+    # Källtexten och sidans vanliga innehåll är orörda.
+    assert "Sida två walkie-talkie" in content
+    assert text_path.read_text(encoding="utf-8") == original
+    assert "LLM-hypotes (godkänd), inte källtext" not in _innehall(_kor(doc=STEM, page="1"))

@@ -175,7 +175,8 @@ En träff som börjar med *[Maskinöversatt från …]* kommer ur en översatt s
 
 Finns samma text i flera dokument visas den en gång, med en knapp som listar de andra
 ställena och säger om en kopia har annan maskering. Med **Bara maskerat** söker du bland
-svärtade avsnitt; utan sökord listas dokumenten med flest maskeringar. Reranker, antal
+svärtade avsnitt; utan sökord listas dokumenten med flest maskeringar. Vill du att en LLM ska
+försöka härleda vad som döljs bakom dem, se [Omaskning](#omaskning). Reranker, antal
 kandidater och ordsökning ligger under **Avancerat**.
 
 I RAG-läget ligger sökvalen i den hopfällbara sektionen **Sökinställningar** i
@@ -290,6 +291,25 @@ försök. Där finns endast modell sparad.
 Kör `./extract_mordnatten.sh --dry-run --profile "<profil>"` för att
 förhandsvisa ett nytt urval. Samma steg finns under **Flöden → Mordnatten**, och under **Admin → Databas** kan du
 säkerhetskopiera och återställa granskningsarbetet.
+
+### Omaskning
+
+Öppna **Flöden → Omaskning** för att låta en LLM-profil undersöka maskeringar
+och försöka härleda vad som döljs med hjälp av andra arkivdokument och valfria
+webbsökningar. Kör först med **Bara visa urvalet** (eller
+`./unmask_redactions.sh --dry-run --profile "<profil>"`) för att se hur många
+maskeringar som väljs och en kostnadsuppskattning. Därefter startar du körningen;
+den sparar bara förslag med verifierade belägg — arkivcitat från andra sidor eller
+webb-URL:er som webbsökningen faktiskt returnerat — och aldrig förslag som saknar
+belägg.
+
+Granska förslagen i **Omaskning**: varje maskering visas med sammanhang, förslag,
+motivering och källor. **Godkänn** eller **Avvisa** ändrar bara hypoteslagret.
+Godkända förslag visas som en märkt hypotesruta i läsvyn; källtexten, sökindexet,
+grafen och vanliga svar ändras aldrig. Webbsök är avstängt som standard och har
+ett tak per maskering (standard 2); `--limit` (standard 25, 0 = alla) och
+`--max-turns` håller kostnaden nere. Maskeringar som redan behandlats med samma
+modell och promptversion hoppas över; `--force` kör om dem.
 
 ## Kunskapsgraf
 
