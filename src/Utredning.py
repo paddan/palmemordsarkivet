@@ -1471,12 +1471,24 @@ def _start_answer(work: Any, **info: Any) -> dict[str, Any]:
 
 
 def _cancel_answer(key: str) -> None:
-    """Avbryt ett pågående svar som ingen längre väntar på."""
+    """Avbryt ett pågående svar som ingen längre väntar på.
+
+    Anrop som redan är klara har kostat pengar och bokförs. Det avbrutna anropet har
+    ingen tokenräkning, för den skickas sist."""
     pending = ss.get(key)
-    if pending:
-        pending["live"].cancel()
-        _log.debug("%s: pågående svar avbrutet", key)
     ss[key] = None
+    if pending:
+        live = pending["live"]
+        live.cancel()
+        live.wait(1)
+        _record_live_usage(pending)
+        _log.debug("%s: pågående svar avbrutet, %d klara anrop bokförda", key, len(live.usage))
+
+
+def _record_live_usage(pending: dict[str, Any]) -> None:
+    """Bokför bakgrundssvarets avslutade LLM-anrop med profilen det startades med."""
+    for cfg, usage, cost in list(pending["live"].usage):
+        _record_usage(cfg, usage, cost, profile=pending["profile"])
 
 
 def _follow_answer(key: str, placeholder: Any, status_box: Any = None) -> dict[str, Any]:
@@ -1500,8 +1512,7 @@ def _follow_answer(key: str, placeholder: Any, status_box: Any = None) -> dict[s
             if status_box is not None:
                 status_box.write(step)
     ss[key] = None
-    for cfg, usage, cost in live.usage:
-        _record_usage(cfg, usage, cost, profile=pending["profile"])
+    _record_live_usage(pending)
     if status_box is not None and live.label:
         status_box.update(label=live.label, state=live.state, expanded=False)
     return pending

@@ -102,6 +102,24 @@ def test_ny_konversation_avbryter_pagaende_svar(sida, monkeypatch):  # noqa: F81
     assert sida.session_state["mcp_live"] is None
 
 
+def test_avbrutet_svar_bokfor_redan_gjorda_anrop(sida):  # noqa: F811
+    started = threading.Event()
+
+    async def work(live):
+        live.usage.append(({"prices": {}}, {"input": 10, "output": 5}, None))
+        started.set()
+        await asyncio.sleep(60)
+
+    live = LiveAnswer.start(work)
+    started.wait(5)
+    _run(sida, MCP)
+    sida.session_state["mcp_live"] = {"live": live, "profile": "Test", "grav_id": None,
+                                      "kind": "openai", "backend_name": "T", "model": "m"}
+    next(b for b in sida.button if b.label == "Ny konversation").click().run()
+    assert not sida.exception
+    assert sida.session_state["llm_usage_session"]["input"] == 10
+
+
 def test_laget_finns_kvar_efter_sidbyte(sida):  # noqa: F811
     """Streamlit glömmer widgetvärden vid sidbyte; då doldes utredningssvaret."""
     _run(sida, MCP)
