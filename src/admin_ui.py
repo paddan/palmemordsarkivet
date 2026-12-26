@@ -272,6 +272,7 @@ FORM_LAYOUT: dict[str, dict[str, Any]] = {
         "labels": {
             "skip_wpu": "Hoppa över wpu",
             "skip_redo": "Hoppa över Surya",
+            "skip_translate": "Hoppa över översättning",
             "with_llm": "Kör LLM-korrigering",
             "jobs": "Parallella processer",
             "test_limit": "Testläge: Antal filer att ladda ner",
@@ -315,7 +316,7 @@ FORM_LAYOUT: dict[str, dict[str, Any]] = {
 # Fälten som syns direkt i kortet; övriga ligger hopfällda under *Fler inställningar*.
 # Obligatoriska fält syns alltid (``is_main_field``).
 MAIN_FIELDS: dict[str, tuple[str, ...]] = {
-    "run-pipeline": ("with_llm", "profile"),
+    "run-pipeline": ("skip_translate", "with_llm", "profile"),
     "ocr-pages": ("engine",),
     "merge-pages": ("all", "stem"),
     "merge-wpu": ("dry_run",),
@@ -357,10 +358,11 @@ class SectionHelp:
 # till höger i sektionskortet. Nya admin-synliga operationer ska få en rad här.
 OPERATION_HELP: dict[str, SectionHelp] = {
     "run-pipeline": SectionHelp(
-        "Kör hela kedjan: nedladdning → OCR → kvalitet → vektorindex. Starta och följ körningen i panelen högst upp; hela loggen finns under Admin → Logg.",
+        "Kör hela kedjan: nedladdning → OCR → kvalitet → översättning → vektorindex. Starta och följ körningen i panelen högst upp; hela loggen finns under Admin → Logg.",
         (
             ("skip_wpu", "Hämtar inte kompletterande PDF:er från wpu.nu."),
             ("skip_redo", "Snabbare körning, men svåra sidor får sämre text."),
+            ("skip_translate", "Nya sidor på andra språk översätts annars till svenska med modellen som är vald för översättning i Admin → LLM-profiler. Är ingen vald, eller är modellservern avstängd, hoppas steget över."),
             ("with_llm", "Rättar sidor under score-tröskeln med vald LLM-konfiguration efter OCR:en."),
             ("profile", "Vilken LLM-konfiguration som används; skapas i Admin → LLM-profiler."),
             ("jobs", "Hur många filer som bearbetas samtidigt."),
@@ -1523,6 +1525,7 @@ def _render_llm_spara(
     make_default: bool,
     make_web_search_default: bool,
     sparad_sok_standard: str,
+    make_translate_default: bool,
     backend_name: str,
     backend: dict,
     model: str,
@@ -1572,7 +1575,13 @@ def _render_llm_spara(
             llm_config.save_profiles(
                 updated,
                 updated_default,
-                web_search_default=apply_web_search_default_form(
+                translate_default=apply_task_default_form(
+                    saved_name=saved_name,
+                    selected_name=None if creating else selected,
+                    checked=make_translate_default,
+                    current=llm_config.load_translate_default(),
+                ),
+                web_search_default=apply_task_default_form(
                     saved_name=saved_name,
                     selected_name=None if creating else selected,
                     checked=make_web_search_default,
@@ -1602,6 +1611,7 @@ def render_llm_settings() -> None:
     """
     import streamlit as st
 
+    import config as llm_config
     import db
 
     conn = db.connect()
@@ -1626,6 +1636,14 @@ def render_llm_settings() -> None:
         backend_name, backend, field_defaults = _render_llm_tjanst(profile, profile_key)
         make_web_search_default, sparad_sok_standard = _render_llm_webbsok_standard(
             backend_name, backend, field_defaults, selected, profile_key, creating
+        )
+        make_translate_default = st.checkbox(
+            "Använd som standard för översättning",
+            value=not creating and selected == llm_config.load_translate_default(),
+            key=f"llm_translate_default_{profile_key}",
+            help="Översätter sidor på andra språk till svenska när nya dokument läses in. "
+                 "Är ingen konfiguration vald hoppas översättningen över. Sidtexten skickas "
+                 "till konfigurationens tjänst; en lokal modell är gratis.",
         )
 
         base_url_key = f"llm_base_url_{profile_key}_{backend_name}"
@@ -1659,6 +1677,7 @@ def render_llm_settings() -> None:
             make_default,
             make_web_search_default,
             sparad_sok_standard,
+            make_translate_default,
             backend_name,
             backend,
             model,
@@ -1743,10 +1762,10 @@ def llm_form_defaults(
     }
 
 
-def apply_web_search_default_form(
+def apply_task_default_form(
     *, saved_name: str, selected_name: str | None, checked: bool, current: str
 ) -> str:
-    """Förstahandsvalet för webbsök efter ett sparat profilformulär.
+    """Profilen för en uppgift (webbsök, översättning) efter ett sparat profilformulär.
 
     - Ett namnbyte följer med, annars pekar valet på en profil som inte finns.
     - Ikryssad ruta gör den här profilen till förstahandsval.
@@ -2005,7 +2024,7 @@ def _render_file_picker(
 def _render_parameter(
     parameter, *, widget_key: str, version: int, disabled: bool, label: str,
     picker: Mapping[str, Any] | None = None, settings: Mapping[str, str] | None = None,
-    help_text: str | None = None,
+    help_text: str | None = None, default_profile: str = "",
 ) -> object:
     """Rendera en parameter och returnera dess värde; ``help_text`` visas bakom ?."""
     import streamlit as st
@@ -2020,7 +2039,7 @@ def _render_parameter(
 
         all_profiles = llm_config.load_all()
         profile_names = list(all_profiles["profiles"].keys())
-        default_profile = all_profiles["default"]
+        default_profile = default_profile or all_profiles["default"]
         return st.selectbox(
             label,
             profile_names,
@@ -2288,6 +2307,11 @@ def render_operation_form(
 
     help_info = operation_help(definition.id)
     meanings = dict(help_info.options)
+    translate_default = ""
+    if definition.id == "translate":
+        import config as llm_config
+
+        translate_default = llm_config.load_translate_default()
 
     def draw_fields(parameters_to_draw: list, *, headings: bool = False) -> None:
         groups = parameter_groups(parameters_to_draw)
@@ -2312,6 +2336,7 @@ def render_operation_form(
                             picker=FILE_PICKERS.get((definition.id, parameter.name)),
                             settings=settings,
                             help_text=meanings.get(parameter.name),
+                            default_profile=translate_default,
                         )
 
     # Ett kort per operation ger tydlig avgränsning mellan sektionerna.

@@ -30,6 +30,8 @@ DEFAULT_PROFILE_NAME = "Standard"
 # Namnet på den profil som är förstahandsval för webbsök. Hör till LLM-konfigurationen
 # (den väljs bland profilerna), inte till sökinställningarna.
 SEARCH_DEFAULT_KEY = "web_search_default"
+# Profilen som översätter sidor vid inläsningen. Tomt = ingen är vald.
+TRANSLATE_DEFAULT_KEY = "translate_default"
 
 
 def resolve_runtime_profile(
@@ -199,7 +201,8 @@ def load_all() -> dict:
     return {
         "profiles": profiles,
         "default": default,
-        SEARCH_DEFAULT_KEY: str(stored.get(SEARCH_DEFAULT_KEY) or "") if isinstance(stored, dict) else "",
+        SEARCH_DEFAULT_KEY: str(stored.get(SEARCH_DEFAULT_KEY) or ""),
+        TRANSLATE_DEFAULT_KEY: str(stored.get(TRANSLATE_DEFAULT_KEY) or ""),
     }
 
 
@@ -235,20 +238,24 @@ def save(cfg: dict) -> None:
 
 
 def save_profiles(
-    profiles: dict[str, dict], default: str, web_search_default: str | None = None
+    profiles: dict[str, dict], default: str, web_search_default: str | None = None,
+    translate_default: str | None = None,
 ) -> None:
     """Spara hela profilkatalogen och default-namnet.
 
-    ``web_search_default`` bevaras orörd när den inte anges — den sätts i
-    LLM-formuläret och får inte nollas av att en profil sparas.
+    ``web_search_default`` och ``translate_default`` bevaras orörda när de inte
+    anges — de sätts i LLM-formuläret och får inte nollas av att en profil sparas.
     """
     if web_search_default is None:
         web_search_default = load_all().get(SEARCH_DEFAULT_KEY, "")
+    if translate_default is None:
+        translate_default = load_all().get(TRANSLATE_DEFAULT_KEY, "")
     _write(
         {
             "profiles": profiles,
             "default": default,
             SEARCH_DEFAULT_KEY: web_search_default,
+            TRANSLATE_DEFAULT_KEY: translate_default,
         }
     )
 
@@ -264,6 +271,20 @@ def save_search_default(name: str) -> None:
     """Sätt (eller rensa med tom sträng) förstahandsvalet för webbsök."""
     all_cfg = load_all()
     all_cfg[SEARCH_DEFAULT_KEY] = str(name or "").strip()
+    _write(all_cfg)
+
+
+def load_translate_default() -> str:
+    """Profilen som är vald för översättning ('' = ingen, eller en borttagen profil)."""
+    all_cfg = load_all()
+    name = all_cfg[TRANSLATE_DEFAULT_KEY].strip()
+    return name if name in all_cfg["profiles"] else ""
+
+
+def save_translate_default(name: str) -> None:
+    """Sätt (eller rensa med tom sträng) profilen för översättning."""
+    all_cfg = load_all()
+    all_cfg[TRANSLATE_DEFAULT_KEY] = str(name or "").strip()
     _write(all_cfg)
 
 

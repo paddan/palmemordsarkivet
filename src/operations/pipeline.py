@@ -1,7 +1,8 @@
 """Migrerad logik från ``run_pipeline.sh``.
 
-Full pipeline: download → (wpu) → OCR → (LLM-korrigering + quality) → ingest → dokumentnoder i Neo4j
-(hoppas över med en varning om Neo4j inte är igång).
+Full pipeline: download → (wpu) → OCR → (LLM-korrigering + quality) → översättning → ingest →
+dokumentnoder i Neo4j. Översättningen och dokumentnoderna hoppas över med en varning när
+modellservern respektive Neo4j inte är igång.
 OCR och ingest körs alltid, även när download inte hittar nya PDF:er.
 """
 
@@ -25,6 +26,7 @@ class PipelineOptions:
     txt: Path = ROOT / "generated" / "text"
     skip_wpu: bool = False
     skip_redo: bool = False
+    skip_translate: bool = False
     with_llm: bool = False
     profile: str = ""
     jobs: int = 4
@@ -46,9 +48,37 @@ class PipelineDependencies:
     ocr: Callable[..., int] | None = None
     llm_correct: Callable[..., int] | None = None
     quality: Callable[..., int] | None = None
+    translate: Callable[..., int] | None = None
     ingest: Callable[..., int] | None = None
     load_documents: Callable[..., int] | None = None
     count_pdfs: Callable[[Path], int] | None = None
+
+
+def _translate_new_pages(options: PipelineOptions, ctx: OperationContext,
+                         run_translate: Callable[..., int] | None) -> None:
+    """Översätt nya sidor på andra språk; ett fel stoppar aldrig inläsningen."""
+    import config as llm_config
+
+    # Standardprofilen används inte i stället: den kan vara en betaltjänst.
+    profile = llm_config.load_translate_default()
+    if not profile:
+        ctx.log("Hoppar över översättningen: ingen modell är vald för översättning. "
+                "Välj en i Admin → LLM-profiler.", level="warning")
+        return
+    if run_translate is None:
+        import translate
+
+        run_translate = translate.run_translate
+    try:
+        rc = run_translate(profile=profile, limit=options.test_limit or 0,
+                           text_dir=options.txt, context=ctx)
+        problem = "några sidor misslyckades." if rc else ""
+    except OperationFailed as exc:
+        problem = str(exc)
+    if problem:
+        ctx.log(f"Översättningen blev inte klar: {problem} Fortsätter, så sidorna blir sökbara på "
+                "originalspråket. Kör Översätt till svenska senare för att ta resten.",
+                level="warning")
 
 
 def run_pipeline(
@@ -124,6 +154,12 @@ def run_pipeline(
         ))
         _require("quality", run_quality(top=None, limit=None, per_page=True, text_dir=options.txt,
                                         files_dir=options.inp, rebuild=False, files_from=None, context=ctx))
+
+    # Före indexeringen, så att nya sidor hamnar i sökindexet på båda språken.
+    if options.skip_translate:
+        ctx.log("Hoppar över översättningen (avstängd).")
+    else:
+        _translate_new_pages(options, ctx, deps.translate)
 
     _require("ingest", run_ingest(
         rebuild=False, limit=None, text_dir=options.txt,

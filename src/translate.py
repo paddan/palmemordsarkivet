@@ -123,11 +123,15 @@ async def translate_text(text: str, language: str, cfg: dict,
 
 
 def resolve_profile(name: str) -> tuple[str, dict]:
-    """Profilens namn och upplösta inställningar; tomt namn ger standardprofilen."""
+    """Profilens namn och upplösta inställningar.
+
+    Tomt namn ger profilen som är vald för översättning, annars standardprofilen.
+    """
     from backends import BACKENDS  # noqa: PLC0415 - drar in tunga beroenden
 
     try:
-        name = name or _llm_config.load_all()["default"]
+        name = (name or _llm_config.load_translate_default()
+                or _llm_config.load_all()["default"])
         cfg = _llm_config.resolve_runtime_profile(_llm_config.load_profile(name), BACKENDS)
     except (KeyError, ValueError) as exc:
         raise OperationFailed(f"LLM-profilen kunde inte läsas: {exc}") from exc
@@ -171,8 +175,8 @@ def _pending(conn: sqlite3.Connection, text_dir: Path, min_score: float,
     return pages, skipped
 
 
-def run_translate(*, profile: str, min_score: float, limit: int, jobs: int, dry_run: bool,
-                  retry_rejected: bool, text_dir: Path, context=None,
+def run_translate(*, profile: str, text_dir: Path, min_score: float = 60.0, limit: int = 0,
+                  jobs: int = 1, dry_run: bool = False, retry_rejected: bool = False, context=None,
                   llm: LlmCall = _llm.call_page) -> int:
     """Översätt alla läsbara sidor på andra språk. Returnerar exitkod."""
     from operations.context import ensure_terminal_context  # noqa: PLC0415 - cirkulär

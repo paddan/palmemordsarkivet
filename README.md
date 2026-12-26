@@ -153,7 +153,8 @@ anteckna och gå vidare till dokumentet i grafen.
 Troliga felstavningar från OCR-läsningen är prickat understrukna. Pekar du på ordet visas
 förslaget, men texten är alltid den som lästes.
 
-Sidor på andra språk kan översättas till svenska under **Flöden → Förbättra texten**.
+Sidor på andra språk översätts till svenska när nya dokument läses in, om du har valt en modell för det i
+**Admin → LLM-profiler**. Det går också att starta under **Flöden → Förbättra texten**.
 Översättningen visas i en egen flik, märkt som maskinöversatt, och går att söka i.
 Träffar och hänvisningar gäller alltid originalsidan.
 

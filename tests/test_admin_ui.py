@@ -1025,6 +1025,7 @@ def test_form_labels_headers_and_buttons_come_from_the_layout() -> None:
         "skip_wpu": "Hoppa över wpu",
         "skip_redo": "Hoppa över Surya",
         "with_llm": "Kör LLM-korrigering",
+        "skip_translate": "Hoppa över översättning",
         "jobs": "Parallella processer",
         "test_limit": "Testläge: Antal filer att ladda ner",
     }
@@ -1085,7 +1086,7 @@ def test_new_documents_flow_shows_only_the_pipeline_operation(tmp_path, monkeypa
         return widget.label
 
     assert [label_of(box) for box in app.checkbox if box.key.startswith("run-pipeline__")] == [
-        "Kör LLM-korrigering", "Hoppa över wpu", "Hoppa över Surya",
+        "Hoppa över översättning", "Kör LLM-korrigering", "Hoppa över wpu", "Hoppa över Surya",
     ]
     assert [box.label for box in app.number_input if box.key.startswith("run-pipeline__")] == [
         "Parallella processer", "Testläge: Antal filer att ladda ner",
@@ -1826,3 +1827,37 @@ def test_llm_settings_hides_model_settings_for_claude(tmp_path, monkeypatch) -> 
     app = _llm_settings_app(tmp_path, monkeypatch)
     assert not [i for i in app.number_input if i.label == "Temperatur"]
     assert not [i for i in app.text_area if i.label == "Extra parametrar (JSON)"]
+
+
+def test_llm_settings_satter_standard_for_oversattning(tmp_path, monkeypatch) -> None:
+    app = _llm_settings_app(tmp_path, monkeypatch)
+    ruta = next(c for c in app.checkbox if c.label == "Använd som standard för översättning")
+    assert ruta.value is False
+    ruta.set_value(True)
+    next(button for button in app.button if button.label == "Spara ändringar").click()
+    app.run(timeout=20)
+    assert not app.exception
+    sparat = json.loads((tmp_path / "llm_config.json").read_text(encoding="utf-8"))
+    assert sparat["translate_default"] == "Standard"
+
+
+def test_oversattningens_modell_ar_forvald_i_formularet(tmp_path, monkeypatch) -> None:
+    from streamlit.testing.v1 import AppTest
+
+    import config
+
+    config_file = tmp_path / "llm_config.json"
+    config_file.write_text(json.dumps({
+        "profiles": {"Dyr": {}, "Lokal": {}}, "default": "Dyr", "translate_default": "Lokal",
+    }), encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_FILE", config_file)
+    monkeypatch.setenv("STATE_DB", str(tmp_path / "state.db"))
+    app = AppTest.from_string(
+        "import admin_ui\nfrom operations.registry import get_registry\n"
+        "admin_ui.render_operation_form(get_registry().get('translate'))\n"
+    )
+    app.run(timeout=20)
+    assert not app.exception
+    val = next(s for s in app.selectbox if s.label == "LLM-konfiguration")
+    assert val.value == "Lokal"
+    assert val.options == ["Dyr", "Lokal"]

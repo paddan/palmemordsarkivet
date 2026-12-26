@@ -25,7 +25,7 @@ Python-formen. Kör den från projektroten — inget `cd` behövs.
 | Genväg | Vad den gör |
 |---|---|
 | `./install.sh --dev` | installerar beroenden (brew, pip, tessdata); `--no-surya` hoppar Surya-OCR; `--surya-layout` installerar Surya 2-layout (se nedan) |
-| `./run_pipeline.sh` | hela pipelinen: download → OCR → ingest (`--test 5`, `--with-llm`, `--profile NAMN`, `--jobs N`) |
+| `./run_pipeline.sh` | hela pipelinen: download → OCR → översättning → ingest (`--test 5`, `--skip-translate`, `--with-llm`, `--profile NAMN`, `--jobs N`) |
 | `./download.sh`, `./download_wpu.sh` | hämtar PDF:er från palmemordsarkivet.se respektive wpu.nu |
 | `./ocr.sh`, `./ocr_tesseract.sh` | OCR till text (`--skip-redo` hoppar Surya) |
 | `./ingest.sh --rebuild` | bygger vektorindexet i LanceDB |
@@ -105,7 +105,9 @@ export OPENROUTER_API_KEY=sk-or-...
 
 OAuth-token genereras med `claude setup-token` (engångsåtgärd). I **Admin →
 LLM-profiler** skapar du en sammanhållen konfiguration med
-namn, tjänst och modell och kan markera den som standard. Webgränssnittet sparar
+namn, tjänst och modell och kan markera den som standard. Med **Använd som standard för
+översättning** väljer du modellen som översätter sidor på andra språk när nya dokument
+läses in; utan val hoppas översättningen över. Webgränssnittet sparar
 konfigurationerna i `generated/llm_config.json` mellan sessioner — se
 [LLM-konfiguration](teknisk-referens.md#llm-konfiguration-generatedllm_configjson).
 
@@ -114,7 +116,7 @@ konfigurationerna i `generated/llm_config.json` mellan sessioner — se
 Allt i ett kommando:
 
 ```bash
-./run_pipeline.sh  # kör alla steg i ett (download → OCR → ingest)
+./run_pipeline.sh  # kör alla steg i ett (download → OCR → översättning → ingest)
 ./run_pipeline.sh --with-llm --profile "Deepseek v4 flash"  # inkluderar LLM-korrigering med vald profil
 ./web.sh  # Starta webgränssnittet och ställ frågor
 ```

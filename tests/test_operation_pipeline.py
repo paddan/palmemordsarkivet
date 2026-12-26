@@ -24,6 +24,14 @@ def _no_real_neo4j(monkeypatch) -> None:
     monkeypatch.setattr(load_documents, "run_load_documents", lambda **kw: 0)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_translation(monkeypatch) -> None:
+    """Översättningssteget får aldrig anropa en riktig modell i testerna."""
+    import translate
+
+    monkeypatch.setattr(translate, "run_translate", lambda **kw: 0)
+
+
 def _context() -> OperationContext:
     return OperationContext(sink=TerminalSink(), cancel_requested=lambda: False)
 
@@ -513,3 +521,69 @@ def test_pipeline_continues_on_neo4j_auth_error(capsys) -> None:
     assert run_pipeline(_options(), _context(), deps=_fake_steps([], load)) == 0
     cap = capsys.readouterr()
     assert "Hoppar dokumentnoder:" in cap.out + cap.err
+
+
+def _translation_steps(calls: list[str], translate) -> PipelineDependencies:
+    steps = _fake_steps(calls, lambda **kw: 0)
+    steps.translate = translate
+    return steps
+
+
+@pytest.fixture
+def translation_model(tmp_path, monkeypatch) -> None:
+    """En konfiguration där profilen Lokal är vald för översättning."""
+    import config
+
+    path = tmp_path / "llm_config.json"
+    path.write_text('{"profiles": {"Lokal": {}, "Dyr": {}}, "default": "Dyr", '
+                    '"translate_default": "Lokal"}', encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_FILE", path)
+
+
+def test_pipeline_translates_new_pages_before_the_index(translation_model) -> None:
+    calls: list[str] = []
+
+    def translate(**kwargs) -> int:
+        calls.append("translate")
+        assert kwargs["profile"] == "Lokal"
+        assert kwargs["text_dir"] == Path("/txt")
+        return 0
+
+    assert run_pipeline(_options(), _context(), deps=_translation_steps(calls, translate)) == 0
+    assert calls == ["download", "download-wpu", "ocr", "translate", "ingest"]
+
+
+def test_pipeline_translation_can_be_turned_off(translation_model) -> None:
+    options = _options()
+    options.skip_translate = True
+    steps = _translation_steps([], lambda **kw: pytest.fail("ska inte översätta"))
+    assert run_pipeline(options, _context(), deps=steps) == 0
+
+
+def test_pipeline_does_not_fall_back_to_the_standard_model(tmp_path, monkeypatch, capsys) -> None:
+    """Utan vald översättningsmodell hoppas steget över; standardmodellen kan kosta pengar."""
+    import config
+
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "saknas.json")
+    calls: list[str] = []
+    steps = _translation_steps(calls, lambda **kw: pytest.fail("ska inte översätta"))
+    assert run_pipeline(_options(), _context(), deps=steps) == 0
+    assert calls[-1] == "ingest"
+    cap = capsys.readouterr()
+    assert "ingen modell är vald för översättning" in cap.out + cap.err
+
+
+@pytest.mark.parametrize("outcome", [OperationFailed("servern svarar inte"), 1])
+def test_pipeline_indexes_even_when_the_model_server_is_down(
+    translation_model, outcome, capsys
+) -> None:
+    def translate(**kwargs) -> int:
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    calls: list[str] = []
+    assert run_pipeline(_options(), _context(), deps=_translation_steps(calls, translate)) == 0
+    assert calls[-1] == "ingest"
+    cap = capsys.readouterr()
+    assert "originalspråket" in cap.out + cap.err

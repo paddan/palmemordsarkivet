@@ -388,7 +388,7 @@ träffar. Förstahandsvalet bor i **LLM-konfigurationen**:
 `web_search_default` i `generated/llm_config.json`, och kryssrutan **Använd som
 standard för webbsök** i profilformuläret (Admin → LLM-profiler) sätter
 den — samma form och samma sparflöde som **Använd som standardkonfiguration**,
-via den rena hjälparen `apply_web_search_default_form` (namnbytet följer med,
+via den rena hjälparen `apply_task_default_form` (namnbytet följer med,
 urkryssad ruta tar bort valet). Rutan är grå när tjänsten saknar sök-API. Den
 profilen ligger först i sökmodellslistan och är förvald. `save_profiles` måste
 bevara nyckeln, annars nollas den när en profil sparas.
@@ -889,6 +889,10 @@ modellerna utan ny kolumn. Prompterna förbjuder citat ur sådana avsnitt.
 modellerna får läsa, de ger bara fler sökträffar. I ett prov 2026-12-25 var ungefär vart tionde av 130 förslag fel
 eller tveksamt. "vagnet" får förslaget "vapnet", men tre av fyra ställen handlar om en tunnelbanevagn. Den
 rättade söktexten ligger i en egen tabell och inte i `chunks`, så att den kan byggas om på sekunder utan nya
+I hela pipelinen översätts nya sidor före indexeringen, med profilen i `translate_default` (kryssrutan **Använd
+som standard för översättning** i Admin → LLM-profiler). Ingen modell är förvald och standardprofilen används inte
+i stället, eftersom den kan vara en betaltjänst: utan val hoppas steget över med en varning. En avstängd
+modellserver stoppar aldrig inläsningen, och nästa körning tar sidorna som blev kvar.
 vektorer.
 
 **Massomskanning (`src/operations/rescan_pages.py`, `page_readings.py`, `llm_vision.py`)**:

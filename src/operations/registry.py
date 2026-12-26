@@ -99,11 +99,13 @@ def _register_pipeline_operations() -> None:
 
     _registry.register(OperationDefinition(
         id="run-pipeline", label="Full pipeline", group="Pipeline",
-        description="Hela pipelinen: download → OCR → (LLM) → ingest.",
+        description="Hela pipelinen: download → OCR → (LLM) → översättning → ingest.",
         parameters=(
             _p("root", "--root", "path", ROOT, "Projektrot"),
             _p("skip_wpu", "--skip-wpu", "bool", False, "Hoppa över wpu.nu-nedladdning"),
             _p("skip_redo", "--skip-redo", "bool", False, "Hoppa över Surya-steget"),
+            _p("skip_translate", "--skip-translate", "bool", False,
+               "Hoppa över översättningen till svenska"),
             _p("with_llm", "--with-llm", "bool", False, "Kör LLM-korrigering"),
             _p("profile", "--profile", "str", "", "LLM-konfiguration att använda"),
             _p("jobs", "--jobs", "int", _OCR_JOBS, "Parallella processer"),

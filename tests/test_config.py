@@ -48,3 +48,17 @@ def test_borttagen_profil_ar_inte_ett_forstahandsval(tmp_path, monkeypatch) -> N
     )
 
     assert config.load_search_default() == ""
+
+
+def test_oversattningens_profil_overlever_andra_andringar(tmp_path, monkeypatch) -> None:
+    _med_fil(tmp_path, monkeypatch, {"profiles": {"Lokal": {}, "Dyr": {}}, "default": "Dyr"})
+    assert config.load_translate_default() == ""
+
+    config.save_translate_default("Lokal")
+    config.save_profiles({"Lokal": {}, "Dyr": {}}, "Dyr")
+    config.save_search_default("Dyr")
+    assert config.load_translate_default() == "Lokal"
+
+    # En borttagen profil får inte bli ett dött val.
+    config.save_profiles({"Dyr": {}}, "Dyr")
+    assert config.load_translate_default() == ""

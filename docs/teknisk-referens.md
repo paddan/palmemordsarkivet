@@ -714,6 +714,11 @@ sparas som underkänd. Körningen kan avbrytas och fortsätter där den slutade.
 .venv/bin/python scripts/translate.py --retry-rejected   # försök igen med underkända
 ```
 
+Hela pipelinen (`run_pipeline.py`) kör samma steg före indexeringen, med profilen som är markerad **Använd som
+standard för översättning** i Admin → LLM-profiler. Är ingen vald, eller svarar inte modellservern, hoppas steget
+över med en varning. `--skip-translate` stänger av det. Utan `--profile` använder `translate.py` samma
+översättningsprofil, annars standardprofilen.
+
 `--jobs` är 1 som standard, eftersom en lokal modell annars kan få slut på minne. Kör
 `quality.py --per-page` först, så att språket är känt för nya sidor.
 
@@ -2176,6 +2181,7 @@ OpenAI-kompatibel endpoint anger profilen endast miljövariabelns namn i
 | `provider` | `claude` eller `openai`; DeepSeek, OpenRouter och egna endpoints använder det OpenAI-kompatibla protokollet |
 | `model` | t.ex. `claude-opus-4-8`, `gpt-4o`, `deepseek-v4-flash`, `openai/gpt-4o` (OpenRouter) |
 | `default` / `web_search_default` | Standardprofilen för sidor och operationer, respektive profilen som är förstahandsval för webbsök i utredningsläget. Den första sätts med kryssrutan **Använd som standardkonfiguration**, den andra med **Använd som standard för webbsök** (grå för tjänster utan sök-API). Ett namnbyte följer med, och `web_search_default` som pekar på en borttagen profil faller tillbaka på standardkonfigurationen. |
+| `translate_default` | Profilen som översätter nya sidor i hela pipelinen. Sätts med kryssrutan **Använd som standard för översättning**; tomt = steget hoppas över |
 | `base_url` | Tomt för molntjänster; URL för lokal endpoint (`http://localhost:1234/v1` för LM Studio) |
 | `backend_name` | Visningsnamn i gränssnittet (valfritt) |
 | `api_key_env` | Namnet på miljövariabeln som innehåller API-nyckeln; aldrig nyckelvärdet |
@@ -2430,7 +2436,7 @@ nollställning), **LLM-profiler** och **Inställningar** (sökvägar och prompta
 |---|---|
 | `scripts/jobs.py` | Starta/övervaka/avbryta bakgrundsjobb (`start`, `status`, `list`, `log`, `log --follow`, `cancel`) — delar registry med adminsidan |
 | `scripts/install.py` | Installera pipeline/webgränssnitt via Homebrew och pip (Python-paket, tessdata, hunspell) |
-| `scripts/run_pipeline.py` | Kör hela pipelinen i ett kommando: download → OCR → ingest → dokumentnoder i Neo4j (flaggor: `--skip-wpu`, `--skip-redo`, `--with-llm`, `--profile NAMN`, `--jobs N`, `--test N`) |
+| `scripts/run_pipeline.py` | Kör hela pipelinen i ett kommando: download → OCR → översättning → ingest → dokumentnoder i Neo4j (flaggor: `--skip-wpu`, `--skip-redo`, `--skip-translate`, `--with-llm`, `--profile NAMN`, `--jobs N`, `--test N`) |
 | `scripts/download.py` → `src/download.py` | Hämta PDF:er från Drive |
 | `scripts/download_wpu.py` → `src/download_wpu.py` | Ladda ner alla PDF:er från wpu.nu → `downloaded/wpu_files/` |
 | `scripts/merge_wpu.py` → `src/merge_wpu.py` | Jämför wpu- och palme-text per fil, behåll bäst kvalitet |

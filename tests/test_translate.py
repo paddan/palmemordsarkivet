@@ -210,3 +210,14 @@ def test_rejected_translation_does_not_trigger_reindexing(conn, tmp_path, monkey
     _run(tmp_path, monkeypatch, ENGLISH)
 
     assert len(db.list_ingested_mtimes(conn)) == 1
+
+
+def test_empty_profile_uses_the_translation_default(tmp_path, monkeypatch) -> None:
+    import config
+
+    path = tmp_path / "llm_config.json"
+    local = {"provider": "openai", "model": "m", "base_url": "http://127.0.0.1:1/v1"}
+    path.write_text(json.dumps({"profiles": {"Dyr": {}, "Lokal": local}, "default": "Dyr",
+                                "translate_default": "Lokal"}), encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_FILE", path)
+    assert translate.resolve_profile("")[0] == "Lokal"
