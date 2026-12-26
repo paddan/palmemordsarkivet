@@ -66,6 +66,19 @@ def test_contradictions_are_grouped_by_what_they_are_about():
     assert [r["id"] for r in place["rader"]] == ["a", "b"]
 
 
+def test_contradiction_span_ends_with_the_latest_time():
+    from ontologi.view import contradiction_groups
+
+    def grupp(*tider):
+        rows = {str(i): {**rad(str(i), stem=str(i)), "tid_fran": f, "tid_till": t}
+                for i, (f, t) in enumerate(tider)}
+        return contradiction_groups([{"a": "0", "b": "1", "slag": "tid", "skal": ""}], rows)[0]
+
+    assert grupp(("23:10", "23:50"), ("23:20", "23:25"))["rubrik"].endswith("23:10–23:50")
+    # Efter midnatt är senare än före.
+    assert grupp(("23:10", "00:10"), ("23:20", "23:25"))["rubrik"].endswith("23:10–00:10")
+
+
 def test_witness_groups_separates_name_only_and_merges_approved_links():
     from ontologi.view import witness_groups
 

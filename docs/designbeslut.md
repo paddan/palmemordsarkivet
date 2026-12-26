@@ -677,7 +677,7 @@ annars skriver drivrutinen en varning per fråga som läser en egenskap som sakn
 **Mordnatten**: `ontologi.queries` läser observationer ur Neo4j och
 beräknar tidslinje, motsägelser och kategorisk spridning. En motsägelse kräver att
 uppgifterna handlar om samma sak: klockslag jämförs för samma händelse och högst en timme från
-dess tidsfönster, plats bara för samma vittne (samma post eller godkänd länk). Platsen är
+dess tidsfönster, plats bara för samma vittne (samma post eller godkända länkar, även via en gemensam referenspost). Platsen är
 vittnets, inte händelsens; jämförs alla med alla blir varje par av vittnen på olika gator en
 falsk motsägelse (806 av 870 den 2026-12-25). Granskningsbesluten
 skrivs via `ontologi.review`. Visa källsidan med den gemensamma PDF-öppnaren.

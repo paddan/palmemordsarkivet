@@ -214,14 +214,28 @@ def _klockslag(row: dict) -> bool:
     return row.get("tid_typ") == "klockslag"
 
 
-def _samma_vittne(a: dict, b: dict) -> bool:
-    """Samma vittnespost, eller två poster som en människa har kopplat ihop."""
-    va, vb = a.get("vittne") or {}, b.get("vittne") or {}
-    if not va.get("id") or not vb.get("id"):
-        return False
-    return va["id"] == vb["id"] or any(
-        link.get("id") == other["id"] and link.get("status") == GODKAND
-        for one, other in ((va, vb), (vb, va)) for link in one.get("samma_person") or [])
+def _vittnesidentiteter(rows: list[dict]) -> dict[str, str]:
+    """Vittnespost → gemensam identitet för poster som en människa har kopplat ihop.
+
+    Kopplingarna går via en referenspost, så två poster hör ihop även när länken
+    mellan dem är indirekt.
+    """
+    foralder: dict[str, str] = {}
+
+    def rot(i: str) -> str:
+        while foralder.setdefault(i, i) != i:
+            i = foralder[i]
+        return i
+
+    for row in rows:
+        vittne = row.get("vittne") or {}
+        if not vittne.get("id"):
+            continue
+        rot(vittne["id"])
+        for link in vittne.get("samma_person") or []:
+            if link.get("id") and link.get("status") == GODKAND:
+                foralder[rot(link["id"])] = rot(vittne["id"])
+    return {i: rot(i) for i in foralder}
 
 
 # Ett klockslag längre bort från händelsen än så handlar om något annat.
@@ -259,6 +273,11 @@ def find_contradictions(rows: list[dict], cfg: OntologiConfig | None = None, *,
         if start is not None and end is not None:
             fonster[event.id] = (start, end)
     active = [r for r in rows if _aktiv(r)]
+    identitet = _vittnesidentiteter(rows)
+
+    def vem(row: dict) -> str | None:
+        return identitet.get((row.get("vittne") or {}).get("id") or "")
+
     results: list[dict] = []
     for index, first in enumerate(active):
         for second in active[index + 1:]:
@@ -279,7 +298,7 @@ def find_contradictions(rows: list[dict], cfg: OntologiConfig | None = None, *,
                         results.append({"slag": "tid", "a": aid, "b": bid,
                             "skal": f"{first['tid_fran']}–{first['tid_till']} mot "
                                     f"{second['tid_fran']}–{second['tid_till']}"})
-            if samma_handelse and _samma_vittne(first, second):
+            if samma_handelse and vem(first) is not None and vem(first) == vem(second):
                 p1, p2 = first.get("plats"), second.get("plats")
                 if (p1 and p2 and all(isinstance(p.get(c), (int, float)) for p in (p1, p2)
                                       for c in ("lat", "lon"))):

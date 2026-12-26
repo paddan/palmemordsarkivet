@@ -165,6 +165,16 @@ def test_same_witness_through_approved_link_is_compared_on_place():
     assert [c["slag"] for c in find_contradictions(rows)] == ["plats"]
 
 
+def test_same_witness_through_a_shared_reference_post_is_compared_on_place():
+    # I Identiteter kopplas varje post till referensposten, inte till varandra.
+    rows = [_rad("1", lat=59.333, lon=18.06), _rad("2", lat=59.3345, lon=18.06, stem="B")]
+    for row in rows:
+        row["vittne"]["samma_person"] = [{"id": "v-ref", "namn": "Anna", "status": "godkänd"}]
+    assert [c["slag"] for c in find_contradictions(rows)] == ["plats"]
+    rows[1]["vittne"]["samma_person"][0]["status"] = "avvisad"
+    assert find_contradictions(rows) == []
+
+
 def test_time_far_from_the_event_is_about_something_else(cfg):
     # En smäll kl 21 och ett dödsbud 01:30 är inte uppgifter om när skotten föll.
     rows = [_rad("skott", f="23:21", t="23:21"),

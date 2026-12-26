@@ -113,10 +113,10 @@ def time_window_rows(rows: list[dict], start: str, end: str) -> list[dict]:
             and (r.get("tid_eff_till") or r["tid_eff_fran"]) >= start]
 
 
-def _kvallsordning(row: dict) -> tuple[bool, str]:
+def _kvallsordning(klockslag: str | None) -> tuple[bool, str]:
     """Kvällens ordning: ett klockslag efter midnatt kommer sist."""
-    start = str(row.get("tid_fran") or "")
-    return start < "12:00", start
+    tid = klockslag or ""
+    return tid < "12:00", tid
 
 
 def contradiction_groups(contradictions: list[dict], rows_by_id: dict[str, dict]) -> list[dict]:
@@ -143,10 +143,11 @@ def contradiction_groups(contradictions: list[dict], rows_by_id: dict[str, dict]
                           "skal": conflict["skal"], "rader": found})
     groups = []
     for event, members in times.items():
-        ordered = sorted(members.values(), key=_kvallsordning)
+        ordered = sorted(members.values(), key=lambda r: _kvallsordning(r.get("tid_fran")))
+        sist = max((r["tid_till"] for r in ordered), key=_kvallsordning)
         groups.append({"slag": "tid", "skal": "", "rader": ordered,
                        "rubrik": f"{event}: {len(ordered)} uppgifter om tiden, "
-                                 f"{ordered[0]['tid_fran']}–{ordered[-1]['tid_till']}"})
+                                 f"{ordered[0]['tid_fran']}–{sist}"})
     groups.sort(key=lambda g: -len(g["rader"]))
     return groups + pairs
 
