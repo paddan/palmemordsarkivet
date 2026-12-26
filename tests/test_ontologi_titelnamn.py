@@ -178,3 +178,66 @@ def test_short_surname_must_stand_exactly_on_page():
     assert bestam_namn(None, True, "Åke J. Ek", sida) == (None, "okänd", None)
     assert bestam_namn(None, True, "Åke Ek", sida) == (None, "okänd", None)
     assert bestam_namn(None, True, "Åke Ek", "Förhör med Ek.") == ("Åke Ek", "titel", None)
+
+
+# ── Vittnet ur filnamnet ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("titel", "namn"), [
+    ("Samtliga förhör och handlingar gällande vittnet Christopher Almsäter", "Christopher Almsäter"),
+    ("Förhör med Anna-Lisa Gahn", "Anna-Lisa Gahn"),
+    ("SKANDIA-vittnesförhör-Anna-Lisa-Gahn", "Anna Lisa Gahn"),
+    ("Telefonförhör med Per Häggström", "Per Häggström"),
+    ("1330 Förhör med Roland Bergström", "Roland Bergström"),
+    ("Arlevind-Borssen", "Arlevind Borssen"),
+    ("EAE 9773-4 Christoffer Almsäter", "Christoffer Almsäter"),
+    # Titeln säger inte vem som berättar.
+    ("Trafikvakt Birgit Dahlström(-) på Snickarbacken", None),
+    ("Lisbeth Palme Komplettering", "Lisbeth Palme"),
+    ("Förhör med Anders Ekman", "Anders Ekman"),  # efternamnet är inget rollord
+    ("Vittnet Ingrid Zetterström Solna", "Ingrid Zetterström"),
+    ("Peter Andersson Ambulansförare", "Peter Andersson"),
+    ("Förhör med statsrådet Hans Dahlgren. Moskvaresan.", "Hans Dahlgren"),
+    ("Alla ev förhör med Ulf Lingärde och ev PM som han själv lämnat in.", "Ulf Lingärde"),
+    ("Mårten Palmes Fantombild", None),
+    ("Förhör på Stig Engströms", None),
+    ("Telefonförhör Eivor Lundqvist Algot Åsell", None),
+    ("Förhör Pelijeff Restaurang Gamla Stan", None),
+    ("Förhör med Lilian Widenl w Taxi", None),
+    ("Aftonbladet-Ruth Engström", None),
+    ("Mötesprotokoll-Ledningsgruppen", None),
+    ("Angående Roy Allen", None),
+    ("Erkännanden Palmemordet", None),
+    ("Förhör Spärrvakt", None),
+    ("Förhör med Stig Engströms exfru", None),
+    ("Förhör med Anna Berg och Karin Ek", None),
+    ("Telefonförhör med Anna Bergs sambo", None),
+    ("Förhör med Christer A", None),
+    ("Christoffer Alms ter", None),
+    (None, None),
+])
+def test_filnamnsvittne(titel, namn):
+    from ontologi.titelnamn import filnamnsvittne
+
+    assert filnamnsvittne(titel) == namn
+
+
+def test_brutet_namn_lagas_bara_med_ett_entydigt_ord_ur_andra_titlar():
+    from ontologi.titelnamn import laga_titlar
+
+    lagade = laga_titlar(["EAE 9773-4 Christoffer Alms ter", "Vittnet Christopher Almsäter",
+                          "Ulf Berg n", "Bergön", "Bergån", "Anna Berg om"])
+    assert lagade[0] == "EAE 9773-4 Christoffer Almsäter"
+    assert lagade[1:] == ["Vittnet Christopher Almsäter", "Ulf Berg n", "Bergön", "Bergån", "Anna Berg om"]
+
+
+@pytest.mark.parametrize(("sida", "annan"), [
+    ("Protokoll fört vid förhör med Karin Ek den 3 mars", "Karin Ek"),
+    ("Förhör med Anna Berg. NN såg en bil", None),
+    ("Förhöret hållet den 29 sept 1988, med [MASKAD]", None),
+    ("förhör med NN Förhöret", None),
+    ("Karin Ek stod vid bilen", None),
+])
+def test_annan_forhord(sida, annan):
+    from ontologi.titelnamn import annan_forhord
+
+    assert annan_forhord(sida, "Anna Berg") == annan

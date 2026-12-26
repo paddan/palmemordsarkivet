@@ -6,6 +6,7 @@ används då märkt som obekräftat.
 """
 
 import re
+from collections.abc import Sequence
 from typing import Literal
 
 from ontologi.extraction import normalize_text
@@ -325,6 +326,11 @@ def _namnord(namn: str) -> list[str]:
     return [o for o in re.findall(r"[^\W\d_]+", normalize_text(namn)) if len(o) >= 3]
 
 
+def _delar_namnord(x: str, y: str) -> bool:
+    return any(a == b or (min(len(a), len(b)) > 3 and _avstand(a, b) <= _tak(a, b))
+               for a in _namnord(x) for b in _namnord(y))
+
+
 def avviker_fran_titeln(namn: str | None, titel: str | None) -> bool:
     """Sant när titeln nämner en person som inte delar något namnord med ``namn``.
 
@@ -333,5 +339,139 @@ def avviker_fran_titeln(namn: str | None, titel: str | None) -> bool:
     person = titelperson(titel)
     if not namn or person is None:
         return False
-    return not any(a == b or (min(len(a), len(b)) > 3 and _avstand(a, b) <= _tak(a, b))
-                   for a in _namnord(namn) for b in _namnord(person))
+    return not _delar_namnord(namn, person)
+
+
+# ── Vittnet ur filnamnet ─────────────────────────────────────────────────────
+
+_VITTNE_FULLT_RE = re.compile(rf"\bvittnet\s+({_VERSALORD}(?:\s+{_VERSALORD}){{1,2}})(.*)",
+                              re.IGNORECASE)
+_FORHOR_FULLT_RE = re.compile(rf"förhör\s+(?:med\s+)?({_VERSALORD}(?:\s+{_VERSALORD}){{1,2}})(.*)",
+                              re.IGNORECASE)
+# Första ordet i titlar som består av versalord men gäller en handling, inte en person.
+# Framtaget ur arkivets alla filnamn; ett okänt handlingsord får läggas till här.
+_HANDLINGSORD = {
+    "aftonbladet", "ambassaden", "andra", "angående", "anmälan", "ayid", "bankgirots",
+    "beslagsprotokoll", "beträffance", "beträffande", "biobesökare", "blyisotopanalys", "brev",
+    "brevtips", "dagordning", "dagsprotokoll", "deltagare", "diverse", "dnr", "dykoperation",
+    "erkännande", "erkännanden", "fotokonfrontation", "fotosamling", "frågeformulär", "förfrågan",
+    "förhör", "gamla", "genomsökning", "grandvittne", "heine", "husrannsakan", "husransakan",
+    "iakttagelse", "iakttagelser", "info", "intervju", "johannesgatan", "juristkomissionen",
+    "klagomål", "komplettering", "kondoleansbok", "kondoleansböcker", "konferensprotokoll",
+    "konfrontation", "konstgallerier", "kontakt", "kontrollåtgärd", "korrespondens", "kriminella",
+    "kvinna", "kvinnligt", "mail", "medlemslistor", "möte", "mötesprotokoll", "ny", "okänd", "om",
+    "oxen", "personblad", "pol", "poliser", "polisman", "polspan", "pressmeddelande", "promemoria",
+    "protokoll", "rapport", "redovisning", "rekonstruktion", "remiss", "restaurang",
+    "riksdagskandidat", "sambopar", "samtal", "slagning", "slutredovisning", "slutsats",
+    "societas", "span", "spaningsuppslag", "statskupp", "sture-östra", "sveriges", "sydafrika",
+    "synpunkter", "sångerskan", "sällskap", "taxiförare", "telefonavlyssning", "telefonsamtal",
+    "telefontips", "tillägg", "tiłlägg", "tips", "trafikövervakare", "tågvakt", "uppföljning",
+    "uppslag", "utredningsanteckningar", "vallning", "vapen", "vapentips", "varning", "vit",
+    "vittne", "vittnen", "volvo", "väktare",
+}  # fmt: skip
+
+
+# Ord efter ett namn som beskriver handlingen eller personen och inte hör till namnet.
+_NAMNSVANS = {
+    "ambulansförare", "bokmanuskript", "expo", "fantombild", "frilansfotograf",
+    "industriarbetare", "maskningsvariant", "mockfjärdsrevolvern", "pm", "polis", "skiss", "sverigepartiet",
+    "taxichauför", "tingsrätten", "österrike",
+}  # fmt: skip
+
+
+def _avslutar_namnet(ord_: str) -> bool:
+    lag = ord_.lower()
+    return (ord_ in _NAMNSTOPP or lag in _HANDLINGSORD | _NAMNSVANS | _RELATION
+            or lag.endswith(_PLATSSUFFIX))
+
+
+def _fullt_namn(kandidat: str, resten: str) -> str | None:
+    """En persons för- och efternamn, eller ``None`` när det är tveksamt vem som avses."""
+    ord_, foljd = kandidat.split(), resten.split()
+    n = next((i for i, o in enumerate(ord_) if _avslutar_namnet(o)), len(ord_))
+    namn, foljd = ord_[:n], ord_[n:] + foljd
+    delar = {d.lower() for o in namn for d in o.split("-")}
+    if len(namn) < 2 or _rollord(namn[0]) or delar & (_HANDLINGSORD | _NAMNSVANS):
+        return None
+    if namn[-1].endswith(("ströms", "sons", "bergs")):
+        return None  # genitiv: titeln gäller något som hör till personen
+    if any(o.isupper() for o in namn):
+        return None  # initialer och beteckningar
+    if not foljd:
+        return " ".join(namn)
+    nasta = foljd[0].strip(",.;:()").lower()
+    if nasta in _RELATION or nasta == "mfl":
+        return None
+    if nasta in {"och", "samt"} and any(o[0].isupper() and not o.isupper() for o in foljd[1:3]):
+        return None  # två personer
+    # "Stig Engströms exfru", "Mårten Palmes Fantombild": genitiv följd av det titeln gäller.
+    if namn[-1].endswith("s") and nasta.isalpha() and nasta not in _FORBINDARE:
+        return None
+    # "Alms ter": filnamnet har brutit namnet. "… Lundqvist Algot Åsell": flera personer.
+    if nasta not in _FORBINDARE and nasta.isalpha() and (
+            (foljd[0].islower() and (len(nasta) <= 3 or len(foljd) == 1 and len(nasta) <= 5))
+            or (foljd[0][0].isupper() and not _avslutar_namnet(foljd[0].strip(",.;:()")))):
+        return None
+    return " ".join(namn)
+
+
+def filnamnsvittne(titel: str | None) -> str | None:
+    """Vittnets fullständiga namn när titeln säger vem som berättar, annars ``None``.
+
+    Användarens regel: ett vittne som står i filnamnet är alltid rätt. Titlar som bara
+    handlar om en person ("Angående X", "Trafikvakt X på …") räknas inte dit.
+    """
+    if not titel or not titel.strip():
+        return None
+    text = titel.replace("_", " ").strip()
+    if " " not in text:
+        text = text.replace("-", " ")
+    # titelnamn kan hoppa över roller ("statsrådet Hans Dahlgren"); namnet prövas likadant.
+    strikt = titelnamn(titel)
+    if strikt and strikt in text and (namn := _fullt_namn(strikt, text.split(strikt, 1)[1])):
+        return namn
+    for monster in (_VITTNE_FULLT_RE, _FORHOR_FULLT_RE):
+        for m in monster.finditer(text):
+            # Mönstret skiftar inte på skiftläge; ta bara orden som verkligen är versala.
+            ord_ = m.group(1).split()
+            n = next((i for i, o in enumerate(ord_) if not re.fullmatch(_VERSALORD, o)), len(ord_))
+            if n >= 2:
+                return _fullt_namn(" ".join(ord_[:n]), " ".join(ord_[n:]) + m.group(2))
+    person = titelperson(titel)
+    if person is None or len(person.split()) < 2 or re.search(r"förhör|vittne|trafikvakt", text, re.I):
+        return None
+    return _fullt_namn(person, text.split(person, 1)[-1])
+
+
+_BRUTET_RE = re.compile(r"\b([A-ZÅÄÖÉ][a-zåäöé]{2,}) ([a-zåäöé]{1,5})\b")
+
+
+def laga_titlar(titlar: Sequence[str]) -> list[str]:
+    """Laga ord där filnamnet tappat å, ä eller ö ("Alms ter" → "Almsäter").
+
+    Bara när exakt ett sådant ord står helt i någon annan titel; annars lämnas titeln.
+    """
+    kanda = {o for t in titlar for o in re.findall(r"[^\W\d_]+", t)}
+
+    def laga(m: re.Match[str]) -> str:
+        traffar = [o for b in "åäö" if (o := m[1] + b + m[2]) in kanda]
+        return traffar[0] if len(traffar) == 1 else m[0]
+
+    return [_BRUTET_RE.sub(laga, t) for t in titlar]
+
+
+_ANNAN_FORHORD_RE = re.compile(rf"(?i:förhör(?:et)?\s+(?:hållet\s+)?med)\s+(?:(?i:vittnet|fru|herr)\s+)?"
+                               rf"({_VERSALORD}\s+{_VERSALORD})")
+
+
+def annan_forhord(sidtext: str, namn: str) -> str | None:
+    """En annan person än ``namn`` som sidan uttryckligen anger som förhörd."""
+    for m in _ANNAN_FORHORD_RE.finditer(sidtext):
+        ord_ = m.group(1).split()
+        # Versala ord och korta rester är blankettrubriker och OCR-skräp.
+        if any(o.isupper() or o.lower().startswith("förhör") for o in ord_):
+            continue
+        kandidat = " ".join(ord_)
+        if not _delar_namnord(kandidat, namn):
+            return kandidat
+    return None

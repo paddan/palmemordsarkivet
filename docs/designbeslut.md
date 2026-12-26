@@ -504,7 +504,7 @@ liten redigeringsdistans, minst ett ord exakt) får titelns stavning (`namn_kall
 `titel`, OCR-stavningen sparas i `namn_ocr`); annars gäller sidans namn (`sida`, märkt
 "ej bekräftat av titeln"); titelnamnet används ensamt bara när modellen sagt
 `talande_ar_forhord`, sidan saknar namn, titelnamnet inte är initialer och dess efternamn
-står på sidan. `SAMMA_PERSON`-förslag skapas **bara** för titelnamn (`skal:
+står på sidan. Säger filnamnet vem vittnet är går det före (`filnamnsvittne`, se Identiteter). `SAMMA_PERSON`-förslag skapas **bara** för titelnamn (`skal:
 'titelnamn'`, aldrig initialer), inte för alla namngivna vittnen; en `Vittne`-nod delas per
 (stam, namn) och titelkällan vinner över sidkällan oberoende av ordning. *Nollställning:*
 operationen `reset-mordnatten` (`ontologi/reset.py`, `./reset_mordnatten.sh`, bekräftelse i
@@ -655,9 +655,14 @@ Därför framhävs den aldrig och ingår aldrig i *alla obeslutade* när titeln 
 mot sidans text, ändrar inte granskningsstatus och överlever omläsning: `load_graph` skriver inte
 över ett rättat namn och gör en flyttad observation inaktuell i stället för att ta bort den. Ett
 vittne som var maskerat från början får aldrig ett namn. `titelperson` är tillåtande och ger bara
-varning och förslag; det är `titelnamn` som får sätta namn vid extraktionen. Nya extraktioner märker
-avvikelsen (`vittne.osakert` → `Observation.vittne_osakert`), men behåller namnet: titeln räcker inte
-för att byta vittne. Märkta observationer blir aldrig maskinkontrollerade. `schemaversion` höjdes
+varning och förslag. **Ett vittne som står i filnamnet är alltid rätt** (användarens beslut 2026-12-26):
+ger `filnamnsvittne` ett namn sätter extraktionen det i stället för ett annat namn på sidan, även när
+efternamnet inte står där (`namn_kalla` `titel`, `namn_ocr` tomt eftersom sidans namn är en annan person).
+Regeln gäller bara titlar som säger vem som berättar ("vittnet X", "förhör med X" eller bara ett namn),
+inte "Angående X" eller "Trafikvakt X på …". Undantag: anger sidan själv "förhör med" någon annan
+(`annan_forhord`) behålls sidans namn. Maskerade vittnen får aldrig namn ur titeln. `laga_titlar` lagar ord
+där filnamnet tappat å/ä/ö ("Alms ter"), men bara när exakt ett sådant ord står i en annan titel. Kvarvarande
+avvikelser märks (`vittne.osakert` → `Observation.vittne_osakert`) och namnet behålls. Märkta observationer blir aldrig maskinkontrollerade. `schemaversion` höjdes
 inte, så redan lästa sidor läses inte om; för dem räknas varningen ur titeln i Identiteter.
 Steg ② i vyn Granskning visar status per post och `att granska · klara`
 (`build_queue(include_reviewed=True)`, växeln *Visa även granskade*); låt inte en

@@ -1609,7 +1609,8 @@ med **Ångra**. I grafen: `Vittne.original_namn`/`namn_rattat_at` och
 `Observation.original_vittne_id`/`original_vittne_namn`/`vittne_rattat_at`. Ett rättat namn
 gäller i alla vyer och i namngrupperingen och skrivs inte över av en ny inläsning. Läses sidan om
 med nytt svar blir en flyttad observation inaktuell, och bytet får göras om på den nya.
-Vid nya inläsningar märks sådana observationer som *osäkert vittne*. Märkningen syns vid namnet,
+Vid nya inläsningar används vittnet i filnamnet direkt (`titelnamn.filnamnsvittne`), om inte sidan
+själv anger förhör med någon annan. Övriga avvikelser märks som *osäkert vittne*. Märkningen syns vid namnet,
 ger skälet *oklar attribution* i granskningskön och faller i maskinkontrollen (`osakert_vittne`).
 Ett vittnesbyte eller ett rättat namn tar bort den.
 
@@ -1948,7 +1949,7 @@ versaler och genitiv-s ger `None`) och `bestam_namn` väljer vittnets namn: sida
 liknar titelnamnet får titelns stavning (`namn_kalla = titel`, OCR-stavningen i
 `namn_ocr`), annars sidans namn (`sida`, utan bekräftelse), och titelnamnet ensamt bara
 vid `talande_ar_forhord` utan sidnamn när det inte är initialer och efternamnet står på
-sidan. I grafen får `Observation` `tid_typ`, `tid_text` och `relation_*`, `Vittne`
+sidan. Säger filnamnet vem vittnet är (`filnamnsvittne`) går det före ett annat namn på sidan. I grafen får `Observation` `tid_typ`, `tid_text` och `relation_*`, `Vittne`
 `namn_kalla`, `namn_ocr` och `initialer`; `SAMMA_PERSON`-förslag skapas bara för
 titelnamn (`skal: 'titelnamn'`, inte initialer).
 

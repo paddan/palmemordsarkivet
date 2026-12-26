@@ -455,11 +455,11 @@ def test_name_from_title_when_ocr_similar(cfg):
     assert (v["namn"], v["namn_kalla"], v["namn_ocr"]) == ("Gunnar Lundqren", "sida", None)
 
 
-def test_other_person_keeps_page_name(cfg):
+def test_title_witness_wins_over_other_person_on_page(cfg):
     for talande in (False, True):
         r = parse(cfg, obs(vittne=vittne("Anna Berg", talande=talande)), titel=LUNDGREN)
         v = r.observationer[0]["vittne"]
-        assert (v["namn"], v["namn_kalla"], v["namn_ocr"]) == ("Anna Berg", "sida", None)
+        assert (v["namn"], v["namn_kalla"], v["namn_ocr"]) == ("Gunnar Lundgren", "titel", None)
 
 
 def test_speaker_is_interviewee(cfg):
@@ -555,7 +555,10 @@ def test_interval_must_stand_in_value_text(cfg):
 
 def test_speaker_warning_when_title_name_not_adopted(cfg):
     page = "Han berättar: Jag såg kl 23.21 en man i mörk rock springa förbi."
+    # Filnamnet räcker, även när efternamnet inte står på sidan.
     r = parse(cfg, obs(vittne=vittne(None, talande=True)), page=page, titel=LUNDGREN)
+    assert r.observationer[0]["vittne"]["namn"] == "Gunnar Lundgren"
+    r = parse(cfg, obs(vittne=vittne(None, talande=True)), page=page, titel="Förhör med Christer A")
     v = r.observationer[0]["vittne"]
     assert v["namn"] is None
     assert any(w.startswith("talande utan titelnamn:") for w in r.varningar)
@@ -639,8 +642,33 @@ def test_codes_and_dates_still_give_no_clock(klocka, text):
     assert not _klockslag_i_text(klocka, text)
 
 
-def test_vittne_som_titeln_inte_namner_marks_som_osakert(cfg):
+def test_filnamnets_vittne_galler_fore_ett_annat_namn_pa_sidan(cfg):
     titel = "Samtliga förhör och handlingar gällande vittnet Christopher Almsäter"
+    r = parse(cfg, obs(vittne=vittne("Anna Berg")), titel=titel)
+    v = r.observationer[0]["vittne"]
+    # Anna Berg är en annan person, inte en felläsning av namnet.
+    assert (v["namn"], v["namn_kalla"], v["namn_ocr"], v["osakert"]) == (
+        "Christopher Almsäter", "titel", None, False)
+    assert any("vittnet ur filnamnet" in x for x in r.varningar)
+    v = parse(cfg, obs(vittne=vittne(None) | {"talande_ar_forhord": True}), titel=titel
+              ).observationer[0]["vittne"]
+    assert v["namn"] == "Christopher Almsäter"
+    # Maskat förblir maskat, och utan talande vet vi inte vem som såg något.
+    assert parse(cfg, obs(vittne=vittne(None, maskad=True)), titel=titel
+                 ).observationer[0]["vittne"]["namn"] is None
+    assert parse(cfg, obs(vittne=vittne(None)), titel=titel).observationer[0]["vittne"]["namn"] is None
+
+
+def test_annan_forhord_pa_sidan_gar_till_granskning(cfg):
+    titel = "Samtliga förhör och handlingar gällande vittnet Christopher Almsäter"
+    sida = PAGE + "\nProtokoll fört vid förhör med Anna Berg"
+    v = parse_response(json.dumps({"observationer": [obs(vittne=vittne("Anna Berg"))]}), sida, cfg,
+                       titel=titel).observationer[0]["vittne"]
+    assert (v["namn"], v["osakert"]) == ("Anna Berg", True)
+
+
+def test_vittne_som_titeln_inte_namner_marks_som_osakert(cfg):
+    titel = "Trafikvakt Birgit Dahlström på Snickarbacken"
     v = parse(cfg, obs(vittne=vittne("Anna Berg")), titel=titel).observationer[0]["vittne"]
     assert (v["namn"], v["osakert"]) == ("Anna Berg", True)
     for annan in ("Förhör med Anna Berg", "Buss 43", None):

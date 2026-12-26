@@ -38,7 +38,7 @@ exakt dessa nycklar (senare uppgifter förlitar sig på formen)::
     vittne           {namn, maskad, kategori, roll, namn_kalla, namn_ocr, osakert}
                      namn_kalla: "titel" | "sida" | "okänd"; namn_ocr är sidans
                      stavning när titelns namn gäller, annars None; osakert är
-                     sant när titeln nämner någon annan än vittnet
+                     sant när titeln nämner någon annan än vittnet och inte avgör saken
     observerade      [{beskrivning,
                        signalement: [{typ, varde_text, min, max, enhet}],
                        kan_vara: [nyckelperson-id]}]
@@ -339,7 +339,7 @@ def _vittne(
     Ett maskerat vittne får aldrig något namn, inte heller ur titeln.
     """
     # Sen import: titelnamn importerar normalize_text härifrån.
-    from ontologi.titelnamn import avviker_fran_titeln, bestam_namn
+    from ontologi.titelnamn import annan_forhord, avviker_fran_titeln, bestam_namn, filnamnsvittne
 
     v = raw if isinstance(raw, dict) else {}
     talande = v.get("talande_ar_forhord") is True
@@ -389,7 +389,17 @@ def _vittne(
         ut["namn"], talande, titelnamn_, sidtext=page_text
     )
     # Är den förhörda maskerad eller NN på sidan tar modellen gärna det enda utskrivna
-    # namnet. Namnet behålls, men en människa ska avgöra vem iakttagelsen hör till.
+    # namnet. Står vittnet i filnamnet gäller det, om sidan inte anger en annan förhörd.
+    fil = filnamnsvittne(titel)
+    if fil and (avviker_fran_titeln(ut["namn"], titel) or (talande and ut["namn"] is None)):
+        if (annan := annan_forhord(page_text, fil)) is None:
+            if ut["namn"]:
+                varn.append(f"vittnet ur filnamnet: {_kort(fil)} i stället för {_kort(ut['namn'])}")
+            # namn_ocr lämnas tomt: sidans namn är en annan person, inte en felläsning.
+            ut["namn"], ut["namn_kalla"], ut["namn_ocr"] = fil, "titel", None
+        else:
+            varn.append(f"filnamnets vittne används inte: sidan anger förhör med {_kort(annan)}")
+    # Annars behålls namnet, men en människa ska avgöra vem iakttagelsen hör till.
     if avviker_fran_titeln(ut["namn"], titel):
         ut["osakert"] = True
         varn.append(f"osäkert vittne: titeln nämner någon annan än {_kort(ut['namn'])}")

@@ -51,6 +51,7 @@ from ontologi.load_graph import load_ontology
 from ontologi.selection import PageRef, select_pages, series_of
 from ontologi.sidtext import split_pages
 from ontologi.status import LANKBESLUT, OMEXTRAHERBARA, lista
+from ontologi.titelnamn import laga_titlar
 from operations.exceptions import OperationCancelled, OperationFailed
 
 SOK_TOPP = 20
@@ -253,7 +254,8 @@ def _select(cfg: OntologiConfig, deps: Deps, *, max_pages: int, force: bool, uri
         failures=fel,
     )
     ctx.log("Urval: " + ", ".join(f"{k} {v}" for k, v in stats.items()), level="debug")
-    titlar = {m["pdf_stem"]: (m["titel"], m["arkiv"]) for m in metas}
+    lagade = laga_titlar([m["titel"] or "" for m in metas])
+    titlar = {m["pdf_stem"]: (t, m["arkiv"]) for m, t in zip(metas, lagade, strict=True)}
     return valda, stats, texter, titlar
 
 
