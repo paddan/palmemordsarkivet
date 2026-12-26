@@ -339,7 +339,13 @@ def _vittne(
     Ett maskerat vittne får aldrig något namn, inte heller ur titeln.
     """
     # Sen import: titelnamn importerar normalize_text härifrån.
-    from ontologi.titelnamn import annan_forhord, avviker_fran_titeln, bestam_namn, filnamnsvittne
+    from ontologi.titelnamn import (
+        anger_vittne,
+        annan_forhord,
+        avviker_fran_titeln,
+        bestam_namn,
+        filnamnsvittne,
+    )
 
     v = raw if isinstance(raw, dict) else {}
     talande = v.get("talande_ar_forhord") is True
@@ -390,8 +396,11 @@ def _vittne(
     )
     # Är den förhörda maskerad eller NN på sidan tar modellen gärna det enda utskrivna
     # namnet. Står vittnet i filnamnet gäller det, om sidan inte anger en annan förhörd.
+    # Är titeln bara ett namn kan den gälla någon som andra berättar om: då fyller den ett
+    # tomt namn men ersätter aldrig sidans, som i stället märks som osäkert nedan.
     fil = filnamnsvittne(titel)
-    if fil and (avviker_fran_titeln(ut["namn"], titel) or (talande and ut["namn"] is None)):
+    if fil and ((anger_vittne(titel) and avviker_fran_titeln(ut["namn"], titel))
+                or (talande and ut["namn"] is None)):
         if (annan := annan_forhord(page_text, fil)) is None:
             if ut["namn"]:
                 varn.append(f"vittnet ur filnamnet: {_kort(fil)} i stället för {_kort(ut['namn'])}")

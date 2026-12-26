@@ -676,3 +676,15 @@ def test_vittne_som_titeln_inte_namner_marks_som_osakert(cfg):
         assert v["osakert"] is False
     v = parse(cfg, obs(vittne=vittne(None, maskad=True)), titel=titel).observationer[0]["vittne"]
     assert v["osakert"] is False
+
+
+def test_titel_som_bara_ar_ett_namn_byter_inte_ut_sidans_vittne(cfg):
+    # Dokumentet kan handla om personen i titeln (en misstänkt) utan att hen berättar.
+    r = parse(cfg, obs(vittne=vittne("Anna Berg")), titel="1230 Kristopher Holmsäter")
+    v = r.observationer[0]["vittne"]
+    assert (v["namn"], v["namn_kalla"], v["osakert"]) == ("Anna Berg", "sida", True)
+    assert not any("vittnet ur filnamnet" in x for x in r.varningar)
+    # Saknar sidan namn på den förhörda är titelns namn det enda som finns.
+    v = parse(cfg, obs(vittne=vittne(None) | {"talande_ar_forhord": True}),
+              titel="1230 Kristopher Holmsäter").observationer[0]["vittne"]
+    assert (v["namn"], v["osakert"]) == ("Kristopher Holmsäter", False)

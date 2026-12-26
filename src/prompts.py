@@ -79,7 +79,9 @@ Tillgängliga arkivverktyg:
   ankarhändelsens tidsfönster, märkt "(härledd: …)". Den är en tolkning och inget
   uttalat klockslag: skriv att tiden är härledd och ur vilken händelse. Ett
   vittnesnamn märkt "(namn ur OCR-text, ej bekräftat av titeln)" kommer ur sidans
-  OCR-text och kan vara felstavat; ange namnets källa när du använder det.
+  OCR-text och kan vara felstavat; ange namnets källa när du använder det. Märkningen
+  "(osäkert vittne: …)" betyder att uppgiften kan komma från någon annan: skriv det,
+  och kontrollera på källsidan vem som berättar.
 - find_contradictions(handelse="", slag="", bara_granskade=false): ger par av
   observationer med källsidor och en förklaring. Slag kan vara tid, plats eller
   signalement. Tomt slag ger alla. Tider jämförs bara mellan uttalade klockslag,

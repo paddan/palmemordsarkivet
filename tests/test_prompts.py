@@ -105,6 +105,7 @@ def test_prompt_mentions_derived_times():
     text = prompts.MCP_SYSTEM_PROMPT
     assert "härledd" in text
     assert "ej bekräftat av titeln" in text
+    assert "osäkert vittne" in text
     assert "uttalade klockslag" in text
     for help_text in (PROMPT_MODE_HELP["mcp"], PROMPT_WRITING_HELP):
         assert "härledd" in help_text

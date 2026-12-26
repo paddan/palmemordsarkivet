@@ -415,11 +415,21 @@ def _fullt_namn(kandidat: str, resten: str) -> str | None:
     return " ".join(namn)
 
 
+def anger_vittne(titel: str | None) -> bool:
+    """Sant när titeln själv säger att det är ett förhör eller ett vittne.
+
+    En titel som bara är ett namn kan lika gärna gälla en misstänkt eller någon som
+    andra berättar om, och får därför inte ersätta sidans vittne.
+    """
+    return bool(titel and re.search(r"förhör|vittne", titel, re.IGNORECASE))
+
+
 def filnamnsvittne(titel: str | None) -> str | None:
-    """Vittnets fullständiga namn när titeln säger vem som berättar, annars ``None``.
+    """Personens fullständiga namn när titeln kan säga vem som berättar, annars ``None``.
 
     Användarens regel: ett vittne som står i filnamnet är alltid rätt. Titlar som bara
-    handlar om en person ("Angående X", "Trafikvakt X på …") räknas inte dit.
+    handlar om en person ("Angående X", "Trafikvakt X på …") räknas inte dit. Är titeln
+    bara ett namn avgör ``anger_vittne`` om det får gå före sidans namn.
     """
     if not titel or not titel.strip():
         return None

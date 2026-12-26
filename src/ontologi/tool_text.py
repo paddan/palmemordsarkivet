@@ -39,6 +39,8 @@ def _vittne(row: dict) -> str:
     uppgivet: str | None = vittne.get("namn")
     if not uppgivet:
         return "okänt vittne"
+    if vittne.get("osakert"):
+        return f"{uppgivet} (osäkert vittne: dokumentets titel nämner någon annan)"
     if vittne.get("namn_kalla") == "sida":
         return f"{uppgivet} (namn ur OCR-text, ej bekräftat av titeln)"
     return uppgivet

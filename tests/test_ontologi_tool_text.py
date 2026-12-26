@@ -90,3 +90,9 @@ def test_status_counts_include_machine_checked():
                                     "relations": [],
                                     "status_counts": {"maskinkontrollerad": 4, "ogranskad": 1}})
     assert "maskinkontrollerad: 4" in text and "ogranskad: 1" in text
+
+
+def test_tool_text_marks_uncertain_witness():
+    rad = _rad(vittne={"typ": "vittne", "namn": "Anna Berg", "namn_kalla": "sida", "osakert": True})
+    text = format_timeline([rad], rubrik="Tidslinje")
+    assert "vittne: Anna Berg (osäkert vittne: dokumentets titel nämner någon annan)" in text

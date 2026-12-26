@@ -240,7 +240,8 @@ aldrig mänskligt granskad och märks alltid så.
 som **ogranskade** uppgifter. Kör med `--dry-run` för att se urval och beräknad
 kostnad. Urvalet och ankarhändelserna ligger i `data/ontologi/`.
 Tider som bara anges relativt ("strax efter att filmen slutat") räknas fram ur händelsen och är märkta som härledda;
-vittnets namn tas från dokumenttiteln när sidan stöder det.
+vittnets namn tas ur dokumenttiteln när den anger ett förhör eller ett vittne. Är titeln bara
+ett namn och sidan nämner ett annat vittne gäller sidans namn, märkt som osäkert.
 Använd PDF-länken för att kontrollera uppgiften mot källsidan.
 
 ### Graf

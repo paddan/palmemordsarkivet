@@ -241,3 +241,17 @@ def test_annan_forhord(sida, annan):
     from ontologi.titelnamn import annan_forhord
 
     assert annan_forhord(sida, "Anna Berg") == annan
+
+
+@pytest.mark.parametrize(("titel", "svar"), [
+    ("Förhör med Eva-Lisa Rahn", True),
+    ("SKANDIA-vittnesförhör-Eva-Lisa-Rahn", True),
+    ("Vittnet Signe Zetterkvist Solna", True),
+    ("Lisbeth Palme Komplettering", False),
+    ("Adelvin-Bohrsen", False),
+    (None, False),
+])
+def test_anger_vittne(titel, svar):
+    from ontologi.titelnamn import anger_vittne
+
+    assert anger_vittne(titel) is svar
