@@ -176,6 +176,9 @@ def test_identity_single_post_can_be_approved_or_rejected(page, monkeypatch):
     assert any("inget beslut" in e.label for e in at.expander)
     assert any(e.label.startswith("Jämför med: Anna") for e in at.expander)
     assert any("Här finns inget att rätta om namnet stämmer" in c.value for c in at.caption)
+    # Varje post säger varför den visas och vad som ska avgöras.
+    assert any("samma namn" in i.value and "Är det samma person" in i.value for i in at.info)
+    assert at.button(key="identity_ok_vb_vd").proto.type == "primary"
     at.button(key="identity_ok_vb_vd").click().run()
     assert calls == [("preview", {"anchor_id": "vb", "member_ids": ["vd"], "evidence": {}}),
                      ("apply", {"anchor_id": "vb", "member_ids": ["vd"], "evidence": {},
@@ -572,17 +575,48 @@ def test_wrong_witness_is_listed_first_with_warning_and_can_be_changed(page, mon
     assert post.options[0].startswith("⚠ Anders Elan")
     assert not post.options[1].startswith("⚠")
     post.set_value("vb").run()
-    assert any("Christoffer Almsäter, inte Anders Elan" in w.value for w in at.warning)
+    assert any("Troligen fel vittne" in w.value and "Christoffer Almsäter" in w.value for w in at.warning)
     assert at.text_input(key="byt_text_enskild_vb").value == "Christoffer Almsäter"
+    # Förslaget får inte se ut som det sparade vittnet.
+    assert at.text_input(key="byt_text_enskild_vb").label.endswith("(förslag från titeln, inte sparat)")
+    assert any(m.value.startswith("Nuvarande vittne: **") for m in at.markdown)
     at.button(key="byt_spara_enskild_vb").click().run()
     assert calls == [("change_witness", (["b"],), {"namn": "Christoffer Almsäter"})]
     assert not at.exception
 
 
+def test_group_steers_away_from_same_person_when_the_witness_looks_wrong(page, monkeypatch):
+    from ontologi import identity_review
+
+    page.rows[1].update(titel="Förhör med Christoffer Almsäter")
+    monkeypatch.setattr(identity_review, "load_witnesses", lambda *_: [
+        {"id": f"v{i}", "namn": "Anders Ekman", "stem": i, "links": [], "observation_ids": [i]}
+        for i in ("b", "d", "a")])
+    calls = []
+    monkeypatch.setattr(identity_review, "preview_identity_group", lambda _s, **kw: calls.append(kw) or {
+        "token": "t", "add": [], "approve": [], "already_approved": [], "blocked": {}, "evidence": {}})
+    at = page.at.run()
+    at.segmented_control(key="mordnatten_vy").set_value("Identiteter").run()
+    widget(at, "selectbox", "Identitetsgrupp").set_value("anders ekman").run()
+    # Posten med avvikande titel blir inte referens.
+    ref = widget(at, "selectbox", "Referenspost").value
+    assert ref != "vb"
+    assert any(e.label.startswith("⚠ Vittne nu: Anders Ekman") for e in at.expander)
+    assert any("Troligen fel vittne" in w.value for w in at.warning)
+    assert at.button(key=f"identity_ok_{ref}_vb").proto.type == "secondary"
+    # Ett klick för "alla" får inte ta med den.
+    assert not any(b.label.startswith("Samma person: alla") for b in at.button)
+    # Är det referensen som verkar fel ska inget godkännande lyftas fram.
+    widget(at, "selectbox", "Referenspost").set_value("vb").run()
+    assert at.button(key="identity_ok_vb_vd").proto.type == "secondary"
+    assert not any(b.label.startswith("Samma person: alla") for b in at.button)
+    assert not calls and not at.exception
+
+
 def test_misread_name_can_be_corrected_and_change_undone(page, monkeypatch):
     at, calls = _identiteter(page, monkeypatch)
     widget(at, "selectbox", "Vittnespost").set_value("vd").run()
-    assert not any("enligt titeln" in w.value for w in at.warning)
+    assert not any("Troligen fel vittne" in w.value for w in at.warning)
     at.text_input(key="namn_text_enskild_vd").set_value("Anders Eklund")
     at.button(key="namn_spara_enskild_vd").click().run()
     at.button(key="byt_angra_0_x").click().run()

@@ -650,7 +650,8 @@ godkännande och får inte tas bort — den är spärren mot kringgångna avvisn
 postens `namn` och sparar det lästa i `original_namn`; *Byt vittne* flyttar observationer till
 rätt post och sparar `original_vittne_*` på observationen. Fel vittne uppstår när den förhörda
 är maskerad eller står som NN och modellen tar det enda utskrivna namnet (Almsäters iakttagelser
-hamnade på "Anders Elan"); **Samma person** skulle då sprida felet. Besluten kontrolleras aldrig
+hamnade på "Anders Elan"); **Samma person** skulle då sprida felet.
+Därför framhävs den aldrig och ingår aldrig i *alla obeslutade* när titeln avviker. Besluten kontrolleras aldrig
 mot sidans text, ändrar inte granskningsstatus och överlever omläsning: `load_graph` skriver inte
 över ett rättat namn och gör en flyttad observation inaktuell i stället för att ta bort den. Ett
 vittne som var maskerat från början får aldrig ett namn. `titelperson` är tillåtande och ger bara

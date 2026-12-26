@@ -375,7 +375,10 @@ def _identity_decision(session, group: dict, rows_by_id: dict[str, dict], servic
             " · annat namn" if witness_id in rest else "")
         return f"{member['namn']} · {member.get('stem') or witness_id}{mark}"
 
-    anchor = st.selectbox("Referenspost", list(members), format_func=label,
+    fel = {w["id"] for w in vittnen_ui.avvikande(list(every.values()), rows_by_id)}
+    # En post som verkar ha fel vittne är en dålig referens; välj hellre en annan.
+    forst = next((i for i, wid in enumerate(members) if wid not in fel), 0)
+    anchor = st.selectbox("Referenspost", list(members), index=forst, format_func=label,
                           key=f"identity_anchor_{group_key}",
                           help="Posten de andra jämförs med. Ett godkännande kopplar posten "
                                "till referenspostens identitet.")
@@ -389,14 +392,16 @@ def _identity_decision(session, group: dict, rows_by_id: dict[str, dict], servic
                   sorted({row["namn"] for row in similar.values()}))
     status = {wid: service.decision_status(group, anchor, wid) for wid in [*suggested, *extra]}
     undecided = [wid for wid in suggested if status[wid] == "obeslutad"]
+    klara = [wid for wid in undecided if wid not in fel] if anchor not in fel else []
+    if len(klara) != len(undecided):
+        LOG.debug("Identitetsgrupp %s: %d poster tas inte med i samlat godkännande (titeln avviker)",
+                  group_key, len(undecided) - len(klara))
     evidence: dict[str, dict] = {}
     for wid in [anchor, *suggested, *extra]:
-        head = label(wid) if wid == anchor else f"{label(wid)} — {STATUS_ETIKETT[status[wid]]}"
-        with st.expander(("Jämför med: " if wid == anchor else "") + head,
+        head = f"Jämför med: {label(wid)}" if wid == anchor else (
+            f"Vittne nu: {label(wid)} — {STATUS_ETIKETT[status[wid]]}")
+        with st.expander(("⚠ " if wid in fel else "") + head,
                          expanded=wid == anchor or status[wid] == "obeslutad"):
-            if wid == anchor:
-                st.caption("Referensposten, som de andra jämförs med. Här finns inget att rätta om "
-                           "namnet stämmer. Ta ställning till posterna nedanför.")
             ids = [oid for oid in every[wid]["observation_ids"] if oid in rows_by_id
                    and rows_by_id[oid].get("status") in AKTIVA_STATUS]
             if not ids:
@@ -404,7 +409,9 @@ def _identity_decision(session, group: dict, rows_by_id: dict[str, dict], servic
                 continue
             oid = st.selectbox("Källobservation", ids, key=f"identity_source_{group_key}_{wid}")
             row = rows_by_id[oid]
-            vittnen_ui.render_varning(every[wid], row)
+            vittnen_ui.render_lage(every[wid], row, referens=every[anchor]["namn"],
+                                   ar_referens=wid == anchor,
+                                   beslutad=wid != anchor and status[wid] != "obeslutad")
             _source(row, every[wid].get("namn") or "")
             vittnen_ui.render_rattningar(session, every[wid], row, rows_by_id, _decide,
                                          nyckel=f"{group_key}_{wid}")
@@ -414,18 +421,20 @@ def _identity_decision(session, group: dict, rows_by_id: dict[str, dict], servic
                            key=f"identity_evidence_{group_key}_{anchor}_{oid}"):
                 evidence[wid] = {"stem": row["stem"], "sida": row["sida"], "observation_id": oid}
             yes, no = st.columns(2)
-            if yes.button("Samma person", key=f"identity_ok_{anchor}_{wid}", type="primary",
+            if yes.button("Samma person", key=f"identity_ok_{anchor}_{wid}",
+                          type="secondary" if {wid, anchor} & fel else "primary",
                           disabled=status[wid] == GODKAND):
                 _approve_identity(session, service, anchor, [wid], evidence, label)
             if no.button("Inte samma person", key=f"identity_no_{anchor}_{wid}",
                          disabled=status[wid] == AVVISAD):
                 _decide(session, service.reject_identity_pair, anchor, wid)
-    if len(undecided) > 1 and st.button(
-            f"Samma person: alla {len(undecided)} obeslutade",
+    if len(klara) > 1 and st.button(
+            f"Samma person: alla {len(klara)} obeslutade",
             key=f"identity_all_{group_key}_{anchor}",
             help="Godkänner varje obeslutad post med samma eller liknande namn mot "
-                 "referensposten. Poster som en tidigare avvisning spärrar hoppas över."):
-        _approve_identity(session, service, anchor, undecided, evidence, label)
+                 "referensposten. Poster som verkar ha fel vittne tas inte med, och poster "
+                 "som en tidigare avvisning spärrar hoppas över."):
+        _approve_identity(session, service, anchor, klara, evidence, label)
 
 
 def _render_identities(session, rows: list[dict]) -> None:
@@ -433,8 +442,9 @@ def _render_identities(session, rows: list[dict]) -> None:
     from ontologi import identity_review
 
     st.subheader("Identiteter")
-    st.caption("Granska beläggen för ett namn tillsammans. Likadana och liknande namn är "
-               "identitetsförslag; varje post godkänns eller avvisas mot en referenspost.")
+    st.caption("Samma vittne kan finnas i flera dokument. Här avgör du om poster med samma eller "
+               "liknande namn är samma person, och rättar namn och vittnen som blivit fel.")
+    vittnen_ui.render_hjalp()
     rows_by_id = {row["id"]: row for row in rows}
     witnesses = identity_review.load_witnesses(session)
     plan = identity_review.plan_groups(witnesses)

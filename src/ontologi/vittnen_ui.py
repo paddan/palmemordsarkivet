@@ -32,15 +32,42 @@ def _forslag(person: str | None, titel: str) -> str:
     return person
 
 
-def render_varning(witness: dict, row: dict) -> None:
-    """Visas före källan: rättat namn, och om titeln nämner någon annan än vittnet."""
+def render_hjalp() -> None:
+    """Vad de fyra valen betyder; visas en gång överst i Identiteter."""
+    st.markdown(
+        "**Vittnet är den som berättar**, inte den som nämns i berättelsen.\n"
+        "- **Rätta namn**: rätt person, men namnet är felläst.\n"
+        "- **Byt vittne**: det är någon annan som berättar.\n"
+        "- **Samma person**: vittnet är samma person som i posten du jämför med.\n"
+        "- **Inte samma person**: de är två olika personer.")
+
+
+def render_lage(witness: dict, row: dict, *, referens: str | None = None,
+                ar_referens: bool = False, beslutad: bool = False) -> None:
+    """Visas före källan: varför posten visas, vem som är vittne nu och vad som ska avgöras.
+
+    ``referens`` är namnet på posten den jämförs med; ``None`` utanför en grupp.
+    """
     namn, titel = witness.get("namn") or "", row.get("titel") or ""
+    nu = markdown_text(namn)
     if original := (row.get("vittne") or {}).get("namn_original"):
         st.caption(markdown_text(f"Namnet är rättat. På sidan lästes: {original}"))
     if titelnamn.avviker_fran_titeln(namn, titel):
-        st.warning(markdown_text(
-            f"Dokumentet handlar enligt titeln om {titelnamn.titelperson(titel)}, inte {namn}. Iakttagelserna kan ha "
-            f"hamnat på fel person. Läs källan och välj i så fall Byt vittne, inte Samma person."))
+        person = markdown_text(titelnamn.titelperson(titel) or "")
+        text = (f"**Troligen fel vittne.** Vittne nu är {nu}, men enligt titeln gäller dokumentet "
+                f"{person}. Läs källan. Är det {person} som berättar, välj **Byt vittne**")
+        st.warning(text + (", inte Samma person." if referens or ar_referens else "."))
+    elif ar_referens:
+        st.caption("Referensposten, som de andra jämförs med. Här finns inget att rätta om "
+                   "namnet stämmer. Ta ställning till posterna nedanför.")
+    elif beslutad:
+        st.caption(f"Vittne nu: {nu}. Posten har ett beslut, så du behöver inte göra något mer.")
+    elif referens:
+        lika = "har samma namn som" if namn.casefold() == referens.casefold() else "kan höra ihop med"
+        st.info(f"Vittne nu: **{nu}**. Posten visas för att den {lika} posten du jämför med. "
+                "Är det samma person som berättar i båda?")
+    else:
+        st.caption(f"Vittne nu: {nu}.")
 
 
 def render_rattningar(session, witness: dict, row: dict, rows_by_id: dict[str, dict],
@@ -58,12 +85,15 @@ def render_rattningar(session, witness: dict, row: dict, rows_by_id: dict[str, d
             spara = st.form_submit_button("Spara namnet", key=f"namn_spara_{nyckel}")
         if spara:
             decide(session, vittnen.rename_witness, witness["id"], nytt)
-    with hoger.popover("Byt vittne", width="stretch"):
-        st.caption("Iakttagelsen gjordes av någon annan än den som står här.")
+    with hoger.popover("Byt vittne", width="stretch", type="primary" if avviker else "secondary"):
+        st.markdown(f"Nuvarande vittne: **{markdown_text(namn)}**")
+        st.caption("Byt om någon annan gjorde iakttagelsen. Bytet sparas först med knappen nedan.")
+        forslag = _forslag(person, titel) if avviker else ""
         ids = [r["id"] for r in _aktiva(witness, rows_by_id)]
         with st.form(f"byt_{nyckel}", border=False):
-            vem = st.text_input("Vem gjorde iakttagelsen?", key=f"byt_text_{nyckel}",
-                                value=_forslag(person, titel) if avviker else "")
+            vem = st.text_input("Vem gjorde iakttagelsen?"
+                                + (" (förslag från titeln, inte sparat)" if forslag else ""),
+                                key=f"byt_text_{nyckel}", value=forslag)
             okand = st.checkbox("Okänt eller maskerat vittne", key=f"byt_okand_{nyckel}")
             omfang = st.radio("Vilka iakttagelser?", [ALLA, EN], key=f"byt_omfang_{nyckel}",
                               format_func=lambda v: f"{v} ({len(ids)})" if v == ALLA else v)
@@ -95,7 +125,7 @@ def render_enskild(session, witnesses: list[dict], rows_by_id: dict[str, dict],
             oid = st.selectbox("Iakttagelse", list(rader), key=f"vittnen_obs_{wid}",
                                format_func=lambda i: f"sida {rader[i]['sida']}: "
                                f"{(rader[i].get('utdrag') or '')[:80]}")
-            render_varning(poster[wid], rader[oid])
+            render_lage(poster[wid], rader[oid])
             render_source(rader[oid], poster[wid].get("namn") or "")
             render_rattningar(session, poster[wid], rader[oid], rows_by_id, decide,
                               nyckel=f"enskild_{wid}")

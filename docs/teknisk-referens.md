@@ -1582,7 +1582,12 @@ till via sökfältet *Lägg till annan vittnespost*. Ett förslag är inget besl
 den valda referensposten (`identity_review.decision_status`: godkänd även via ett
 godkänt mellanled, avvisad när en avvisning finns mellan komponenterna, annars
 obeslutad) och har knapparna **Samma person** och **Inte samma person**.
-**Samma person: alla N obeslutade** godkänner alla obeslutade poster på en gång.
+**Samma person: alla N obeslutade** godkänner alla obeslutade poster på en gång, utom dem som
+verkar ha fel vittne.
+Ovanför källan säger `vittnen_ui.render_lage` varför posten visas, vem som är vittne nu och vad som
+ska avgöras. Avviker titeln är **Byt vittne** den framhävda knappen i stället för **Samma person**,
+och posten väljs inte som referens när det finns en annan. Namnet i *Byt vittne* är bara ett
+förslag från titeln tills bytet sparas.
 Förhandsvisningen (`preview_identity_group`) körs fortfarande, men internt: den
 är spärren mot att en avvisning kringgås via ett mellanled och mot att underlaget
 ändrats (`token`). Blockerade poster hoppas över och skälet visas. Grupplistan
