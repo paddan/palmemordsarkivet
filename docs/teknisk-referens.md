@@ -1397,7 +1397,10 @@ hittar målen i `generated/text`, `src/unmasking/agent.py` kör en verktygsanvä
 (OpenAI-kompatibla backends med `search_archive`/`get_page`/`web_search` in-process, Claude via
 MCP-subprocessen), `src/unmasking/validation.py` tolkar JSON och validerar varje belägg mot källsidan
 respektive körningens faktiska webbsökträffar, och `src/unmasking/run.py` sparar resultat, förslag,
-`llm_usage` och körningsrad. Ett mål med samma fingeravtryck (sidhash, profil, modell, promptversion)
+`llm_usage` och körningsrad. OpenAI-kompatibla servrar får svarsformen
+som JSON-schema (`response_format`); en server som avvisar det frågas utan. Ett svar med bara `inga_forslag_skal`
+räknas som inget förslag. Följer svaret ändå inte schemat får modellen frågan en gång till i samma samtal, utan
+verktyg. Båda svarens början (200 tecken) loggas, och är även det andra i fel format räknas målet som fel. Ett mål med samma fingeravtryck (sidhash, profil, modell, promptversion)
 hoppas över när det har ett lyckat resultat; två fel med samma fingeravtryck hoppas också över tills
 `--force`. Webbelägg från wpu.nu avvisas, och arkivbelägg från målets egen sida godtas inte. Alla
 `unmask_*`-tabeller och deras SQL bor i `src/db/unmasking.py`; modulen re-exporteras av `src/db/__init__.py`.

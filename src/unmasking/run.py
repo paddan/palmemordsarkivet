@@ -27,6 +27,7 @@ from unmasking.tools import _ensure_rag_path, ensure_search_backend
 from unmasking.validation import (
     PROMPT_VERSION,
     UnmaskFormatError,
+    format_error,
     parse_response,
     validate_response,
 )
@@ -35,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TEXT_DIR = ROOT / "generated" / "text"
 _PROMPT_TOKEN = 1500
 _SVAR_TOKEN = 1500
+_UTDRAG_CHARS = 200
 log = web_log.get_logger("omaskning")
 
 
@@ -46,6 +48,14 @@ def _int_value(value: object) -> int:
     if isinstance(value, str):
         return int(value)
     raise TypeError("väntade ett heltal")
+
+
+def _excerpt(text: str) -> str:
+    """Början av modellens svar på en rad, för loggen."""
+    flat = " ".join(text.split())
+    if not flat:
+        return "(tomt svar)"
+    return flat if len(flat) <= _UTDRAG_CHARS else f"{flat[:_UTDRAG_CHARS]}…"
 
 
 def _price_map(cfg: Mapping[str, object]) -> dict[str, float]:
@@ -398,6 +408,13 @@ def run_unmask(
                     cost_total = (cost_total or 0.0) + float(outcome.cost_usd)
                 else:
                     cost_unknown = True
+                if outcome.rejected_text is not None:
+                    ctx.log(
+                        f"omaskning: {stem} s.{page_num} mål {mask_index}: modellen svarade i "
+                        f"fel format ({format_error(outcome.rejected_text)}) och fick frågan en "
+                        f"gång till. Svaret började: {_excerpt(outcome.rejected_text)}",
+                        level="warning",
+                    )
                 try:
                     data = parse_response(outcome.text)
                     valid, reason = validate_response(
@@ -405,7 +422,7 @@ def run_unmask(
                         web_urls=set(outcome.web_urls),
                     )
                 except UnmaskFormatError as exc:
-                    reason = str(exc)
+                    reason = f"modellen svarade i fel format ({exc})"
                     state_db.record_unmask_result(
                         conn, run_id=run_id, target_id=target_id, fingerprint=fp,
                         status="fel", reason=reason,
@@ -414,7 +431,8 @@ def run_unmask(
                     )
                     errors_count += 1
                     ctx.log(
-                        f"omaskning: {stem} s.{page_num} mål {mask_index}: {reason}",
+                        f"omaskning: {stem} s.{page_num} mål {mask_index}: {reason}, "
+                        f"maskeringen hoppades över. Svaret började: {_excerpt(outcome.text)}",
                         level="warning",
                     )
                     continue

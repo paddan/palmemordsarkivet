@@ -15,12 +15,15 @@ from ontologi.extraction import PLATSHALLARE_RE
 from ontologi.sidtext import page_text as _default_page_text
 from redactions import MASK_TOKEN
 
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 KATEGORIER = ("namn", "adress", "telefon", "personnummer", "datum", "organisation", "annat")
 SAKERHETER = ("hog", "medel", "lag")
 MAX_VARDE_CHARS = 300
 MAX_FORSLAG = 3
 MIN_MOTIVERING_CHARS = 1
+
+# Ett giltigt svar utan förslag. Lokala modeller utelämnar annars gärna den tomma listan.
+EMPTY_EXAMPLE = '{"forslag":[],"inga_forslag_skal":"kort orsak"}'
 
 SYSTEM_PROMPT = """\
 Du försöker härleda vilket innehåll som döljs bakom en maskering ([MASKAD]) i
@@ -43,7 +46,34 @@ Regler:
 - Föreslå aldrig en platshållare ([MASKAD], NN, okänd, X eller liknande).
 - Svara ENDAST med ett JSON-objekt enligt schemat nedan:
 {"forslag":[{"varde":"föreslaget innehåll","kategori":"namn|adress|telefon|personnummer|datum|organisation|annat","sakerhet":"hog|medel|lag","motivering":"varför beläggen stödjer förslaget","belagg":[{"typ":"arkiv","source":"filnamn.txt","sida":1,"citat":"ordagrant utdrag"},{"typ":"webb","url":"https://...","titel":"...","utdrag":"..."}]}],"inga_forslag_skal":"kort orsak när inget förslag lämnas"}
-"""
+- Listan "forslag" måste alltid finnas, även när den är tom. Så här ser ett
+  svar utan förslag ut:
+""" + EMPTY_EXAMPLE + "\n"
+
+
+def _object(required: list[str], **properties: object) -> dict[str, object]:
+    return {"type": "object", "properties": properties, "required": required}
+
+
+_TEXT = {"type": "string"}
+# Samma form som i systeminstruktionen, för servrar som kan tvinga fram den.
+RESPONSE_SCHEMA = _object(
+    ["forslag"],
+    forslag={"type": "array", "items": _object(
+        ["varde", "kategori", "sakerhet", "motivering", "belagg"],
+        varde=_TEXT,
+        kategori={"type": "string", "enum": list(KATEGORIER)},
+        sakerhet={"type": "string", "enum": list(SAKERHETER)},
+        motivering=_TEXT,
+        belagg={"type": "array", "items": _object(
+            ["typ"],
+            typ={"type": "string", "enum": ["arkiv", "webb"]},
+            source=_TEXT, sida={"type": "integer"}, citat=_TEXT,
+            url=_TEXT, titel=_TEXT, utdrag=_TEXT,
+        )},
+    )},
+    inga_forslag_skal=_TEXT,
+)
 
 
 class UnmaskFormatError(ValueError):
@@ -92,7 +122,10 @@ def build_user_prompt(
 
 
 def parse_response(raw: str) -> dict[str, Any]:
-    """Tolka modellens svar till ett JSON-objekt med ``forslag`` som lista."""
+    """Tolka modellens svar till ett JSON-objekt med ``forslag`` som lista.
+
+    Ett svar med bara en orsak i ``inga_forslag_skal`` betyder att inget förslag lämnas.
+    """
     text = raw if isinstance(raw, str) else ""
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < start:
@@ -101,9 +134,32 @@ def parse_response(raw: str) -> dict[str, Any]:
         data = json.loads(text[start:end + 1])
     except (json.JSONDecodeError, TypeError, RecursionError) as exc:
         raise UnmaskFormatError(f"ogiltig JSON i svaret: {exc}") from exc
+    if isinstance(data, dict) and "forslag" not in data:
+        skal = data.get("inga_forslag_skal")
+        if isinstance(skal, str) and skal.strip():
+            return {"forslag": [], **data}
     if not isinstance(data, dict) or not isinstance(data.get("forslag"), list):
         raise UnmaskFormatError("svaret saknar listan forslag")
     return data
+
+
+def format_error(raw: str) -> str | None:
+    """Vad som är fel med svarets format, eller ``None`` när det går att tolka."""
+    try:
+        parse_response(raw)
+    except UnmaskFormatError as exc:
+        return str(exc)
+    return None
+
+
+def build_format_prompt(reason: str) -> str:
+    """Uppföljningen när svaret inte följde schemat."""
+    return (
+        f"Ditt svar gick inte att använda: {reason}. Svara igen med ENDAST ett JSON-objekt "
+        "enligt schemat i systeminstruktionen och det underlag du redan har, utan fler "
+        'verktygsanrop. Nyckeln "forslag" måste finnas och vara en lista. Har du inget '
+        f"förslag svarar du {EMPTY_EXAMPLE}."
+    )
 
 
 def _excluded_web_domain(url: str) -> bool:

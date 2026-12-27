@@ -371,3 +371,29 @@ def test_web_search_with_zero_budget_needs_no_key_and_runs_without_search(tmp_pa
     assert rc == 0
     assert calls and calls[0]["web_search"] is True
     assert calls[0]["max_web_searches"] == 0
+
+
+def test_wrong_format_is_logged_with_the_start_of_the_answer(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    text_dir = _texts(tmp_path, {"A": ["första [MASKAD] andra [MASKAD]"]})
+
+    async def fake_agent(**kwargs):
+        if kwargs["target"]["mask_index"] == 0:
+            return _outcome('{"forslag": []}', rejected_text='{"svar":\n "Per"}')
+        return _outcome("Jag tror\natt " + "x" * 500, rejected_text="Först fel")
+
+    monkeypatch.setattr(run_mod, "run_agent", fake_agent)
+    sink = _Sink()
+    run_mod.run_unmask(profile="Test", limit=0, text_dir=text_dir, context=_context(sink))
+
+    warnings = [message for level, message in sink.logs if level == "warning"]
+    assert len(warnings) == 3
+    assert "mål 0: modellen svarade i fel format (svaret saknar listan forslag)" in warnings[0]
+    assert "en gång till" in warnings[0] and '{"svar": "Per"}' in warnings[0]
+    assert "Först fel" in warnings[1]
+    assert "maskeringen hoppades över" in warnings[2] and "Jag tror att xxx" in warnings[2]
+    assert "x" * 300 not in warnings[2]
+    results = {i["mask_index"]: i["last_result"] for i in _db_rows()["items"]}
+    assert results[0]["status"] == "inga_forslag"
+    assert results[1]["status"] == "fel"
+    assert "fel format" in results[1]["reason"] and "xxx" not in results[1]["reason"]

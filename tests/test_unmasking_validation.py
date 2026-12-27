@@ -61,7 +61,7 @@ def _validate(data: dict, *, web_urls: set[str] | None = None):
 
 
 def test_constants_have_spec_values():
-    assert PROMPT_VERSION == 1
+    assert PROMPT_VERSION == 2
     assert MAX_VARDE_CHARS == 300
     assert MAX_FORSLAG == 3
     assert KATEGORIER == ("namn", "adress", "telefon", "personnummer", "datum",
@@ -172,3 +172,18 @@ def test_parse_and_validate_do_not_need_json_roundtrip():
     raw = json.dumps({"forslag": [_forslag()]}, ensure_ascii=False)
     suggestions, _ = _validate(parse_response(raw))
     assert suggestions[0]["varde"] == "Per Lindqvist"
+
+def test_only_a_reason_counts_as_no_suggestions():
+    from unmasking.validation import format_error, parse_response
+
+    assert parse_response('{"inga_forslag_skal": "inget stöd"}') == {
+        "forslag": [], "inga_forslag_skal": "inget stöd"}
+    assert format_error('{"inga_forslag_skal": ""}') is not None
+    assert format_error('{"inga_forslag_skal": "x", "forslag": "Per"}') is not None
+
+
+def test_prompt_shows_a_valid_answer_without_suggestions():
+    from unmasking.validation import EMPTY_EXAMPLE, SYSTEM_PROMPT, parse_response
+
+    assert EMPTY_EXAMPLE in SYSTEM_PROMPT
+    assert parse_response(EMPTY_EXAMPLE)["forslag"] == []

@@ -21,7 +21,13 @@ from unmasking.tools import (
     run_tool,
     web_urls_from_text,
 )
-from unmasking.validation import SYSTEM_PROMPT, build_user_prompt
+from unmasking.validation import (
+    RESPONSE_SCHEMA,
+    SYSTEM_PROMPT,
+    build_format_prompt,
+    build_user_prompt,
+    format_error,
+)
 
 try:
     from openai import AsyncOpenAI
@@ -48,6 +54,12 @@ MAX_FORSOK = 4
 VANTAN_S = (2, 4, 8)
 _FATALA_STATUS = {401, 402, 403}
 _KOMPLETTA_SLUT = {None, "stop", "end_turn", "stop_sequence", "tool_use"}
+_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {"name": "omaskning", "schema": RESPONSE_SCHEMA},
+}
+# (server, modell) som avvisat schemat men svarat utan det; frågas utan schema framöver.
+_UTAN_SCHEMA: set[tuple[str, str]] = set()
 _CLAUDE_MILJO_NAMN = (
     "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_API_KEY",
@@ -80,6 +92,8 @@ class AgentOutcome:
     tool_calls: int = 0
     usage: dict[str, int] = field(default_factory=dict)
     cost_usd: float | None = None
+    # Första svaret när det hade fel format och modellen fick frågan en gång till.
+    rejected_text: str | None = None
 
 
 async def _sleep(seconds: float) -> None:
@@ -172,6 +186,24 @@ def _record_openai_usage(
     return _openai_turn_cost(response_usage, cfg)
 
 
+async def _create_with_schema(client: Any, kwargs: dict[str, Any]) -> Any:
+    """Anropa modellen med svarsschemat, eller utan det när servern inte stöder det."""
+    key = (str(getattr(client, "base_url", "")), str(kwargs["model"]))
+    if key in _UTAN_SCHEMA:
+        return await client.chat.completions.create(**kwargs)
+    try:
+        return await client.chat.completions.create(**kwargs, response_format=_RESPONSE_FORMAT)
+    except Exception as exc:
+        if _status_code(exc) not in {400, 422}:
+            raise
+        # Felet kan ha en annan orsak. Då misslyckas även anropet utan schema.
+        response = await client.chat.completions.create(**kwargs)
+        _UTAN_SCHEMA.add(key)
+        log.info("omaskning: %s på %s avvisade svarsschemat (%s) — körs utan",
+                 key[1], key[0], str(exc)[:200])
+        return response
+
+
 async def _close_client(client: Any) -> None:
     close = getattr(client, "close", None)
     if not callable(close):
@@ -219,6 +251,7 @@ async def _openai_agent(
     web_searches = 0
     tool_calls = 0
     cost_total: float | None = None
+    rejected_text: str | None = None
     client = AsyncOpenAI(
         api_key=str(cfg.get("api_key") or "local"),
         base_url=str(cfg.get("base_url") or "") or None,
@@ -251,7 +284,7 @@ async def _openai_agent(
                     **_llm_config.sampling_kwargs(cfg),
                 }
             async def _create(kwargs: dict[str, Any] = kwargs) -> Any:
-                return await client.chat.completions.create(**kwargs)
+                return await _create_with_schema(client, kwargs)
 
             response = await _with_retries(
                 _create,
@@ -326,8 +359,33 @@ async def _openai_agent(
                 raise AgentError(f"LLM-svaret avklippt ({finish})")
             if turn == max_turns and finish == "tool_calls":
                 raise AgentError("modellen begärde verktyg efter tursgränsen")
+            text = str(getattr(message, "content", None) or "")
+            reason = format_error(text)
+            if reason is not None:
+                rejected_text = text
+                messages += [
+                    {"role": "assistant", "content": text or "(tomt svar)"},
+                    {"role": "user", "content": build_format_prompt(reason)},
+                ]
+                retry_kwargs: dict[str, Any] = {
+                    "model": cfg["model"],
+                    "messages": messages,
+                    "max_tokens": MAX_TOKENS,
+                    "tool_choice": "none",
+                    **_llm_config.sampling_kwargs(cfg),
+                }
+
+                async def _create_again(kwargs: dict[str, Any] = retry_kwargs) -> Any:
+                    return await _create_with_schema(client, kwargs)
+
+                response = await _with_retries(_create_again, component="omaskning.openai")
+                cost_total = _add_cost(
+                    cost_total, _record_openai_usage(usage_totals, response, cfg)
+                )
+                text = str(getattr(response.choices[0].message, "content", None) or "")
             return AgentOutcome(
-                text=str(getattr(message, "content", None) or ""),
+                text=text,
+                rejected_text=rejected_text,
                 web_urls=web_urls,
                 web_searches=web_searches,
                 tool_calls=tool_calls,
@@ -525,26 +583,36 @@ async def _claude_agent(
 
     first = await run_turn(user_prompt, options)
     _merge_claude_state(state, first, prices)
-    if first["max_turns"]:
-        log.debug(
-            "omaskning: tursgräns nådd för %s s.%s mål %s — ber om slutgiltig JSON",
-            target.get("pdf_stem"), target.get("page_num"), target.get("mask_index"),
-        )
+
+    async def final_answer(prompt: str) -> None:
+        """Ett sista svar i samma session, utan verktyg."""
         followup_options = ClaudeAgentOptions(
             system_prompt=SYSTEM_PROMPT,
             model=model,
             allowed_tools=[],
             max_turns=1,
             setting_sources=[],
-            resume=first["session_id"],
+            resume=state["session_id"],
         )
-        second = await run_turn(
+        _merge_claude_state(state, await run_turn(prompt, followup_options), prices)
+
+    if first["max_turns"]:
+        log.debug(
+            "omaskning: tursgräns nådd för %s s.%s mål %s — ber om slutgiltig JSON",
+            target.get("pdf_stem"), target.get("page_num"), target.get("mask_index"),
+        )
+        await final_answer(
             "Tursgränsen är nådd. Svara nu med slutgiltig JSON enligt schemat "
-            "och det underlag du redan har, utan fler verktygsanrop.",
-            followup_options,
+            "och det underlag du redan har, utan fler verktygsanrop."
         )
-        _merge_claude_state(state, second, prices)
+    rejected_text: str | None = None
+    reason = format_error(str(state["text"] or ""))
+    # Utan session skulle uppföljningen sakna hela underlaget.
+    if reason is not None and state["session_id"]:
+        rejected_text = str(state["text"] or "")
+        await final_answer(build_format_prompt(reason))
     return AgentOutcome(
+        rejected_text=rejected_text,
         text=str(state["text"] or ""),
         web_urls=set(state["web_urls"]),
         web_searches=int(state["web_searches"]),

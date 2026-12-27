@@ -290,3 +290,96 @@ def test_claude_agent_max_turns_gets_final_json_without_tools(monkeypatch):
     assert second_options.resume == "ses-1"
     assert outcome.usage["input"] == 8
     assert outcome.cost_usd == pytest.approx(0.1)
+
+def test_openai_agent_asks_once_more_when_the_format_is_wrong(monkeypatch):
+    requests = _fake_openai(monkeypatch, [
+        _response(content='{"svar": "Per"}', usage=_usage(10, 5, cost=0.25)),
+        _response(content='{"forslag": []}', usage=_usage(20, 4, cost=0.50)),
+    ])
+
+    outcome = _call()
+
+    assert outcome.text == '{"forslag": []}'
+    assert outcome.rejected_text == '{"svar": "Per"}'
+    assert outcome.usage["input"] == 30
+    assert outcome.cost_usd == pytest.approx(0.75)
+    assert requests[1]["tool_choice"] == "none"
+    answer, correction = requests[1]["messages"][-2:]
+    assert answer == {"role": "assistant", "content": '{"svar": "Per"}'}
+    assert correction["role"] == "user"
+    assert "svaret saknar listan forslag" in correction["content"]
+
+
+def test_openai_agent_returns_the_second_answer_even_if_it_is_wrong_too(monkeypatch):
+    requests = _fake_openai(monkeypatch, [
+        _response(content="", usage=_usage()), _response(content="fel igen", usage=_usage()),
+    ])
+
+    outcome = _call()
+
+    assert (outcome.text, outcome.rejected_text) == ("fel igen", "")
+    assert len(requests) == 2
+    # Tomt assistentinnehåll avvisas av vissa leverantörer.
+    assert requests[1]["messages"][-2]["content"]
+
+
+def test_openai_agent_keeps_a_correct_answer_without_asking_again(monkeypatch):
+    requests = _fake_openai(monkeypatch, [_response(content='{"forslag": []}', usage=_usage())])
+    assert _call().rejected_text is None
+    assert len(requests) == 1
+
+
+def test_claude_agent_asks_once_more_in_the_same_session(monkeypatch):
+    AssistantMessage, ResultMessage, TextBlock, *_ = _claude_message_factory()
+    calls: list[tuple[str, object]] = []
+
+    async def fake_query(prompt, options):
+        calls.append((prompt, options))
+        text = '{"forslag": []}' if options.resume else "Jag hittade inget."
+        yield AssistantMessage([TextBlock(text)], model="m")
+        yield ResultMessage(
+            subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+            num_turns=1, session_id="ses-1", stop_reason="end_turn", total_cost_usd=0.1,
+        )
+
+    monkeypatch.setattr(agent, "query", fake_query)
+    outcome = _call(cfg={"kind": "claude", "model": "claude-x", "prices": {}})
+
+    assert (outcome.text, outcome.rejected_text) == ('{"forslag": []}', "Jag hittade inget.")
+    assert len(calls) == 2
+    prompt, options = calls[1]
+    assert "svaret innehåller inget JSON-objekt" in prompt
+    assert (options.resume, options.allowed_tools) == ("ses-1", [])
+    assert outcome.cost_usd == pytest.approx(0.2)
+
+
+def test_openai_agent_sends_the_schema_with_every_call(monkeypatch):
+    monkeypatch.setattr(agent, "run_tool", lambda *a, **kw: ("Sökträffar", None))
+    requests = _fake_openai(monkeypatch, [
+        _response(tool_calls=[_tool_call("search_archive", {"query": "x"})],
+                  finish_reason="tool_calls", usage=_usage()),
+        _response(content="fel", usage=_usage()),
+        _response(content='{"forslag": []}', usage=_usage()),
+    ])
+    _call()
+    assert len(requests) == 3
+    for request in requests:
+        schema = request["response_format"]["json_schema"]["schema"]
+        assert "forslag" in schema["required"]
+
+
+def test_server_without_schema_support_is_only_asked_once(monkeypatch):
+    monkeypatch.setattr(agent, "_UTAN_SCHEMA", set())
+    ok = _response(content='{"forslag": []}', usage=_usage())
+    requests = _fake_openai(monkeypatch, [_HttpError(400), ok, ok])
+    assert _call().text == '{"forslag": []}'
+    _call()
+    assert ["response_format" in r for r in requests] == [True, False, False]
+
+
+def test_bad_request_for_another_reason_does_not_turn_off_the_schema(monkeypatch):
+    monkeypatch.setattr(agent, "_UTAN_SCHEMA", set())
+    _fake_openai(monkeypatch, [_HttpError(400), _HttpError(400)])
+    with pytest.raises(agent.AgentError):
+        _call()
+    assert not agent._UTAN_SCHEMA
