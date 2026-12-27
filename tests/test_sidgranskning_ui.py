@@ -196,6 +196,16 @@ def test_missing_pdf_shows_info_and_text(miljo):
     assert at.code[0].value == "Sida två rad 1\nrad 2"
 
 
+def test_ocr_copy_replaces_missing_pdf(miljo):
+    copy = miljo["root"] / "generated" / "ocr" / f"{STEM}.pdf"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    (miljo["root"] / "downloaded" / "files" / f"{STEM}.pdf").rename(copy)
+    at = _kor(STEM, 2)
+    assert not any("PDF:en saknas" in i.value for i in at.info)
+    assert any("OCR-kopian" in c.value for c in at.caption)
+    assert at.button(key="sg_rescan").disabled is False
+
+
 def test_rescan_button_starts_job_with_params(miljo):
     at = _kor(STEM, 2)
     assert at.selectbox(key="sg_engine").value == "surya-layout"

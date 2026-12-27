@@ -26,6 +26,10 @@ ROOT = Path(__file__).resolve().parents[2]
 # Laddas av ocrmypdf (i dess egen Python) och sparar halva tiden per sida.
 OCRMYPDF_PLUGIN = Path(__file__).resolve().with_name("ocrmypdf_plugin.py")
 
+# Lägsta säkerhet för att OCRmyPDF ska vända en sida när tillägget inte provläser den.
+# Med standarden 14 vändes 1 249 rättvända sidor upp och ner, som säkrast med 25,3.
+ROTATE_THRESHOLD = 28
+
 
 @dataclass
 class TesseractOptions:
@@ -123,7 +127,7 @@ def build_ocr_attempts(mode: str, common: list[str]) -> list[list[str]]:
 
 def _base_flags(options: TesseractOptions) -> list[str]:
     flags = [
-        "--rotate-pages",
+        "--rotate-pages", "--rotate-pages-threshold", str(ROTATE_THRESHOLD),
         "--tesseract-pagesegmode", str(options.psm),
         "--image-dpi", str(options.image_dpi),
     ]

@@ -621,6 +621,12 @@ def list_low_quality_stems(
     return [row["pdf_stem"] for row in rows]
 
 
+def quality_source_type(conn: sqlite3.Connection, pdf_stem: str) -> str | None:
+    """Dokumentets sparade källtyp (``text-layer``/``ocr``), eller ``None``."""
+    row = conn.execute("SELECT source_type FROM quality WHERE pdf_stem=?", (pdf_stem,)).fetchone()
+    return row["source_type"] if row is not None else None
+
+
 def list_worst_quality(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
     """De ``limit`` lägsta quality-raderna (score stigande) för terminalrapporten."""
     return list(conn.execute(

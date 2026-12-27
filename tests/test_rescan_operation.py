@@ -416,6 +416,19 @@ def test_restore_works_without_pdf_but_rescan_requires_it(archive) -> None:
         _run(archive, _FakeOcr())
 
 
+def test_rescan_reads_the_ocr_copy_when_the_original_is_missing(archive) -> None:
+    copy = archive / "generated" / "ocr" / f"{STEM}.pdf"
+    copy.parent.mkdir(parents=True)
+    (archive / "downloaded" / "files" / f"{STEM}.pdf").rename(copy)
+    fake = _FakeOcr()
+
+    rc, _ = _run(archive, fake)
+
+    assert rc == 0
+    argv = next(a for a in fake.calls if "--in" in a)
+    assert argv[argv.index("--in") + 1] == str(copy)
+
+
 def test_restore_validates_page_against_text_file(archive) -> None:
     reading_id = _archived_reading("tesseract", "sida fyra", page=4)
     (archive / "downloaded" / "files" / f"{STEM}.pdf").unlink()

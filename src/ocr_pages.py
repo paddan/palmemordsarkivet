@@ -682,10 +682,14 @@ def run_ocr_pages(
     worker_deaths = 0
     conn = state_db.connect()
     state_db.init_schema(conn)
-    source = state_db.source_for_path(pdf)
-    state_db.upsert_pdf_file(
-        conn, pdf_stem=pdf.stem, source=source, pdf_path=str(pdf),
-    )
+    if state_db.is_ocr_copy(pdf) and state_db.get_pdf_file(conn, pdf.stem) is not None:
+        # OCR-kopians sökväg säger inte om dokumentet kom från palme eller wpu.
+        ctx.log(f"  [{pdf.stem}] läser OCR-kopian (originalet saknas) — källa och "
+                "sökväg i pdf_files behålls", level="debug")
+    else:
+        state_db.upsert_pdf_file(
+            conn, pdf_stem=pdf.stem, source=state_db.source_for_path(pdf), pdf_path=str(pdf),
+        )
     # surya-layout: workern (modell + llama-server) startas först när en sida
     # verkligen ska OCR:as, och stängs (hela processgruppen) när loopen lämnas.
     layout_worker = None

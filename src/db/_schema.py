@@ -850,6 +850,11 @@ def init_schema(conn: sqlite3.Connection) -> None:
 
 # --- helpers ----------------------------------------------------------
 
+def is_ocr_copy(path: Path | str) -> bool:
+    """Sant för en PDF i ``generated/ocr``: OCR-kopian, inte det nedladdade originalet."""
+    return Path(path).parent.parts[-2:] == ("generated", "ocr")
+
+
 def source_for_path(path: Path | str, root: Path | None = None) -> str:
     """Bestäm 'files'/'wpu' baserat på var motsvarande artifact ligger.
 

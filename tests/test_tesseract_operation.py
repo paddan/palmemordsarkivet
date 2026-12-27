@@ -7,11 +7,14 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from PIL import Image, ImageDraw, ImageFont
 
 import db
 from operations.context import OperationContext, TerminalSink
 from operations.tesseract import (
+    ROTATE_THRESHOLD,
     TesseractOptions,
+    _base_flags,
     build_ocr_attempts,
     detect_language,
     process_pdf,
@@ -257,7 +260,6 @@ def test_plugin_gives_the_same_text_and_page_image(tmp_path: Path) -> None:
     """Tillägget ändrar OCRmyPDF:s interna funktioner: slutar det passa en ny version
     märks det här, inte i arkivet."""
     import pypdfium2 as pdfium
-    from PIL import Image, ImageDraw, ImageFont
 
     from operations.tesseract import OCRMYPDF_PLUGIN
 
@@ -285,3 +287,52 @@ def test_plugin_gives_the_same_text_and_page_image(tmp_path: Path) -> None:
     assert (fast_text, fast_image) == (text, image)
     assert fast_log.count("'--psm', '2'") == 1
     assert "passar inte" not in fast_log
+
+
+def test_pages_are_only_rotated_above_the_highest_wrong_confidence() -> None:
+    """Tesseract vände 1 249 rätta sidor med säkerhet upp till 25,3; standarden är 14."""
+    flags = _base_flags(TesseractOptions())
+
+    assert float(flags[flags.index("--rotate-pages-threshold") + 1]) == ROTATE_THRESHOLD > 25.3
+
+
+def _text_page() -> Image.Image:
+    page = Image.new("RGB", (1240, 1754), "white")
+    draw = ImageDraw.Draw(page)
+    for row in range(14):
+        draw.text((120, 200 + row * 90), f"Witness statement number {row} was signed here",
+                  fill="black", font=ImageFont.load_default(40))
+    return page
+
+
+@pytest.mark.skipif(not (shutil.which("ocrmypdf") and shutil.which("tesseract")),
+                    reason="ocrmypdf och tesseract krävs")
+@pytest.mark.parametrize("turned", [0, 90, 180, 270])
+def test_plugin_rotates_a_page_only_when_it_reads_better(tmp_path: Path, turned: int) -> None:
+    """``guess`` är tesseracts gissning: rätt för vridna sidor, fel (180) för den rättvända."""
+    import pypdfium2 as pdfium
+
+    from operations.tesseract import OCRMYPDF_PLUGIN
+
+    _text_page().rotate(turned, expand=True).save(tmp_path / "in.pdf", resolution=150)
+    guess = {0: 180, 90: 270, 180: 180, 270: 90}[turned]
+    liar = tmp_path / "gissning.py"
+    liar.write_text(
+        "from ocrmypdf._exec import tesseract\n"
+        "from ocrmypdf.pluginspec import OrientationConfidence\n"
+        f"tesseract.get_orientation = lambda *a, **k: OrientationConfidence({guess}, 20.0)\n",
+        encoding="utf-8")
+
+    subprocess.run(
+        ["ocrmypdf", "-l", "eng", "--jobs", "1", "--optimize", "0", "--skip-text",
+         "--rotate-pages", "--rotate-pages-threshold", str(ROTATE_THRESHOLD),
+         "--plugin", str(OCRMYPDF_PLUGIN), "--plugin", str(liar),
+         str(tmp_path / "in.pdf"), str(tmp_path / "ut.pdf")],
+        capture_output=True, check=True)
+
+    page = pdfium.PdfDocument(tmp_path / "ut.pdf")[0]
+    assert page.get_width() < page.get_height()
+    image = page.render(scale=1).to_pil().convert("L")
+    top, bottom = (image.crop((0, y, image.width, y + 100)).getextrema()[0]
+                   for y in (60, image.height - 160))
+    assert top < 128 < bottom  # texten börjar högt upp på sidan, nederkanten är tom

@@ -28,6 +28,10 @@ log = web_log.get_logger("page_review")
 # Projektroten som Sidgranskning läser PDF:er och textfiler under (tester byter den).
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
+# Visas vid sidbilden när den kommer från OCR-kopian (``find_pdf``).
+OCR_COPY_NOTE = ("Originalet saknas, så sidan visas ur OCR-kopian. Den kan vara uträtad "
+                 "eller vänd jämfört med originalet.")
+
 # Motor som visas för sidor utan pdf_pages-rad (kommer från hel-fils-OCR:en).
 WHOLE_FILE_ENGINE = "hel-fils-OCR"
 
@@ -72,9 +76,12 @@ class PageView:
 
 
 def find_pdf(root: Path, pdf_stem: str) -> Path | None:
-    """PDF:en för en stem: palme-arkivet först, sedan wpu, annars ``None``."""
-    for sub in ("files", "wpu_files"):
-        cand = root / "downloaded" / sub / f"{pdf_stem}.pdf"
+    """PDF:en för en stem: originalet (palme, sedan wpu), annars OCR-kopian, annars ``None``.
+
+    Originalet går först eftersom OCR-steget rätar upp och ibland vänder sidor i kopian.
+    """
+    for sub in ("downloaded/files", "downloaded/wpu_files", "generated/ocr"):
+        cand = root / sub / f"{pdf_stem}.pdf"
         if cand.exists():
             return cand
     return None

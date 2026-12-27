@@ -92,6 +92,9 @@ from ._schema import (
     init_schema as init_schema,
 )
 from ._schema import (
+    is_ocr_copy as is_ocr_copy,
+)
+from ._schema import (
     now as now,
 )
 from ._schema import (
@@ -467,6 +470,9 @@ from .pipeline import (
     quality_histogram as quality_histogram,
 )
 from .pipeline import (
+    quality_source_type as quality_source_type,
+)
+from .pipeline import (
     record_download as record_download,
 )
 from .pipeline import (
@@ -695,6 +701,7 @@ __all__ = [
     "list_worst_quality",
     "list_swedish_pages",
     "quality_histogram",
+    "quality_source_type",
     "get_quality_page",
     "document_scores_by_source",
     "page_scores_by_engine",
@@ -761,6 +768,7 @@ __all__ = [
     "SCHEMA_VERSION",
     "schema_version",
     "set_graph_review_suggestion_status",
+    "is_ocr_copy",
     "source_for_path",
     "touch_text_mtime",
     "update_admin_job_progress",

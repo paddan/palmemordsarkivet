@@ -282,6 +282,9 @@ def run_quality(
             continue
         scored = score_text(text, use_hunspell)
         source_type = "text-layer" if original_had_text(f.stem, files_dir) else "ocr"
+        if not (files_dir / f"{f.stem}.pdf").exists():
+            # Utan originalet går textlagret inte att pröva: behåll det som redan är känt.
+            source_type = state_db.quality_source_type(conn, f.stem) or source_type
         text_mtime = f.stat().st_mtime
 
         row = state_db.get_pdf_file(conn, f.stem)

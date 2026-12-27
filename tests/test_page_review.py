@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 import page_review
-from db import archive_page_reading, connect, init_schema, record_page
+from db import archive_page_reading, connect, init_schema, is_ocr_copy, record_page
 from normalize_text import markdown_is_fresh
 from surya_layout import BlockKind, LayoutBlock, blocks_to_json
 
@@ -85,6 +85,19 @@ def test_page_count_and_pdf_lookup(conn, tmp_path):
     assert page_review.load_page_view(conn, tmp_path, "d", 1).page_count == 2
     img = page_review.render_page_image(pdf, 2, dpi=72)
     assert img.size == (200, 200)
+
+
+def test_find_pdf_uses_ocr_copy_only_when_the_original_is_missing(tmp_path):
+    copy = tmp_path / "generated" / "ocr" / "d.pdf"
+    original = tmp_path / "downloaded" / "wpu_files" / "d.pdf"
+    for pdf in (copy, original):
+        pdf.parent.mkdir(parents=True)
+        pdf.write_bytes(b"%PDF")
+
+    assert page_review.find_pdf(tmp_path, "d") == original
+    original.unlink()
+    assert page_review.find_pdf(tmp_path, "d") == copy
+    assert is_ocr_copy(copy) and not is_ocr_copy(original)
 
 
 def test_overlay_scales_bbox():

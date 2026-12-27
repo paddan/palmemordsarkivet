@@ -74,7 +74,8 @@ def _validate_page(root: Path, pdf_stem: str, page: int, ctx: OperationContext) 
     pdf: Path | None = find_pdf(root, pdf_stem)
     if pdf is None:
         raise OperationFailed(
-            f"PDF:en för {pdf_stem} saknas i downloaded/files och downloaded/wpu_files."
+            f"PDF:en för {pdf_stem} saknas i downloaded/files, downloaded/wpu_files "
+            "och generated/ocr."
         )
     try:
         count = page_count(pdf)

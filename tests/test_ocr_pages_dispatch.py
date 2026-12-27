@@ -327,3 +327,22 @@ def test_rescan_leaves_no_page_images_behind(engines, images, run, tmp_path) -> 
 
     assert (rc, rows[1]["text"]) == (0, "läst")
     assert not (tmp_path / "pages" / "doc" / "page-001.png").exists()
+
+
+def test_reading_the_ocr_copy_keeps_the_documents_source(engines, images, run, tmp_path) -> None:
+    """OCR-kopian ligger utanför wpu_files: utan skyddet blev ett wpu-dokument palme."""
+    copy = tmp_path / "generated" / "ocr" / "doc.pdf"
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes(b"%PDF-1.7")
+    conn = state_db.connect()
+    state_db.init_schema(conn)
+    state_db.upsert_pdf_file(conn, pdf_stem="doc", source="wpu",
+                             pdf_path="downloaded/wpu_files/doc.pdf")
+    engines.texts = {"page-001.png": "läst"}
+
+    rc, rows = run("tesseract", inp=copy, pages="1", force=True)
+
+    row = state_db.get_pdf_file(conn, "doc")
+    conn.close()
+    assert (rc, rows[1]["text"]) == (0, "läst")
+    assert (row["source"], row["pdf_path"]) == ("wpu", "downloaded/wpu_files/doc.pdf")

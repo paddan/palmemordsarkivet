@@ -23,7 +23,7 @@ from surya_client import (
 
 from .context import OperationContext, ensure_terminal_context
 from .detect_redactions import RedactionsOptions, run_detect_redactions
-from .tesseract import TesseractOptions, run_tesseract
+from .tesseract import ROTATE_THRESHOLD, TesseractOptions, run_tesseract
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -481,7 +481,8 @@ def _run_redo(options: OcrOptions, ctx: OperationContext) -> int:
         out_pdf.unlink(missing_ok=True)
         out_txt.unlink(missing_ok=True)
         argv = [
-            "ocrmypdf", "-l", "swe", "--redo-ocr", "--rotate-pages", "--clean",
+            "ocrmypdf", "-l", "swe", "--redo-ocr", "--rotate-pages",
+            "--rotate-pages-threshold", str(ROTATE_THRESHOLD), "--clean",
             "--jobs", str(options.per_file_jobs), "--quiet", str(pdf), str(out_pdf),
         ]
         if ctx.run_process(argv, cwd=options.root) == 0:

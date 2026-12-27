@@ -152,6 +152,8 @@ with vanster:
     if not view.pdf_available or pdf_path is None:
         st.info("PDF:en saknas — bara texten visas.")
     else:
+        if db.is_ocr_copy(pdf_path):
+            st.caption(_page_review.OCR_COPY_NOTE)
         try:
             st.image(_page_png(str(pdf_path), page, VIEW_DPI, pdf_path.stat().st_mtime),
                      width="stretch")

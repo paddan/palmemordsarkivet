@@ -23,6 +23,15 @@ och sidbild med och utan tillägget: kör det efter en uppgradering av OCRmyPDF.
 39 dokument med 131 sidor: 82 s före, omkring 40 s efter, samma text i alla 39. Provat och bortvalt:
 `--no-use-threads` (låste sig) och `--output-type pdf` (snabbare, men 3 av 39 texter ändrades).
 
+**Vridna sidor (`_checked_correction` i `ocrmypdf_plugin.py`)**: `--rotate-pages` litar på Tesseracts gissning, som på
+lågupplösta maskinskrivna sidor kan vara säker och ändå fel. Med standardtröskeln 14 vändes 1 249 rättvända sidor.
+En högre tröskel räcker inte: felen gick upp till 25,3, och en så hög gräns missar nästan alla sidor som ska vändas.
+Tillägget läser därför sidan åt båda hållen när Tesseract gissar på en vridning, och vänder bara om det ger mer än
+dubbelt så många läsbara bokstäver. Prov 2026-12-27: 0 av de 1 249 vändes fel, och av 500 sidor som lagts upp och ner
+rättades 145 (omkring 10 % med tröskeln 14); resten är Tesseract för osäker på och lämnar som de är. Provläsningen
+måste använda `--psm 6`, eftersom psm 3 läser även text som är vriden 90 grader. Försöken utan tillägget och `--mode files`
+använder `ROTATE_THRESHOLD` (28).
+
 **Blandade PDF:er**: en PDF med gott textlager kopieras utan OCR, men sidor utan text OCR:as
 (`_read_image_pages`, läget `mixed`). Textlagersidorna behåller originalets text. `--deskew`
 används inte där, eftersom det bygger om sidbilderna (137 sidor: 60 MB i stället för 10 MB,
@@ -869,6 +878,13 @@ text `merge_wpu` raderat som sämre dubblett (`page_review.is_removed_duplicate`
 väljare, och `rescan-page` vägrar dem — `merge_one(create_missing=True)` hade annars
 byggt en textfil av bara den omskannade sidan, en ofullständig dubblett i indexet.
 
+**OCR-kopian som reserv (`page_review.find_pdf`)**: originalet i `downloaded/` går alltid först, sedan
+`generated/ocr`. Kopian är inte en oförändrad sidbild: OCR-steget rätar upp sidor, och `--rotate-pages` hade
+vänt 1 249 av 64 200 sidor upp och ner. De rättades 2026-12-27 (bara bilden vändes, textlagret är orört). Byt därför inte
+ordningen. När kopian läses får `pdf_files.source` och `pdf_path` inte skrivas om (`db.is_ocr_copy`): sökvägen
+saknar `wpu_files`, så ett wpu-dokument hade blivit palme. Kvalitetssteget behåller av samma skäl den kända
+`source_type` när originalet saknas, eftersom kopian alltid har ett textlager.
+
 **Sidpoäng och språk (`src/page_quality.py`)**: sidans poäng (`quality_pages`) är andelen kända ord, inte
 teckenstatistik. Datum, diarienummer, klockslag, förkortningar, namn (versal begynnelsebokstav) och `[MASKAD]`
 räknas inte. 80 % kända ord ger 70 poäng, omskanningens tröskel. Orden prövas mot svenska plus sidans språk:
@@ -893,15 +909,15 @@ Gemma 31B lokalt klarade alla 20 med reglerna, Haiku 5.5 18 av 20.
 I sökindexet är översättningen egna chunks med originalets källa och sida. Märkningen
 `[Maskinöversatt från …]` står i själva texten, eftersom den då följer med till träfflistan, pärmen och
 modellerna utan ny kolumn. Prompterna förbjuder citat ur sådana avsnitt.
+I hela pipelinen översätts nya sidor före indexeringen, med profilen i `translate_default` (kryssrutan **Använd
+som standard för översättning** i Admin → LLM-profiler). Ingen modell är förvald och standardprofilen används inte
+i stället, eftersom den kan vara en betaltjänst: utan val hoppas steget över med en varning. En avstängd
+modellserver stoppar aldrig inläsningen, och nästa körning tar sidorna som blev kvar.
 
 **Felstavade ord (`src/spelling.py`)**: förslagen ändrar aldrig den lästa texten, citaten, grafen eller det
 modellerna får läsa, de ger bara fler sökträffar. I ett prov 2026-12-25 var ungefär vart tionde av 130 förslag fel
 eller tveksamt. "vagnet" får förslaget "vapnet", men tre av fyra ställen handlar om en tunnelbanevagn. Den
 rättade söktexten ligger i en egen tabell och inte i `chunks`, så att den kan byggas om på sekunder utan nya
-I hela pipelinen översätts nya sidor före indexeringen, med profilen i `translate_default` (kryssrutan **Använd
-som standard för översättning** i Admin → LLM-profiler). Ingen modell är förvald och standardprofilen används inte
-i stället, eftersom den kan vara en betaltjänst: utan val hoppas steget över med en varning. En avstängd
-modellserver stoppar aldrig inläsningen, och nästa körning tar sidorna som blev kvar.
 vektorer.
 
 **Massomskanning (`src/operations/rescan_pages.py`, `page_readings.py`, `llm_vision.py`)**:

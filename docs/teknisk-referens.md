@@ -522,7 +522,7 @@ bakgrundsjobb (ett skrivande jobb åt gången) och sparar den tidigare läsninge
 
 | Flagga | Standard | Betydelse |
 |---|---|---|
-| `--pdf-stem` | (krävs) | Dokumentets filstam; PDF:en söks i `downloaded/files`, sedan `downloaded/wpu_files` |
+| `--pdf-stem` | (krävs) | Dokumentets filstam; PDF:en söks i `downloaded/files`, `downloaded/wpu_files` och sist `generated/ocr` (OCR-kopian) |
 | `--page` | (krävs) | Sidnummer, 1-baserat; måste ligga inom PDF:ens sidantal (vid återställning textfilens) |
 | `--engine` | `surya-layout` | `surya-layout`, `surya`, `tesseract`, `vision` eller `llm-vision` |
 | `--profile` | – | LLM-profil som läser sidbilden; krävs för `llm-vision`, ignoreras annars |
@@ -1371,6 +1371,9 @@ Har sidan en godkänd översättning (`translate.page_translation`) visas flikar
 och *Original*. Efter översättningen tas dokumentens rader i `ingest` bort, så att nästa indexering
 lägger in översättningen som egna textavsnitt på samma sida, inledda med `[Maskinöversatt från …]`.
 
+Saknas originalet i `downloaded/` visar Läs och Sidgranskning OCR-kopian ur `generated/ocr`, med en rad om
+det ovanför sidbilden. Omskanningen läser då också kopian.
+
 Har sidan godkända omaskningsförslag visas dessutom en separat ruta, **LLM-hypotes (godkänd), inte källtext**,
 med värde, säkerhet, motivering och belägg. Den ritas bredvid källtexten; texten, citeringarna och sökningen ändras inte.
 
@@ -2210,8 +2213,8 @@ OpenAI-kompatibel endpoint anger profilen endast miljövariabelns namn i
 |---|---|
 | `provider` | `claude` eller `openai`; DeepSeek, OpenRouter och egna endpoints använder det OpenAI-kompatibla protokollet |
 | `model` | t.ex. `claude-opus-4-8`, `gpt-4o`, `deepseek-v4-flash`, `openai/gpt-4o` (OpenRouter) |
-| `default` / `web_search_default` | Standardprofilen för sidor och operationer, respektive profilen som är förstahandsval för webbsök i utredningsläget. Den första sätts med kryssrutan **Använd som standardkonfiguration**, den andra med **Använd som standard för webbsök** (grå för tjänster utan sök-API). Ett namnbyte följer med, och `web_search_default` som pekar på en borttagen profil faller tillbaka på standardkonfigurationen. |
 | `translate_default` | Profilen som översätter nya sidor i hela pipelinen. Sätts med kryssrutan **Använd som standard för översättning**; tomt = steget hoppas över |
+| `default` / `web_search_default` | Standardprofilen för sidor och operationer, respektive profilen som är förstahandsval för webbsök i utredningsläget. Den första sätts med kryssrutan **Använd som standardkonfiguration**, den andra med **Använd som standard för webbsök** (grå för tjänster utan sök-API). Ett namnbyte följer med, och `web_search_default` som pekar på en borttagen profil faller tillbaka på standardkonfigurationen. |
 | `base_url` | Tomt för molntjänster; URL för lokal endpoint (`http://localhost:1234/v1` för LM Studio) |
 | `backend_name` | Visningsnamn i gränssnittet (valfritt) |
 | `api_key_env` | Namnet på miljövariabeln som innehåller API-nyckeln; aldrig nyckelvärdet |
@@ -2651,3 +2654,10 @@ tessdata/*.traineddata  — laddas av scripts/setup_tessdata.py
 ```
 
 Åter-skapas helt av skripten — ta bort katalogerna och kör om.
+
+Utan originalen i `downloaded/` fungerar Läs, Sidgranskning och omskanning på OCR-kopiorna, men:
+
+- kopian är inte alltid identisk: OCR-steget rätar upp sidor (`--deskew`) och vänder sidor som ligger fel
+  (`--rotate-pages`), och dubbletter som `merge_wpu` tagit bort har ingen kopia alls
+- `ocr.py` (Tesseract, Surya-reservvägen och redo), `detect_redactions.py` och `merge_wpu.py` läser bara originalen
+- `download_wpu.py` hämtar wpu-filerna igen, medan `download.py` räknar palme-filerna som redan hämtade

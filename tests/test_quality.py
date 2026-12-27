@@ -79,6 +79,29 @@ def test_tesseract_only_row_gets_quality_score(tmp_path) -> None:
     assert mt["text_mtime"] is not None, "text_mtime ska stämplas så delta-logiken fungerar framåt"
 
 
+def test_rescoring_without_the_original_keeps_the_source_type(tmp_path, monkeypatch) -> None:
+    import db
+    import quality
+
+    monkeypatch.setenv("STATE_DB", str(tmp_path / "state.db"))
+    txt = tmp_path / "text" / "a.txt"
+    txt.parent.mkdir()
+    txt.write_text(GOOD_TEXT, encoding="utf-8")
+    conn = db.connect()
+    db.init_schema(conn)
+    db.mark_tesseract_done(conn, "a", pdf_path="downloaded/files/a.pdf", source="files")
+    db.record_quality(conn, pdf_stem="a", score=1.0, chars=1, text_mtime=0.0,
+                      extras={"source_type": "text-layer"})
+
+    rc = quality.run_quality(top=None, limit=None, per_page=False, text_dir=txt.parent,
+                             files_dir=tmp_path / "saknas", rebuild=True, files_from=None)
+
+    row = conn.execute("SELECT score, source_type FROM quality WHERE pdf_stem='a'").fetchone()
+    conn.close()
+    assert rc == 0 and row["score"] > 1.0
+    assert row["source_type"] == "text-layer"
+
+
 def test_top_shows_worst_when_nothing_to_score(tmp_path) -> None:
     """Regression: --top visade ingenting när alla filer redan var aktuella —
     run_quality returnerade innan rapporten skrevs."""

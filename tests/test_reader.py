@@ -103,6 +103,15 @@ def _innehall(at: AppTest) -> str:
     return "\n".join(m.value for m in at.markdown)
 
 
+def test_ocr_copy_replaces_missing_pdf(miljo):
+    copy = miljo["root"] / "generated" / "ocr" / f"{STEM}.pdf"
+    copy.parent.mkdir(parents=True)
+    (miljo["root"] / "downloaded" / "files" / f"{STEM}.pdf").rename(copy)
+    at = _kor(doc=STEM, page="2")
+    assert not any("PDF:en saknas" in i.value for i in at.info)
+    assert any("OCR-kopian" in c.value for c in at.caption)
+
+
 def test_link_opens_document_on_page(miljo):
     at = _kor(doc=STEM, page="2")
     assert "Sida två" in _innehall(at)

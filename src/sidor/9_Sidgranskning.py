@@ -169,6 +169,8 @@ with vanster:
     if not view.pdf_available or pdf_path is None:
         st.info("PDF:en saknas — bara texten visas")
     else:
+        if db.is_ocr_copy(pdf_path):
+            st.caption(_page_review.OCR_COPY_NOTE)
         show_layout = st.checkbox("Visa layoutblock", key="sg_overlay",
                                   disabled=not view.blocks,
                                   help="Ritar en ram per layoutblock, färgad efter typ.")
