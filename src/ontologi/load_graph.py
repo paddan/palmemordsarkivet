@@ -175,10 +175,11 @@ RETURN count(o) AS n
 """)
 
 # Vittnen och maskade uppgifter i dokumentet som inte längre bär någon
-# observation. Ett vittne med t.ex. ett SAMMA_PERSON-förslag eller ett rättat namn behålls.
+# observation. Ett vittne med t.ex. ett SAMMA_PERSON-förslag, ett rättat namn
+# eller en bekräftelse behålls.
 _STADA_VITTNEN_CYPHER = """
 MATCH (v:Vittne {stem: $stem})
-WHERE NOT (v)--() AND v.namn_rattat_at IS NULL
+WHERE NOT (v)--() AND v.namn_rattat_at IS NULL AND v.bekraftat_at IS NULL
 DELETE v
 """
 

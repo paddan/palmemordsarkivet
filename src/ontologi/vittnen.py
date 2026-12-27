@@ -6,11 +6,14 @@ uppstår när den förhörda är maskerad eller står som NN på sidan och model
 det enda utskrivna namnet; då flyttas observationerna till rätt post och
 ``original_vittne_id``/``original_vittne_namn`` sparas på observationen.
 
-Båda är mänskliga beslut och kontrolleras aldrig mot sidans text. De ändrar inte
+Är vittnet rätt fast titeln nämner någon annan bekräftas posten (``bekraftat_at``), så att
+varningen försvinner.
+
+Allt detta är mänskliga beslut och kontrolleras aldrig mot sidans text. De ändrar inte
 observationens granskningsstatus: namnet är rättat, inte uppgiften bekräftad. En ny
-extraktion skriver inte över ett rättat namn och gör en flyttad observation inaktuell i
-stället för att ta bort den (``load_graph``). Ett vittne som var maskerat från början kan
-aldrig få ett namn här.
+extraktion skriver inte över ett rättat namn, behåller en bekräftelse och gör en flyttad
+observation inaktuell i stället för att ta bort den (``load_graph``). Ett vittne som var
+maskerat från början kan aldrig få ett namn här.
 """
 from __future__ import annotations
 
@@ -71,6 +74,32 @@ def rename_witness(session, witness_id: str, namn: str) -> None:
     session.execute_write(skriv)
 
 
+def confirm_witness(session, witness_id: str) -> None:
+    """Spara att postens vittne är rätt trots att titeln nämner någon annan."""
+    _satt_bekraftelse(session, witness_id, _nu())
+
+
+def unconfirm_witness(session, witness_id: str) -> None:
+    """Ångra bekräftelsen; varningen räknas då ut på nytt."""
+    _satt_bekraftelse(session, witness_id, None)
+
+
+def _satt_bekraftelse(session, witness_id: str, at: str | None) -> None:
+    def skriv(tx):
+        lock_witnesses(tx)
+        if not _bekrafta(tx, witness_id, at):
+            raise ValueError("Vittnesposten saknas.")
+        _LOG.debug("Vittne %s: %s", witness_id, "bekräftat" if at else "bekräftelsen ångrad")
+
+    session.execute_write(skriv)
+
+
+def _bekrafta(tx, witness_id: str, at: str | None) -> bool:
+    """Sätt eller ta bort (``None``) bekräftelsen; ``False`` om posten saknas."""
+    return tx.run("MATCH (v:Vittne {id:$id}) SET v.bekraftat_at=$at RETURN v.id AS id",
+                  id=witness_id, at=at).single() is not None
+
+
 _AGARE_CYPHER = """
 MATCH (o:Observation) WHERE o.id IN $ids
 OPTIONAL MATCH (o)-[:LÄMNAD_AV]->(v)
@@ -84,6 +113,14 @@ MATCH (v) WHERE v.id IN $ids AND (v:Vittne OR v:MaskadUppgift) AND v.namn_rattat
   AND NOT (v)--()
 DELETE v
 """
+
+# Bekräftelsen är motsagd när alla aktiva iakttagelser har flyttats från posten. Inaktuella
+# kan hålla kvar den, och en ny inläsning skulle annars ärva beslutet.
+_SLAPP_BEKRAFTELSE_CYPHER = cypher("""
+MATCH (v:Vittne) WHERE v.id IN $ids AND v.bekraftat_at IS NOT NULL
+  AND NOT EXISTS { MATCH (o:Observation)-[:LÄMNAD_AV]->(v) WHERE o.status <> @INAKTUELL }
+REMOVE v.bekraftat_at
+""")
 
 
 def _agare(tx, observation_ids: Sequence[str]) -> list[dict]:
@@ -155,6 +192,7 @@ def change_witness(session, observation_ids: Sequence[str], *, namn: str | None)
                    id=r["id"], at=at).consume()
             _koppla(tx, r["id"], mal, stem)
             _LOG.debug("Observation %s: vittne %s -> %s", r["id"], r["vittne_id"], mal or "okänt")
+        tx.run(_SLAPP_BEKRAFTELSE_CYPHER, ids=[r["vittne_id"] for r in rows]).consume()
         tx.run(_STADA_CYPHER, ids=[r["vittne_id"] for r in rows]).consume()
 
     session.execute_write(skriv)
@@ -210,6 +248,10 @@ MATCH (v:Vittne) WHERE v.namn_rattat_at IS NOT NULL
 RETURN v.id AS id, v.namn AS namn, v.original_namn AS original_namn,
        v.namn_rattat_at AS namn_rattat_at ORDER BY v.id
 """
+_EXPORT_BEKRAFTELSER = """
+MATCH (v:Vittne) WHERE v.bekraftat_at IS NOT NULL
+RETURN v.id AS id, v.bekraftat_at AS bekraftat_at ORDER BY v.id
+"""
 _EXPORT_BYTEN = cypher("""
 MATCH (o:Observation) WHERE o.vittne_rattat_at IS NOT NULL AND o.status <> @INAKTUELL
 OPTIONAL MATCH (o)-[:LÄMNAD_AV]->(v:Vittne)
@@ -221,7 +263,8 @@ RETURN o.id AS id, v.id AS vittne_id, v.namn AS vittne_namn,
 
 
 def export_beslut(tx) -> dict[str, list[dict]]:
-    return {"vittnesbyten": tx.run(_EXPORT_BYTEN).data(), "vittnesnamn": tx.run(_EXPORT_NAMN).data()}
+    return {"vittnesbyten": tx.run(_EXPORT_BYTEN).data(), "vittnesnamn": tx.run(_EXPORT_NAMN).data(),
+            "vittnesbekraftelser": tx.run(_EXPORT_BEKRAFTELSER).data()}
 
 
 def validera_beslut(data: dict) -> None:
@@ -230,6 +273,9 @@ def validera_beslut(data: dict) -> None:
         kontrollera_namn(row.get("namn"))
         if not isinstance(row.get("original_namn"), str):
             raise ValueError("Det lästa namnet saknas i vittnesnamn.")
+    for row in data.get("vittnesbekraftelser", []):
+        if not isinstance(row.get("bekraftat_at"), str) or not row["bekraftat_at"]:
+            raise ValueError("Tidpunkten saknas i vittnesbekraftelser.")
     for row in data.get("vittnesbyten", []):
         for key in ("vittne_id", "vittne_namn", "original_vittne_id", "original_vittne_namn"):
             if row.get(key) is not None and not isinstance(row[key], str):
@@ -267,3 +313,8 @@ def aterstall_namn(tx, row: dict) -> bool:
     tx.run("MATCH (v:Vittne {id:$id}) SET v.original_namn=$namn",
            id=row["id"], namn=row["original_namn"]).consume()
     return True
+
+
+def aterstall_bekraftelse(tx, row: dict) -> bool:
+    """Återställ en bekräftelse; ``False`` om posten saknas."""
+    return _bekrafta(tx, row["id"], row["bekraftat_at"])

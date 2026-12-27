@@ -177,9 +177,89 @@ def test_sakerhetskopian_aterstaller_namn_byten_och_identiteter(graf):
     assert backup.export_review(graf) | {"exporterad": None} == data | {"exporterad": None}
 
 
+def _las_vittne(s, oid):
+    from ontologi.queries import fetch_observations
+
+    return next(r for r in fetch_observations(s, med_inaktuella=True) if r["id"] == oid)["vittne"]
+
+
+@pytest.mark.neo4j
+def test_bekraftat_vittne_ar_avgjort_och_gar_att_angra(graf):
+    vid = f"{HOLMSATER}#viktor olan"
+    graf.run("MATCH (o:Observation) SET o.vittne_osakert=true").consume()
+    fore = _las_vittne(graf, "o1")
+    assert (fore["osakert"], fore["avgjort"], fore["bekraftat"]) == (True, False, False)
+    vittnen.confirm_witness(graf, vid)
+    v = _las_vittne(graf, "o1")
+    assert (v["namn"], v["osakert"], v["avgjort"], v["bekraftat"]) == ("Viktor Olan", False, True, True)
+    # Bara vittnet är avgjort, inte uppgiften.
+    assert _vittne(graf, "o1")["status"] == "ogranskad"
+    vittnen.unconfirm_witness(graf, vid)
+    assert _las_vittne(graf, "o1") == fore
+
+
+@pytest.mark.neo4j
+@pytest.mark.parametrize("vid", ["om#m", "saknas"])
+def test_bara_en_namngiven_vittnespost_kan_bekraftas(graf, vid):
+    for beslut in (vittnen.confirm_witness, vittnen.unconfirm_witness):
+        with pytest.raises(ValueError):
+            beslut(graf, vid)
+
+
+@pytest.mark.neo4j
+def test_byte_och_rattat_namn_ar_ocksa_avgjorda(graf):
+    vittnen.change_witness(graf, ["o1"], namn="Klas Ek")
+    assert _las_vittne(graf, "o1")["avgjort"] is True
+    assert _las_vittne(graf, "o2")["avgjort"] is False
+    vittnen.restore_witness(graf, ["o1"])
+    assert _las_vittne(graf, "o1")["avgjort"] is False
+    vittnen.rename_witness(graf, f"{HOLMSATER}#viktor olan", "Viktor Okman")
+    assert _las_vittne(graf, "o2")["avgjort"] is True
+
+
+@pytest.mark.neo4j
+def test_bekraftelsen_overlever_ny_extraktion(graf):
+    vid = f"{HOLMSATER}#viktor olan"
+    vittnen.confirm_witness(graf, vid)
+    graf.run("MATCH (o:Observation) DETACH DELETE o").consume()
+    graf.run(_STADA_VITTNEN_CYPHER, stem=HOLMSATER).consume()
+    graf.run("CREATE (:Observation {id:'ny', stem:$stem, status:'ogranskad', vittne_osakert:true})"
+             "-[:KÄLLA]->(:Sida {stem:$stem, sida:3})", stem=HOLMSATER).consume()
+    graf.run(_VITTNE_CYPHER, rows=[{
+        "obs_id": "ny", "id": vid, "namn": "Viktor Olan", "namn_norm": "viktor olan",
+        "stem": HOLMSATER, "namn_kalla": "sida", "namn_ocr": None, "initialer": False}]).consume()
+    v = _las_vittne(graf, "ny")
+    assert (v["bekraftat"], v["osakert"]) == (True, False)
+
+
+@pytest.mark.neo4j
+def test_bekraftelsen_faller_forst_nar_alla_iakttagelser_bytt_vittne(graf):
+    vid = f"{HOLMSATER}#viktor olan"
+    vittnen.confirm_witness(graf, vid)
+    vittnen.change_witness(graf, ["o1"], namn="Klas Ek")
+    assert _las_vittne(graf, "o2")["bekraftat"] is True
+    # Den inaktuella observationen håller kvar posten, men beslutet är motsagt.
+    vittnen.change_witness(graf, ["o2"], namn="Klas Ek")
+    assert _las_vittne(graf, "gammal")["bekraftat"] is False
+
+
+@pytest.mark.neo4j
+def test_sakerhetskopian_aterstaller_bekraftat_vittne(graf):
+    vid = f"{HOLMSATER}#viktor olan"
+    vittnen.confirm_witness(graf, vid)
+    data = json.loads(json.dumps(backup.export_review(graf)))
+    assert [r["id"] for r in data["vittnesbekraftelser"]] == [vid]
+    vittnen.unconfirm_witness(graf, vid)
+    data["vittnesbekraftelser"].append({"id": "saknas", "bekraftat_at": "2026-12-27T12:00:00+00:00"})
+    counts = backup.restore_review(graf, data)
+    assert (counts["vittnesbekraftelser"], counts["saknas"]) == (1, 1)
+    assert backup.export_review(graf)["vittnesbekraftelser"] == data["vittnesbekraftelser"][:1]
+
+
 def test_kopia_med_ogiltigt_vittnesnamn_avvisas():
     tom = {"version": 2, "exporterad": "2026-12-25T12:00:00+00:00"}
     for grupp, rad in (("vittnesnamn", {"id": "v", "namn": "[MASKAD]", "original_namn": "A"}),
-                       ("vittnesbyten", {"id": "o", "vittne_id": "v", "vittne_namn": 3})):
+                       ("vittnesbyten", {"id": "o", "vittne_id": "v", "vittne_namn": 3}),
+                       ("vittnesbekraftelser", {"id": "v", "bekraftat_at": None})):
         with pytest.raises(ValueError):
             backup.restore_review(None, tom | {grupp: [rad]})

@@ -19,10 +19,16 @@ def _aktiva(witness: dict, rows_by_id: dict[str, dict]) -> list[dict]:
             if i in rows_by_id and rows_by_id[i].get("status") in AKTIVA]
 
 
+def _avviker(witness: dict, row: dict) -> bool:
+    """Titeln nämner någon annan och vittnet är inte bytt, rättat eller bekräftat."""
+    return (not (row.get("vittne") or {}).get("avgjort")
+            and titelnamn.avviker_fran_titeln(witness.get("namn"), row.get("titel")))
+
+
 def avvikande(witnesses: list[dict], rows_by_id: dict[str, dict]) -> list[dict]:
-    """Vittnesposter vars dokumenttitel nämner någon annan än vittnet."""
-    return [w for w in witnesses if (rader := _aktiva(w, rows_by_id))
-            and titelnamn.avviker_fran_titeln(w.get("namn"), rader[0].get("titel"))]
+    """Vittnesposter vars titel nämner någon annan, tills en människa har avgjort vittnet."""
+    return [w for w in witnesses
+            if any(_avviker(w, row) for row in _aktiva(w, rows_by_id))]
 
 
 def _forslag(person: str | None, titel: str) -> str:
@@ -33,11 +39,12 @@ def _forslag(person: str | None, titel: str) -> str:
 
 
 def render_hjalp() -> None:
-    """Vad de fyra valen betyder; visas en gång överst i Identiteter."""
+    """Vad valen betyder; visas en gång överst i Identiteter."""
     st.markdown(
         "**Vittnet är den som berättar**, inte den som nämns i berättelsen.\n"
         "- **Rätta namn**: rätt person, men namnet är felläst.\n"
         "- **Byt vittne**: det är någon annan som berättar.\n"
+        "- **Vittnet stämmer**: rätt person berättar, fast titeln nämner någon annan.\n"
         "- **Samma person**: vittnet är samma person som i posten du jämför med.\n"
         "- **Inte samma person**: de är två olika personer.")
 
@@ -52,11 +59,14 @@ def render_lage(witness: dict, row: dict, *, referens: str | None = None,
     nu = markdown_text(namn)
     if original := (row.get("vittne") or {}).get("namn_original"):
         st.caption(markdown_text(f"Namnet är rättat. På sidan lästes: {original}"))
-    if titelnamn.avviker_fran_titeln(namn, titel):
+    if (row.get("vittne") or {}).get("bekraftat"):
+        st.caption("Du har bekräftat att vittnet stämmer.")
+    if _avviker(witness, row):
         person = markdown_text(titelnamn.titelperson(titel) or "")
         text = (f"**Troligen fel vittne.** Vittne nu är {nu}, men enligt titeln gäller dokumentet "
                 f"{person}. Läs källan. Är det {person} som berättar, välj **Byt vittne**")
-        st.warning(text + (", inte Samma person." if referens or ar_referens else "."))
+        text += ", inte Samma person." if referens or ar_referens else "."
+        st.warning(f"{text} Är det {nu} som berättar, välj **Vittnet stämmer**.")
     elif ar_referens:
         st.caption("Referensposten, som de andra jämförs med. Här finns inget att rätta om "
                    "namnet stämmer. Ta ställning till posterna nedanför.")
@@ -72,12 +82,14 @@ def render_lage(witness: dict, row: dict, *, referens: str | None = None,
 
 def render_rattningar(session, witness: dict, row: dict, rows_by_id: dict[str, dict],
                       decide: Decide, *, nyckel: str) -> None:
-    """**Rätta namn** och **Byt vittne** för en post med ``row`` som visad källa."""
+    """**Rätta namn**, **Byt vittne** och **Vittnet stämmer** för en post med ``row`` som visad källa."""
     namn = witness.get("namn") or ""
     titel = row.get("titel") or ""
     person = titelnamn.titelperson(titel)
-    avviker = titelnamn.avviker_fran_titeln(namn, titel)
-    vanster, hoger = st.columns(2)
+    avviker = _avviker(witness, row)
+    vittne = row.get("vittne") or {}
+    bekraftat, fraga = bool(vittne.get("bekraftat")), avviker or bool(vittne.get("osakert"))
+    vanster, hoger, *rest = st.columns(3 if bekraftat or fraga else 2)
     with vanster.popover("Rätta namn", width="stretch"):
         st.caption("Samma person, men namnet är felläst. Det lästa namnet sparas.")
         with st.form(f"namn_{nyckel}", border=False):
@@ -101,6 +113,14 @@ def render_rattningar(session, witness: dict, row: dict, rows_by_id: dict[str, d
         if byt:
             decide(session, vittnen.change_witness, ids if omfang == ALLA else [row["id"]],
                    namn=None if okand else vem)
+    if bekraftat:
+        if rest[0].button("Ångra Vittnet stämmer", key=f"stammer_angra_{nyckel}", width="stretch"):
+            decide(session, vittnen.unconfirm_witness, witness["id"])
+    elif fraga and rest[0].button(
+            "Vittnet stämmer", key=f"stammer_{nyckel}", width="stretch",
+            help=f"Tar bort varningen för alla iakttagelser från posten ({len(ids)}). "
+                 "Iakttagelserna godkänns inte, och beslutet går att ångra."):
+        decide(session, vittnen.confirm_witness, witness["id"])
 
 
 def render_enskild(session, witnesses: list[dict], rows_by_id: dict[str, dict],
@@ -111,7 +131,11 @@ def render_enskild(session, witnesses: list[dict], rows_by_id: dict[str, dict],
     rubrik = "Rätta namn eller vittne"
     if fel:
         rubrik += f" · {len(fel)} poster kan ha fel vittne"
-    with st.expander(rubrik):
+    # Webbläsaren skickar etiketten, som ändras när ⚠ försvinner eller namnet rättas. Sätt om
+    # valet så att den får den nya; annars nollas valet och nästa klick går förlorat.
+    vald = st.session_state.get("vittnen_post")
+    st.session_state["vittnen_post"] = vald if vald in poster else None
+    with st.expander(rubrik, expanded=vald in poster):
         if fel:
             st.caption("⚠ betyder att dokumentets titel nämner någon annan än vittnet.")
         ordning = sorted(poster, key=lambda i: (i not in fel, poster[i]["namn"].casefold(), i))

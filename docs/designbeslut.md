@@ -660,9 +660,13 @@ postens `namn` och sparar det lästa i `original_namn`; *Byt vittne* flyttar obs
 rätt post och sparar `original_vittne_*` på observationen. Fel vittne uppstår när den förhörda
 är maskerad eller står som NN och modellen tar det enda utskrivna namnet (Almsäters iakttagelser
 hamnade på "Anders Elan"); **Samma person** skulle då sprida felet.
+*Vittnet stämmer* sparar `Vittne.bekraftat_at` när vittnet är rätt fast titeln nämner någon annan.
+Bekräftat, bytt och rättat namn är alla **avgjort** (`vittne.avgjort` i `queries`): varningen räknas ur
+titeln och skulle annars ligga kvar även efter ett byte till någon titeln inte nämner. Bekräftelsen
+gäller posten, inte uppgiften, och tas bort när alla aktiva iakttagelser flyttas därifrån.
 Därför framhävs den aldrig och ingår aldrig i *alla obeslutade* när titeln avviker. Besluten kontrolleras aldrig
 mot sidans text, ändrar inte granskningsstatus och överlever omläsning: `load_graph` skriver inte
-över ett rättat namn och gör en flyttad observation inaktuell i stället för att ta bort den. Ett
+över ett rättat namn, behåller en bekräftad post och gör en flyttad observation inaktuell i stället för att ta bort den. Ett
 vittne som var maskerat från början får aldrig ett namn. `titelperson` är tillåtande och ger bara
 varning och förslag. **Ett vittne som står i filnamnet är alltid rätt** (användarens beslut 2026-12-26):
 ger `filnamnsvittne` ett namn sätter extraktionen det i stället för ett annat namn på sidan, även när
@@ -728,8 +732,8 @@ observations-id som hör till samma extraktion. Felrader har modell och tid men
 saknar profil och visas när alla profiler är valda.
 
 **Säkerhetskopiering av ontologigranskningen**: exportera aktuella och
-ursprungliga rättade värden, granskade kanter, manuellt skapade platser, rättade vittnesnamn
-och vittnesbyten. Byten återställs före namn och identiteter, eftersom de kan skapa posten.
+ursprungliga rättade värden, granskade kanter, manuellt skapade platser, rättade vittnesnamn,
+vittnesbyten och bekräftade vittnen. Byten återställs före namn, bekräftelser och identiteter, eftersom de kan skapa posten.
 Manuellt skapade KAN_VARA-kanter har `kalla: 'granskning'` och kan återskapas
 när deras ändpunkter finns. Läs in råsvar före återställning till en tom graf.
 

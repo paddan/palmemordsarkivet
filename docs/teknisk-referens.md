@@ -1642,16 +1642,19 @@ först, och växeln *Bara grupper med beslut kvar* är på som standard.
 felläst namn) och **Byt vittne** (iakttagelsen är någon annans; alla från posten eller bara den
 som visas, till ett namn eller till okänt vittne). Rutan *Rätta namn eller vittne* överst når
 alla vittnesposter, även dem utan identitetsgrupp. Poster där dokumentets titel nämner någon
-annan än vittnet (`titelnamn.avviker_fran_titeln`) står först med ⚠. *Bytta vittnen* listar bytena
+annan än vittnet (`titelnamn.avviker_fran_titeln`) står först med ⚠ tills vittnet är avgjort: bytt, med rättat namn
+eller bekräftat med **Vittnet stämmer**. Den knappen visas bara när det finns en varning, gäller alla
+iakttagelser från posten, godkänner dem inte och kan ångras på samma ställe. *Bytta vittnen* listar bytena
 med **Ångra**. I grafen: `Vittne.original_namn`/`namn_rattat_at` och
-`Observation.original_vittne_id`/`original_vittne_namn`/`vittne_rattat_at`. Ett rättat namn
+`Observation.original_vittne_id`/`original_vittne_namn`/`vittne_rattat_at`, samt `Vittne.bekraftat_at`,
+som också finns kvar efter en ny inläsning. Ett rättat namn
 gäller i alla vyer och i namngrupperingen och skrivs inte över av en ny inläsning. Läses sidan om
 med nytt svar blir en flyttad observation inaktuell, och bytet får göras om på den nya.
 Vid nya inläsningar används vittnet i filnamnet direkt (`titelnamn.filnamnsvittne`) när titeln anger
 ett förhör eller ett vittne, om inte sidan själv anger förhör med någon annan. Är titeln bara ett namn
 gäller sidans vittne. Övriga avvikelser märks som *osäkert vittne*. Märkningen syns vid namnet,
 ger skälet *oklar attribution* i granskningskön och faller i maskinkontrollen (`osakert_vittne`).
-Ett vittnesbyte eller ett rättat namn tar bort den.
+Ett vittnesbyte, ett rättat namn eller **Vittnet stämmer** tar bort den.
 
 **Kön i Granskning (steg ②)** visar `N att granska · M klara` och en förloppsindikator
 för urvalet (händelse och anledning), och varje post har sin status (`○ att granska`,
@@ -1688,8 +1691,8 @@ En granskad identitetskoppling skyddar också sin observation vid omextraktion.
 När sidans text ändras behålls den gamla observationen som inaktuell.
 Kopian sparas som `generated/neo4j-backup/granskning-*.json` och innehåller
 granskningsstatus, rättade tider och signalement, originalvärden, granskade
-kopplingar, platser som lagts till vid granskning, rättade vittnesnamn och vittnesbyten
-(`vittnesnamn`, `vittnesbyten`; äldre kopior utan dem går att återställa). Vid återställning
+kopplingar, platser som lagts till vid granskning, rättade vittnesnamn, vittnesbyten och bekräftade
+vittnen (`vittnesnamn`, `vittnesbyten`, `vittnesbekraftelser`; äldre kopior utan dem går att återställa). Vid återställning
 rensas även tidsfält som var tomma när kopian togs.
 
 Läs först in dokumentlagret och de sparade råsvaren i en ombyggd graf.
@@ -2528,7 +2531,7 @@ nollställning), **LLM-profiler** och **Inställningar** (sökvägar och prompta
 | `src/page_review.py` → `src/sidor/9_Sidgranskning.py` | Sidgranskning: PDF-sida bredvid text/Markdown/layout/blankettfält, omskanning och återställning via `rescan-page` |
 | `src/pdf_repair.py` | Reservväg för PDF-sidor som PDFium inte kan ladda: läser dem ur en tillfällig qpdf-lagad kopia (`open_pdf`) |
 | `src/compare.py` | Vittnesjämförelse (korsförhörsläge — letar motstridiga uppgifter) |
-| `src/ontologi/vittnen.py`, `vittnen_ui.py` | Rätta vittnesnamn, byt vittne på observationer och varna när titeln nämner någon annan |
+| `src/ontologi/vittnen.py`, `vittnen_ui.py` | Rätta vittnesnamn, byt eller bekräfta vittne och varna när titeln nämner någon annan |
 | `src/ontologi/view.py` → `src/sidor/7_Mordnatten.py` | Tidslinje, karta, motsägelser och vyerna Händelser, Granskning och Identiteter |
 | `src/ontologi/citat.py` | Citatmatchning mot OCR-text (avstavning, skräptecken, enstaka felläsningar); ger sidans egen text för träffen |
 | `src/ontologi/tider.py` (+ `data/ontologi/tidsmarginaler.json`) | Härledning av relativa tider ur ankarhändelsens fönster och marginaler; sparas aldrig |

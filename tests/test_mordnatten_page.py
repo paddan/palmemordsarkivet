@@ -557,7 +557,8 @@ def _identiteter(page, monkeypatch):
     ]
     calls = []
     monkeypatch.setattr(identity_review, "load_witnesses", lambda *_: witnesses)
-    for namn in ("rename_witness", "change_witness", "restore_witness"):
+    for namn in ("rename_witness", "change_witness", "restore_witness",
+                 "confirm_witness", "unconfirm_witness"):
         def record(_session, *args, _namn=namn, **kwargs):
             calls.append((_namn, args, kwargs))
         monkeypatch.setattr(vittnen, namn, record)
@@ -623,3 +624,60 @@ def test_misread_name_can_be_corrected_and_change_undone(page, monkeypatch):
     assert calls == [("rename_witness", ("vd", "Viktor Oklund"), {}),
                      ("restore_witness", (["x"],), {})]
     assert not at.exception
+
+
+def test_flagged_witness_can_be_confirmed(page, monkeypatch):
+    at, calls = _identiteter(page, monkeypatch)
+    widget(at, "selectbox", "Vittnespost").set_value("vb").run()
+    assert any("**Vittnet stämmer**" in w.value for w in at.warning)
+    at.button(key="stammer_enskild_vb").click().run()
+    assert calls == [("confirm_witness", ("vb",), {})]
+    # En post utan varning har inget att bekräfta.
+    widget(at, "selectbox", "Vittnespost").set_value("vd").run()
+    assert not any(b.label == "Vittnet stämmer" for b in at.button)
+    assert not at.exception
+
+
+@pytest.mark.parametrize("bekraftat", [True, False])
+def test_settled_witness_has_no_warning(page, monkeypatch, bekraftat):
+    # Avgjort utan bekräftelse: vittnet är bytt eller namnet rättat.
+    page.rows[1]["vittne"].update(avgjort=True, bekraftat=bekraftat)
+    at, calls = _identiteter(page, monkeypatch)
+    assert not any("kan ha fel vittne" in e.label for e in at.expander)
+    post = widget(at, "selectbox", "Vittnespost")
+    assert not any(o.startswith("⚠") for o in post.options)
+    post.set_value("vb").run()
+    assert not any("Troligen fel vittne" in w.value for w in at.warning)
+    assert not any(b.label == "Vittnet stämmer" for b in at.button)
+    angra = [b for b in at.button if b.key == "stammer_angra_enskild_vb"]
+    assert len(angra) == int(bekraftat)
+    if bekraftat:
+        assert any("bekräftat att vittnet stämmer" in c.value for c in at.caption)
+        angra[0].click().run()
+        assert calls == [("unconfirm_witness", ("vb",), {})]
+    assert not at.exception
+
+
+def test_post_stays_selected_in_the_browser_when_its_mark_disappears(page, monkeypatch):
+    """Webbläsaren skickar etiketten, inte id:t: en gammal "⚠ …" matchar inget val och
+    nästa klick, t.ex. Ångra, går förlorat."""
+    at, calls = _identiteter(page, monkeypatch)
+    widget(at, "selectbox", "Vittnespost").set_value("vb").run()
+    page.rows[1]["vittne"].update(avgjort=True, bekraftat=True)
+    at.run()
+    post = widget(at, "selectbox", "Vittnespost")
+    assert post.value == "vb"
+    assert post.proto.set_value and post.proto.raw_value == "Viktor Olan · b"
+    # Rubriken byter text när antalet ändras; rutan ska ändå vara öppen så att Ångra syns.
+    assert next(e for e in at.expander if e.label == "Rätta namn eller vittne").proto.expanded
+
+
+def test_post_with_one_unsettled_observation_keeps_its_warning():
+    from ontologi import vittnen_ui
+
+    rader = {i: {"id": i, "status": "ogranskad", "titel": "Förhör med Kristoffer Holmsäter",
+                 "vittne": {"avgjort": i == "o1"}} for i in ("o1", "o2")}
+    post = {"id": "v", "namn": "Viktor Olan", "observation_ids": ["o1", "o2"]}
+    assert vittnen_ui.avvikande([post], rader) == [post]
+    rader["o2"]["vittne"]["avgjort"] = True
+    assert vittnen_ui.avvikande([post], rader) == []

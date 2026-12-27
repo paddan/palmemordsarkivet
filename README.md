@@ -228,7 +228,8 @@ gulmarkerat. **Identiteter** samlar vittnesposter med samma eller liknande namn
 ("Engström" och "Stig Engström"); varje post godkänns eller avvisas för sig mot en
 referenspost, och listan visar hur många beslut som återstår per grupp. Där rättar du också
 ett namn som OCR har läst fel (**Rätta namn**) och flyttar iakttagelser som hamnat på fel person
-(**Byt vittne**).
+(**Byt vittne**). Är vittnet rätt fast dokumentets titel nämner någon annan tar **Vittnet stämmer**
+bort varningen.
 **Granskning** leder dig genom tre steg: ① *Förbered* låter regler och en andra
 LLM-modell maskinkontrollera de ogranskade observationerna mot källsidan
 (`./verify_mordnatten.sh`), ② *Granska* visar en post i taget med maskinens förslag,

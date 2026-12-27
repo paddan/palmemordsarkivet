@@ -19,7 +19,13 @@ from graph.review_service import connect_graph
 from ontologi.identity_review import approval_conflicts, lock_witnesses, rejection_conflicts
 from ontologi.status import AVVISAD, GODKAND, INAKTUELL, MANSKLIGT_GRANSKADE, lista
 from ontologi.tider import NARHETER, RIKTNINGAR
-from ontologi.vittnen import aterstall_byte, aterstall_namn, export_beslut, validera_beslut
+from ontologi.vittnen import (
+    aterstall_bekraftelse,
+    aterstall_byte,
+    aterstall_namn,
+    export_beslut,
+    validera_beslut,
+)
 from operations.context import ensure_terminal_context
 from operations.exceptions import OperationFailed
 
@@ -33,7 +39,7 @@ _LINK_FIELDS = ("handelse_id", "kartplats_id")
 _OBS_FIELDS = (*_TID_FIELDS[:2], *_LINK_FIELDS, *_TID_FIELDS[2:])
 _SIG_FIELDS = ("typ", "varde_text", "min", "max", "enhet")
 _GROUPS = ("observationer", "signalement", "kan_vara", "samma_person", "kartplatser",
-           "vittnesbyten", "vittnesnamn")
+           "vittnesbyten", "vittnesnamn", "vittnesbekraftelser")
 _IDENTITY_FIELDS = ("beslutsorsak", "belagg_stem", "belagg_sida", "belagg_observation_id")
 
 _EXPORT_OBS = """
@@ -238,10 +244,12 @@ def restore_review(session, data: dict) -> dict[str, int]:
 
     def _write(tx):
         counts = dict.fromkeys((*_GROUPS, "saknas"), 0)
-        if any(data.get(g) for g in ("samma_person", "vittnesbyten", "vittnesnamn")):
+        if any(data.get(g) for g in ("samma_person", "vittnesbyten", "vittnesnamn",
+                                          "vittnesbekraftelser")):
             lock_witnesses(tx)
-        # Vittnena först: ett byte kan skapa posten som ett namn eller en identitet gäller.
-        for group, aterstall in (("vittnesbyten", aterstall_byte), ("vittnesnamn", aterstall_namn)):
+        # Vittnena först: ett byte kan skapa posten som de andra besluten gäller.
+        for group, aterstall in (("vittnesbyten", aterstall_byte), ("vittnesnamn", aterstall_namn),
+                                  ("vittnesbekraftelser", aterstall_bekraftelse)):
             for row in data.get(group, []):
                 counts[group if aterstall(tx, row) else "saknas"] += 1
         for row in data.get("kartplatser", []):

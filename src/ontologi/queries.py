@@ -32,12 +32,15 @@ WITH o, s, d, h
 WHERE $handelse_id IS NULL OR h.id = $handelse_id
 OPTIONAL MATCH (o)-[:PLATS]->(k:Kartplats)
 OPTIONAL MATCH (o)-[:LÄMNAD_AV]->(v)
+// Vittnet är avgjort när en människa har bytt det, rättat namnet eller bekräftat det.
+WITH o, s, d, h, k, v, (o.vittne_rattat_at IS NOT NULL OR v.namn_rattat_at IS NOT NULL
+                        OR v.bekraftat_at IS NOT NULL) AS avgjort
 OPTIONAL MATCH (o)-[:SAMMA_UPPGIFT]-(su:Observation)
 OPTIONAL MATCH (v)-[sp:SAMMA_PERSON]-(v2:Vittne)
 OPTIONAL MATCH (o)-[:OBSERVERADE]->(p:ObserveradPerson)
 OPTIONAL MATCH (p)-[:SIGNALEMENT]->(e:Egenskap)
 OPTIONAL MATCH (p)-[kv:KAN_VARA]->(n:Nyckelperson)
-WITH o, s, d, h, k, v, collect(DISTINCT su.id) AS samma_uppgift,
+WITH o, s, d, h, k, v, avgjort, collect(DISTINCT su.id) AS samma_uppgift,
      collect(DISTINCT CASE WHEN v2 IS NULL THEN null ELSE
        {id: v2.id, namn: v2.namn, status: sp.status} END) AS vittneskopplingar,
      collect(DISTINCT CASE WHEN p IS NULL THEN null ELSE
@@ -68,8 +71,8 @@ RETURN o.id AS id, o.status AS status, o.granskad_at AS granskad_at,
          {id: v.id, namn: v.namn, kategori: v.kategori, roll: v.roll,
           namn_kalla: v.namn_kalla, namn_ocr: v.namn_ocr,
           namn_original: v.original_namn,
-          osakert: coalesce(o.vittne_osakert, false) AND o.vittne_rattat_at IS NULL
-                   AND v.namn_rattat_at IS NULL,
+          osakert: coalesce(o.vittne_osakert, false) AND NOT avgjort,
+          avgjort: avgjort, bekraftat: v.bekraftat_at IS NOT NULL,
           typ: CASE WHEN v:MaskadUppgift THEN 'maskad' ELSE 'vittne' END} END AS vittne,
        vittneskopplingar, samma_uppgift, s.stem AS stem, s.sida AS sida, d.nr AS nr, d.titel AS titel,
        personer, egenskaper, kandidater
