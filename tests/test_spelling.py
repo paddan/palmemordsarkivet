@@ -87,6 +87,18 @@ def test_misspelled_chunk_is_found_with_its_text_unchanged(tmp_path) -> None:
     assert ask.search_misspelled(corrected, "polismannen", 5, where="source = 'b.txt'") == []
 
 
+def test_quoted_phrase_finds_corrected_text(tmp_path) -> None:
+    import ask
+
+    base = lancedb.connect(str(tmp_path / "db"))
+    table = base.create_table("chunks", [_chunk("a.txt", "Den andra polissannen stod där"),
+                                         _chunk("b.txt", "En polissannen, den andra, stod där")])
+    spelling.refresh_table(base, table, FIXES)
+    corrected = spelling.open_table(base)
+    hits = ask.search_misspelled(corrected, '"andra polismannen" "finns inte"', 5)
+    assert [h["source"] for h in hits] == ["a.txt"]
+
+
 def test_single_document_can_be_refreshed(tmp_path) -> None:
     base = lancedb.connect(str(tmp_path / "db"))
     table = base.create_table("chunks", [_chunk("a.txt", "en polissannen här"),

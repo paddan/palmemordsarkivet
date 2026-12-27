@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import lancedb
 import numpy as np
 import pytest
 import requests
@@ -152,6 +153,30 @@ def test_hybridsok_anvander_samma_prefilter_for_vektor_och_fts() -> None:
     assert table.vec_query.prefilter == (where, True)
     assert table.fts_query is not None
     assert table.fts_query.prefilter == (where, True)
+
+
+@pytest.mark.parametrize(("q", "expected"), [
+    ('"Lars Krantz"', {"a.txt", "d.txt"}),
+    ('"Lars Krantz" "Sveriges TV"', {"a.txt", "c.txt", "d.txt"}),
+    ('"finns inte" "Sveriges TV"', {"c.txt", "d.txt"}),
+    ('"Sveriges TV" limousin', {"a.txt", "c.txt", "d.txt"}),
+    ('"Lars Krantz', {"a.txt", "b.txt", "d.txt"}),
+    ("Lars Krantz", {"a.txt", "b.txt", "d.txt"}),
+])
+def test_citerade_fraser_soks_ordagrant_i_ingest_indexet(tmp_path, q, expected) -> None:
+    """Varje citerad fras matchas för sig; index byggs som i ingest."""
+    import ask
+    from ingest import _bygg_fts_index
+
+    from operations.context import ensure_terminal_context
+
+    texts = {"a.txt": "Lars Krantz körde limousin", "b.txt": "Krantz och Lars",
+             "c.txt": "Sveriges TV sände", "d.txt": "Lars Krantz i Sveriges TV"}
+    table = lancedb.connect(str(tmp_path / "db")).create_table(
+        "chunks", [{"source": k, "text": v} for k, v in texts.items()])
+    _bygg_fts_index(table, ensure_terminal_context(None))
+    rows = table.search(ask.fts_query(q, "text"), query_type="fts").limit(9).to_list()
+    assert {r["source"] for r in rows} == expected
 
 
 def test_fts_failure_falls_back_to_vector_hits() -> None:

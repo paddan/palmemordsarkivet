@@ -953,7 +953,8 @@ def _embedda_chunks(model, rows: list[dict[str, Any]]):
 def _bygg_fts_index(table, ctx: Any) -> None:
     """Bygg eller uppdatera FTS-indexet (BM25). Kräver lancedb med tantivy/native FTS."""
     try:
-        table.create_fts_index("text", replace=True)
+        # Utan ordpositioner fäller varje fråga med en citerad fras hela BM25-sökningen.
+        table.create_fts_index("text", replace=True, with_position=True)
         ctx.log("✓ FTS-index uppdaterat (BM25 på 'text') — hybridsök tillgängligt.")
     except Exception as e:  # noqa: BLE001
         ctx.log(

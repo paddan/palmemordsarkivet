@@ -878,7 +878,9 @@ Klassisk *retrieval-augmented generation*: en fast pipeline i tre steg.
    och matchas mot LanceDB-indexet (top-50 kandidater som standard, ställbart 5–100
    i sökinställningarna).
 2. **Hybrid + reranking (valfritt)** — `--hybrid` kombinerar vektor och BM25 (FTS)
-   med *Reciprocal Rank Fusion* (k=60). Sedan omrankar
+   med *Reciprocal Rank Fusion* (k=60). Fraser inom citattecken söks ordagrant av
+   BM25, var för sig (`ask.fts_query`). Det kräver ett sökindex med ordpositioner;
+   ett index från före december 2026 får det nästa gång `./ingest.sh` körs. Sedan omrankar
    `BAAI/bge-reranker-v2-m3` resultaten och plockar ut topp-6. BGE körs lokalt och
    är standard i **Sökinställningar → Reranker** (hopfällbar sektion, minimerad
    som standard, i sidofältet och bara synlig i RAG-läget), där **Ingen** också

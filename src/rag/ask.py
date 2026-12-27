@@ -27,6 +27,7 @@ from typing import Any, cast
 
 import lancedb
 import requests
+from lancedb.query import BooleanQuery, FullTextQuery, MatchQuery, Occur, PhraseQuery
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
@@ -152,6 +153,24 @@ def _hit_key(h: dict) -> tuple:
     return (h.get("source", ""), int(h.get("page") or 0), int(h.get("chunk_idx") or -1))
 
 
+def fts_query(q: str, column: str) -> str | FullTextQuery:
+    """BM25-frågan för ``q``, där varje citerad fras söks ordagrant.
+
+    LanceDB läser en sträng som börjar och slutar med citattecken som en enda fras, så
+    ``"A B" "C D"`` skulle kräva alla fyra orden i följd. Delarna förenas i stället med
+    ELLER: avsnitt som matchar fler av dem rankas högre."""
+    phrases = [p for p in re.findall(r'"([^"]*)"', q) if re.search(r"\w", p)]
+    if not phrases:
+        return q
+    # mypy ser inte att pydantic-fälten i lancedb har standardvärden.
+    parts: list[FullTextQuery] = [
+        PhraseQuery(p, column) for p in phrases]  # type: ignore[call-arg]
+    rest = re.sub(r'"[^"]*"', " ", q).replace('"', " ").strip()
+    if re.search(r"\w", rest):
+        parts.append(MatchQuery(rest, column))  # type: ignore[call-arg]
+    return parts[0] if len(parts) == 1 else BooleanQuery([(Occur.SHOULD, p) for p in parts])
+
+
 def search_misspelled(corrected, q: str, top_k: int, where: str | None = None) -> list[dict]:
     """BM25 mot den rättade söktexten (``spelling``). ``text`` är alltid originalet;
     ``misspelled`` är de troliga felstavningarna i avsnittet med sina förslag.
@@ -162,7 +181,8 @@ def search_misspelled(corrected, q: str, top_k: int, where: str | None = None) -
     if not words:
         return []
     matching = f"array_has_any(suggested, [{', '.join(repr(w) for w in words)}])"
-    rows = corrected.search(q, query_type="fts", fts_columns="search_text").where(
+    rows = corrected.search(fts_query(q, "search_text"), query_type="fts",
+                            fts_columns="search_text").where(
         f"({where}) AND {matching}" if where else matching, prefilter=True)
     rows = rows.limit(top_k).select([*SELECT_COLS, "wrong", "suggested", "_score"]).to_list()
     return [{**row, "misspelled": dict(zip(row.pop("wrong"), row.pop("suggested"), strict=True))}
@@ -178,11 +198,11 @@ def search_hybrid(table, model, q: str, top_k: int, *, where: str | None = None,
     vec_hits = search(table, model, q, top_k, **({"where": where} if where is not None else {}))
     fts_hits: list[dict] = []
     try:
-        fts_query = table.search(q, query_type="fts")
+        fts_search = table.search(fts_query(q, "text"), query_type="fts")
         if where is not None:
-            fts_query = fts_query.where(where, prefilter=True)
+            fts_search = fts_search.where(where, prefilter=True)
         fts_hits = (
-            fts_query.limit(top_k)
+            fts_search.limit(top_k)
             .select([*SELECT_COLS, "_score"])
             .to_list()
         )

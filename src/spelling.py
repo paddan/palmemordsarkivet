@@ -151,5 +151,5 @@ def refresh_table(database: Any, chunks: Any, corrections: dict[str, str],
         table.delete(f"source IN ({quoted(sources)})")
     if rows:
         table.add(pa.Table.from_pylist(rows, schema=schema))
-    table.create_fts_index("search_text", replace=True)
+    table.create_fts_index("search_text", replace=True, with_position=True)
     return int(table.count_rows())
