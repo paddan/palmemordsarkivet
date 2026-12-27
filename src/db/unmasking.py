@@ -369,6 +369,64 @@ def _latest_result_for(conn: sqlite3.Connection, target_id: int) -> dict[str, An
     return None if row is None else dict(row)
 
 
+def _review_where(
+    conn: sqlite3.Connection,
+    *,
+    status: str,
+    pdf_stem: str,
+    query: str,
+    include_stale: bool,
+) -> tuple[str, list[object]]:
+    """WHERE-villkor (mot ``unmask_targets t``) för granskningsvyns filter."""
+    if status and status not in _TARGET_STATUS_FILTERS:
+        raise ValueError(f"Okänt statusfilter: {status!r}")
+    where = ["1 = 1"]
+    params: list[object] = []
+    if not include_stale:
+        where.append("t.active = 1")
+    if pdf_stem:
+        where.append("t.pdf_stem = ?")
+        params.append(pdf_stem)
+    if status in _REVIEW_STATUSES:
+        where.append("t.id IN (SELECT target_id FROM unmask_suggestions WHERE status = ?)")
+        params.append(status)
+    elif status == "no_suggestion":
+        where.append(
+            "t.id NOT IN (SELECT target_id FROM unmask_suggestions"
+            " WHERE status IN ('pending', 'accepted', 'rejected'))"
+        )
+    needle = query.strip().casefold()
+    if needle:
+        # SQLites LIKE/lower() kan bara ASCII; å, ä och ö kräver Pythons casefold.
+        conn.create_function(
+            "unmask_match", 1, lambda text: needle in str(text or "").casefold(),
+            deterministic=True,
+        )
+        where.append(
+            "(unmask_match(t.pdf_stem) OR unmask_match(t.context_before)"
+            " OR unmask_match(t.context_after) OR t.id IN ("
+            "SELECT target_id FROM unmask_suggestions"
+            " WHERE unmask_match(varde) OR unmask_match(motivering)))"
+        )
+    return " AND ".join(where), params
+
+
+def count_unmask_review_items(
+    conn: sqlite3.Connection,
+    *,
+    status: str = "",
+    pdf_stem: str = "",
+    query: str = "",
+    include_stale: bool = False,
+) -> int:
+    """Antal mål som ``list_unmask_review_items`` skulle ge utan sidindelning."""
+    where, params = _review_where(
+        conn, status=status, pdf_stem=pdf_stem, query=query, include_stale=include_stale
+    )
+    row = conn.execute(f"SELECT COUNT(*) AS n FROM unmask_targets t WHERE {where}", params)
+    return int(row.fetchone()["n"])
+
+
 def list_unmask_review_items(
     conn: sqlite3.Connection,
     *,
@@ -376,61 +434,49 @@ def list_unmask_review_items(
     pdf_stem: str = "",
     query: str = "",
     include_stale: bool = False,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Mål med senaste resultat och alla förslag/belägg för granskningsvyn."""
-    if status and status not in _TARGET_STATUS_FILTERS:
-        raise ValueError(f"Okänt statusfilter: {status!r}")
-    needle = query.strip().casefold()
+    """Mål med senaste resultat och alla förslag/belägg för granskningsvyn.
+
+    Arkivet har över 170 000 mål, så vyn måste ange ``limit``.
+    """
+    where, params = _review_where(
+        conn, status=status, pdf_stem=pdf_stem, query=query, include_stale=include_stale
+    )
+    rows = conn.execute(
+        f"""
+        SELECT t.* FROM unmask_targets t WHERE {where}
+        ORDER BY t.pdf_stem, t.page_num, t.mask_index, t.id
+        LIMIT ? OFFSET ?
+        """,
+        [*params, -1 if limit is None else int(limit), int(offset)],
+    ).fetchall()
     items: list[dict[str, Any]] = []
-    for target in list_unmask_targets(
-        conn, active_only=not include_stale, pdf_stem=pdf_stem
-    ):
-        suggestions = _suggestions_for(conn, int(target["id"]))
-        active_statuses = {
-            s["status"] for s in suggestions if s["status"] in _REVIEW_STATUSES
-        }
-        if status in _REVIEW_STATUSES and status not in active_statuses:
-            continue
-        if status == "no_suggestion" and active_statuses:
-            continue
-        if needle:
-            haystacks = [
-                str(target.get("pdf_stem") or ""),
-                str(target.get("context_before") or ""),
-                str(target.get("context_after") or ""),
-            ]
-            for suggestion in suggestions:
-                haystacks.append(str(suggestion.get("varde") or ""))
-                haystacks.append(str(suggestion.get("motivering") or ""))
-            if not any(needle in text.casefold() for text in haystacks):
-                continue
-        item = dict(target)
-        item["active"] = bool(target["active"])
-        item["last_result"] = _latest_result_for(conn, int(target["id"]))
-        item["suggestions"] = suggestions
+    for row in rows:
+        item = dict(row)
+        item["active"] = bool(row["active"])
+        item["last_result"] = _latest_result_for(conn, int(row["id"]))
+        item["suggestions"] = _suggestions_for(conn, int(row["id"]))
         items.append(item)
     return items
 
 
+def list_unmask_target_stems(conn: sqlite3.Connection) -> list[str]:
+    """Dokument som har minst ett aktivt mål, i bokstavsordning."""
+    return [
+        str(row["pdf_stem"])
+        for row in conn.execute(
+            "SELECT DISTINCT pdf_stem FROM unmask_targets WHERE active = 1 ORDER BY pdf_stem"
+        )
+    ]
+
+
 def unmask_counts(conn: sqlite3.Connection) -> dict[str, int]:
     """Räknare för granskningsvyn över aktiva mål."""
-    items = list_unmask_review_items(conn)
-    counts = {
-        "targets": len(items),
-        "pending": 0,
-        "accepted": 0,
-        "rejected": 0,
-        "no_suggestion": 0,
-    }
-    for item in items:
-        statuses = {
-            s["status"] for s in item["suggestions"] if s["status"] in _REVIEW_STATUSES
-        }
-        for key in ("pending", "accepted", "rejected"):
-            if key in statuses:
-                counts[key] += 1
-        if not statuses:
-            counts["no_suggestion"] += 1
+    counts = {"targets": count_unmask_review_items(conn)}
+    for status in ("pending", "accepted", "rejected", "no_suggestion"):
+        counts[status] = count_unmask_review_items(conn, status=status)
     return counts
 
 

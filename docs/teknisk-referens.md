@@ -1383,7 +1383,9 @@ med värde, säkerhet, motivering och belägg. Den ritas bredvid källtexten; te
 
 `src/sidor/12_Omaskning.py` visar omaskningens hypoteslager: räknare för aktiva mål, filter på status,
 dokument och fritext, varje `[MASKAD]` i sitt sammanhang med länk till läsvyn, samt förslag med
-kategori, säkerhet, motivering och belägg. Arkiverade belägg öppnas i läsvyn och webbelägg visas som
+kategori, säkerhet, motivering och belägg. Vyn öppnas på *Att granska* och ritar 20 maskeringar per sida;
+filter, antal och sidindelning görs i SQL (`count_unmask_review_items`, `list_unmask_review_items` med
+`limit`/`offset`). Arkiverade belägg öppnas i läsvyn och webbelägg visas som
 `[webbkälla: domän, titel](url)` (internetmaterial, inte arkivbelägg). **Godkänn** och **Avvisa** ändrar
 bara förslagets status; källtext, sökindex, graf och MCP/RAG-svar rörs aldrig. Flödet **Omaskning**
 (`src/workflows.py`) har stegen *Härled maskeringar* (`unmask-redactions`) och *Granska förslag*.

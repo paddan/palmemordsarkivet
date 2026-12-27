@@ -26,12 +26,15 @@ from web_log import get_logger  # noqa: E402
 LOG = get_logger("omaskning")
 READER = "sidor/10_Läs.py"
 MASK = _redactions.MASK_TOKEN
+# Arkivet har över 170 000 maskeringar. Ritas alla blir körningen aldrig klar, och då
+# når varken klick eller filterbyten fram.
+PAGE_SIZE = 20
 STATUS_LABELS = {
-    "all": "Alla",
     "pending": "Att granska",
     "accepted": "Godkända",
     "rejected": "Avvisade",
     "no_suggestion": "Utan förslag",
+    "all": "Alla",
 }
 SUGGESTION_STATUS_LABELS = {
     "pending": "att granska",
@@ -39,6 +42,32 @@ SUGGESTION_STATUS_LABELS = {
     "rejected": "Avvisad",
     "superseded": "ersatt",
 }
+
+
+def _first_page() -> None:
+    st.session_state["omask_page"] = 1
+
+
+def _go_to(page: int) -> None:
+    st.session_state["omask_page"] = page
+
+
+def _review(suggestion_id: int, status: str) -> None:
+    """Spara beslutet före omritningen, så att räknare och lista stämmer direkt.
+
+    Egen anslutning: återanropet kan köras i en annan tråd än den som ritade sidan.
+    """
+    own_conn = _casebook_ui.state_conn()
+    try:
+        found = db.set_unmask_suggestion_status(own_conn, suggestion_id, status)
+    finally:
+        own_conn.close()
+    LOG.debug("omaskning: förslag %s → %s (raden fanns: %s)", suggestion_id, status, found)
+    if found:
+        st.toast("Förslaget är godkänt." if status == "accepted" else "Förslaget är avvisat.")
+    else:
+        st.toast("Förslaget finns inte längre — inget sparades.")
+
 
 st.set_page_config(page_title="Palmemordsarkivet — Omaskning", layout="wide")
 _casebook_ui.render_page_header(
@@ -62,29 +91,49 @@ f1, f2, f3 = st.columns([1.4, 1.6, 3])
 with f1:
     status_label = st.selectbox(
         "Visa", list(STATUS_LABELS), key="omask_filter_status",
+        on_change=_first_page,
         format_func=lambda value: STATUS_LABELS[value],
     )
-all_targets = db.list_unmask_targets(conn)
-doc_options = [""] + sorted({str(t["pdf_stem"]) for t in all_targets})
+doc_options = ["", *db.list_unmask_target_stems(conn)]
 with f2:
     pdf_stem = st.selectbox(
         "Dokument", doc_options, key="omask_filter_doc",
+        on_change=_first_page,
         format_func=lambda value: value or "Alla dokument",
     )
 with f3:
-    query = st.text_input("Sök i sammanhang och förslag", key="omask_filter_q").strip()
+    query = st.text_input(
+        "Sök i sammanhang och förslag", key="omask_filter_q", on_change=_first_page
+    ).strip()
 
-try:
-    items = db.list_unmask_review_items(
-        conn,
-        status="" if status_label == "all" else status_label,
-        pdf_stem=pdf_stem,
-        query=query,
+status_filter = "" if status_label == "all" else status_label
+matching = db.count_unmask_review_items(
+    conn, status=status_filter, pdf_stem=pdf_stem, query=query
+)
+total_pages = max(1, -(-matching // PAGE_SIZE))
+# Listan krymper när förslag granskas, så den valda sidan kan ha försvunnit.
+page_no = min(int(st.session_state.get("omask_page", 1)), total_pages)
+st.session_state["omask_page"] = page_no
+if total_pages > 1:
+    p_info, p_page, p_prev, p_next = st.columns(
+        [4, 1.5, 1.5, 1.5], vertical_alignment="bottom"
     )
-except ValueError as exc:
-    LOG.warning("omaskning: ogiltigt filter %r: %s", status_label, exc)
-    items = []
-    st.warning("Filtret kunde inte läsas och ignorerades.")
+    first = (page_no - 1) * PAGE_SIZE + 1
+    p_info.caption(
+        f"Visar {first}–{min(first + PAGE_SIZE - 1, matching)} av {matching} maskeringar"
+    )
+    p_page.number_input(
+        f"Sida (av {total_pages})", min_value=1, max_value=total_pages, step=1,
+        key="omask_page",
+    )
+    p_prev.button("← Föregående", key="omask_prev", disabled=page_no <= 1,
+                  on_click=_go_to, args=(page_no - 1,), width="stretch")
+    p_next.button("Nästa →", key="omask_next", disabled=page_no >= total_pages,
+                  on_click=_go_to, args=(page_no + 1,), width="stretch")
+items = db.list_unmask_review_items(
+    conn, status=status_filter, pdf_stem=pdf_stem, query=query,
+    limit=PAGE_SIZE, offset=(page_no - 1) * PAGE_SIZE,
+)
 
 if not items:
     st.info("Inga maskeringar matchar filtret.")
@@ -159,16 +208,10 @@ else:
                             f"{html.escape(utdrag)}"
                         )
                 c_yes, c_no = st.columns([1, 1])
-                with c_yes:
-                    if st.button("Godkänn", key=f"omask_accept_{sid}"):
-                        db.set_unmask_suggestion_status(conn, sid, "accepted")
-                        LOG.debug("omaskning: förslag %s godkänt", sid)
-                        st.rerun()
-                with c_no:
-                    if st.button("Avvisa", key=f"omask_reject_{sid}"):
-                        db.set_unmask_suggestion_status(conn, sid, "rejected")
-                        LOG.debug("omaskning: förslag %s avvisat", sid)
-                        st.rerun()
+                c_yes.button("Godkänn", key=f"omask_accept_{sid}",
+                             on_click=_review, args=(sid, "accepted"))
+                c_no.button("Avvisa", key=f"omask_reject_{sid}",
+                            on_click=_review, args=(sid, "rejected"))
 
 runs = db.list_unmask_runs(conn, limit=10)
 if runs:

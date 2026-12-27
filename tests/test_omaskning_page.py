@@ -174,6 +174,9 @@ def test_filters_and_counts_only_show_matching_items(monkeypatch):
     finally:
         conn.close()
     at = _kor()
+    assert at.selectbox(key="omask_filter_status").value == "pending"
+    assert "Fel namn" not in _innehall(at)
+    at.selectbox(key="omask_filter_status").set_value("all").run()
     text = _innehall(at)
     assert "4 maskeringar" in text
     assert "1 att granska" in text
@@ -187,6 +190,7 @@ def test_filters_and_counts_only_show_matching_items(monkeypatch):
     assert "Fel namn" not in _innehall(at)
 
     at = _kor()
+    at.selectbox(key="omask_filter_status").set_value("all").run()
     at.selectbox(key="omask_filter_doc").set_value("B").run()
     assert not at.exception
     assert "Fel namn" in _innehall(at)
@@ -202,3 +206,69 @@ def test_filters_and_counts_only_show_matching_items(monkeypatch):
     at = _kor()
     assert any(b.key == f"omask_accept_{pending_id}" for b in at.button)
     assert a2  # målet utan förslag räknas också i totalen
+
+
+def _kort(at: AppTest) -> int:
+    return sum("omask-kontext" in str(m.value) for m in at.markdown)
+
+
+def test_only_one_page_of_items_is_drawn(monkeypatch):
+    """Arkivet har över 170 000 maskeringar; ritas alla når inget klick fram."""
+    _links(monkeypatch)
+    conn = db.connect()
+    try:
+        db.init_schema(conn)
+        db.sync_unmask_targets(conn, [
+            {"pdf_stem": "A", "page_num": n, "mask_index": 0, "page_hash": f"h{n}",
+             "context_before": f"rad {n} ", "context_after": ""}
+            for n in range(1, 46)
+        ])
+        last = db.list_unmask_targets(conn)[-1]["id"]
+    finally:
+        conn.close()
+    suggestion = _add_suggestion(last, "Per Lindqvist")
+
+    # Förslaget ligger sist i arkivet men syns direkt, och Godkänn sparas.
+    at = _kor()
+    assert _kort(at) == 1
+    at.button(key=f"omask_accept_{suggestion}").click().run()
+    assert not at.exception
+    assert "1 godkända" in _innehall(at)
+    assert _kort(at) == 0
+    at.selectbox(key="omask_filter_status").set_value("accepted").run()
+    assert "Per Lindqvist" in _innehall(at)
+
+    at.selectbox(key="omask_filter_status").set_value("all").run()
+    assert _kort(at) == 20
+    at.button(key="omask_next").click().run()
+    at.button(key="omask_next").click().run()
+    assert at.number_input(key="omask_page").value == 3
+    assert _kort(at) == 5
+    # Ett ändrat filter börjar om på första sidan.
+    at.selectbox(key="omask_filter_status").set_value("no_suggestion").run()
+    assert not at.exception
+    assert at.number_input(key="omask_page").value == 1
+    assert _kort(at) == 20
+
+
+def test_last_page_shrinks_when_its_only_item_is_reviewed(monkeypatch):
+    _links(monkeypatch)
+    conn = db.connect()
+    try:
+        db.init_schema(conn)
+        db.sync_unmask_targets(conn, [
+            {"pdf_stem": "A", "page_num": n, "mask_index": 0, "page_hash": f"h{n}",
+             "context_before": "", "context_after": ""}
+            for n in range(1, 42)
+        ])
+        targets = [t["id"] for t in db.list_unmask_targets(conn)]
+    finally:
+        conn.close()
+    ids = [_add_suggestion(t, f"Namn {t}") for t in targets]
+    at = _kor()
+    at.number_input(key="omask_page").set_value(3).run()
+    assert _kort(at) == 1
+    at.button(key=f"omask_reject_{ids[-1]}").click().run()
+    assert not at.exception
+    assert at.number_input(key="omask_page").value == 2
+    assert _kort(at) == 20

@@ -5,6 +5,7 @@ from __future__ import annotations
 from db import (
     SCHEMA_VERSION,
     connect,
+    count_unmask_review_items,
     count_unmask_target_errors,
     create_unmask_run,
     finish_unmask_run,
@@ -13,6 +14,7 @@ from db import (
     list_accepted_unmask_suggestions,
     list_unmask_review_items,
     list_unmask_runs,
+    list_unmask_target_stems,
     list_unmask_targets,
     record_unmask_result,
     save_unmask_suggestions,
@@ -207,5 +209,28 @@ def test_review_filters_counts_runs_results_and_accepted_lookup(tmp_path):
         assert runs[0]["status"] == "succeeded"
         assert runs[0]["cost_usd"] == 0.5
         assert runs[0]["params_json"]
+    finally:
+        conn.close()
+
+
+def test_review_items_are_paged_and_counted_with_the_same_filter(tmp_path):
+    conn = _fresh(tmp_path)
+    try:
+        sync_unmask_targets(conn, [
+            *[_target("A", n, 0, f"h{n}") for n in range(1, 6)],
+            {**_target("Ö", 1, 0, "hö"), "context_before": "ÅKE Ängström"},
+        ])
+        sync_unmask_targets(conn, [
+            *[_target("A", n, 0, f"h{n}") for n in range(1, 5)],
+            {**_target("Ö", 1, 0, "hö"), "context_before": "ÅKE Ängström"},
+        ])
+        assert count_unmask_review_items(conn) == 5
+        assert count_unmask_review_items(conn, include_stale=True) == 6
+        page = list_unmask_review_items(conn, limit=2, offset=2)
+        assert [i["page_num"] for i in page] == [3, 4]
+        assert len(list_unmask_review_items(conn)) == 5
+        assert count_unmask_review_items(conn, query="åke ä") == 1
+        assert list_unmask_review_items(conn, query="åke ä")[0]["pdf_stem"] == "Ö"
+        assert list_unmask_target_stems(conn) == ["A", "Ö"]
     finally:
         conn.close()

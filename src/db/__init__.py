@@ -530,6 +530,9 @@ from .translations import (
     translation_statuses as translation_statuses,
 )
 from .unmasking import (
+    count_unmask_review_items as count_unmask_review_items,
+)
+from .unmasking import (
     count_unmask_target_errors as count_unmask_target_errors,
 )
 from .unmasking import (
@@ -549,6 +552,9 @@ from .unmasking import (
 )
 from .unmasking import (
     list_unmask_runs as list_unmask_runs,
+)
+from .unmasking import (
+    list_unmask_target_stems as list_unmask_target_stems,
 )
 from .unmasking import (
     list_unmask_targets as list_unmask_targets,
@@ -624,6 +630,7 @@ __all__ = [
     "clear_tesseract_failed",
     "clear_wpu_decisions",
     "connect",
+    "count_unmask_review_items",
     "count_unmask_target_errors",
     "create_unmask_run",
     "finish_unmask_run",
@@ -631,6 +638,7 @@ __all__ = [
     "list_accepted_unmask_suggestions",
     "list_unmask_review_items",
     "list_unmask_runs",
+    "list_unmask_target_stems",
     "list_unmask_targets",
     "record_unmask_result",
     "save_unmask_suggestions",

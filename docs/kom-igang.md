@@ -304,7 +304,8 @@ webb-URL:er som webbsökningen faktiskt returnerat — och aldrig förslag som s
 belägg.
 
 Granska förslagen i **Omaskning**: varje maskering visas med sammanhang, förslag,
-motivering och källor. **Godkänn** eller **Avvisa** ändrar bara hypoteslagret.
+motivering och källor. Vyn öppnas på **Att granska**; byt **Visa** för att se
+godkända, avvisade eller alla, 20 per sida. **Godkänn** eller **Avvisa** ändrar bara hypoteslagret.
 Godkända förslag visas som en märkt hypotesruta i läsvyn; källtexten, sökindexet,
 grafen och vanliga svar ändras aldrig. Webbsök är avstängt som standard och har
 ett tak per maskering (standard 2); `--limit` (standard 25, 0 = alla) och
